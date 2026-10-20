@@ -39,6 +39,7 @@ import {
   Link2,
   Copy,
   Glasses,
+  MapPin,
 } from "lucide-react";
 import type { Season, Weather } from "@island/contracts";
 import { landmarks } from "@island/world-core";
@@ -128,6 +129,7 @@ export default function IslandPage() {
     [loginOpen, setLoginOpen] = useState(false),
     [pickerOpen, setPickerOpen] = useState(false),
     [noteOpen, setNoteOpen] = useState(false),
+    [placesOpen, setPlacesOpen] = useState(false),
     [draft, setDraft] = useState<AvatarConfig>(
       () =>
         avatar ?? {
@@ -416,68 +418,6 @@ export default function IslandPage() {
           </span>
         </div>
       </section>
-      <nav className="place-list" aria-label="岛屿分区">
-        <span className="section-caption">岛上的小地方</span>
-        {landmarks.map((p) => {
-          const Icon = places[p.id] ?? Compass,
-            scene = sceneByLandmark[p.id];
-          if (!scene)
-            return (
-              <button
-                className={selected === p.id ? "place active" : "place"}
-                key={p.id}
-                onClick={() => {
-                  setSelected(p.id);
-                  setTool("explore");
-                  setFocus({ x: p.x, z: p.z, stamp: Date.now() });
-                }}
-              >
-                <Icon size={16} strokeWidth={1.6} />
-                <span>{p.name}</span>
-                {selected === p.id && <span className="place-dot" />}
-              </button>
-            );
-          return (
-            <Link
-              key={p.id}
-              to={paths[scene]}
-              className={selected === p.id ? "place active" : "place"}
-              onClick={() =>
-                setIslandEntry({ x: p.x, z: p.z, stamp: Date.now() })
-              }
-            >
-              <Icon size={16} strokeWidth={1.6} />
-              <span>{p.name}</span>
-              <small className="entry-badge" aria-hidden="true">
-                进入
-              </small>
-            </Link>
-          );
-        })}
-        {publishedPlaces.length > 0 && (
-          <>
-            <span className="place-list-separator" />
-            <span className="section-caption">更多小天地</span>
-            {publishedPlaces.map((place) => (
-              <Link
-                key={place.id}
-                to={`/place/${place.id}`}
-                className={
-                  location.pathname === `/place/${place.id}`
-                    ? "place active"
-                    : "place"
-                }
-              >
-                <Sparkles size={16} strokeWidth={1.6} />
-                <span>{place.name}</span>
-                <small className="entry-badge" aria-hidden="true">
-                  进入
-                </small>
-              </Link>
-            ))}
-          </>
-        )}
-      </nav>
       <div className="view-controls">
         <button
           className={`circle-button ${walking ? "active" : ""}`}
@@ -582,7 +522,79 @@ export default function IslandPage() {
                 ? "为草地添一簇花"
                 : "放一把长椅，歇一会儿"}
         </div>
-        <nav className="toolbar" aria-label="家园编辑工具">
+        <div className={`bottom-dock${placesOpen ? " open" : ""}`}>
+          <nav className="place-drawer" aria-label="岛屿分区">
+            <span className="section-caption">岛上的小地方</span>
+            {landmarks.map((p) => {
+              const Icon = places[p.id] ?? Compass,
+                scene = sceneByLandmark[p.id];
+              if (!scene)
+                return (
+                  <button
+                    className={selected === p.id ? "place active" : "place"}
+                    key={p.id}
+                    onClick={() => {
+                      setSelected(p.id);
+                      setTool("explore");
+                      setFocus({ x: p.x, z: p.z, stamp: Date.now() });
+                    }}
+                  >
+                    <Icon size={16} strokeWidth={1.6} />
+                    <span>{p.name}</span>
+                    {selected === p.id && <span className="place-dot" />}
+                  </button>
+                );
+              return (
+                <Link
+                  key={p.id}
+                  to={paths[scene]}
+                  className={selected === p.id ? "place active" : "place"}
+                  onClick={() =>
+                    setIslandEntry({ x: p.x, z: p.z, stamp: Date.now() })
+                  }
+                >
+                  <Icon size={16} strokeWidth={1.6} />
+                  <span>{p.name}</span>
+                  <small className="entry-badge" aria-hidden="true">
+                    进入
+                  </small>
+                </Link>
+              );
+            })}
+            {publishedPlaces.length > 0 && (
+              <>
+                <span className="place-drawer-separator" />
+                <span className="section-caption">更多小天地</span>
+                {publishedPlaces.map((place) => (
+                  <Link
+                    key={place.id}
+                    to={`/place/${place.id}`}
+                    className={
+                      location.pathname === `/place/${place.id}`
+                        ? "place active"
+                        : "place"
+                    }
+                  >
+                    <Sparkles size={16} strokeWidth={1.6} />
+                    <span>{place.name}</span>
+                    <small className="entry-badge" aria-hidden="true">
+                      进入
+                    </small>
+                  </Link>
+                ))}
+              </>
+            )}
+          </nav>
+          <button
+            className="place-drawer-tab"
+            aria-expanded={placesOpen}
+            aria-label="岛屿地点"
+            onClick={() => setPlacesOpen((v) => !v)}
+          >
+            <MapPin size={12} />
+            <span>岛上的小地方</span>
+          </button>
+          <nav className="toolbar" aria-label="家园编辑工具">
           {(
             [
               { id: "explore", label: "漫游", icon: Compass },
@@ -615,7 +627,8 @@ export default function IslandPage() {
           >
             <Undo2 size={19} />
           </button>
-        </nav>
+          </nav>
+        </div>
       </div>
       <footer className="footnote">
         <span>{world.snapshot.entities.length} 个生命与心意</span>

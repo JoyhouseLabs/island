@@ -10,10 +10,68 @@ import {
 import { playerAgent } from "../animals/registry";
 import { specFor } from "../places/specs";
 import { emitGrowth, growth } from "../progress/store";
+import { pickupChime } from "./chime";
 
 /** How long a picked spot stays empty before it refills (per session). */
 const RESPAWN_MS = 180_000;
 const PICK_RADIUS = 1.15;
+const BURST_MS = 700;
+
+/** The pick-up moment: a little ring of sparks that scatters upward. */
+function PickupBurst({
+  x,
+  z,
+  y,
+  color,
+  born,
+}: {
+  x: number;
+  z: number;
+  y: number;
+  color: string;
+  born: number;
+}) {
+  const group = useRef<T.Group>(null),
+    sparks = useRef<T.Mesh[]>([]);
+  const angles = useMemo(
+    () => Array.from({ length: 6 }, (_, i) => (i / 6) * Math.PI * 2),
+    [],
+  );
+  useFrame(({ clock }) => {
+    const t = Math.min(1, (clock.elapsedTime - born) / (BURST_MS / 1000));
+    if (group.current) {
+      group.current.position.y = y + t * 0.9;
+      group.current.rotation.y = t * 2.4;
+    }
+    for (const m of sparks.current) {
+      m.scale.setScalar(Math.max(0.001, 1 - t));
+      const material = m.material as T.MeshStandardMaterial;
+      material.opacity = 1 - t;
+    }
+  });
+  return (
+    <group ref={group} position={[x, y, z]}>
+      {angles.map((a, i) => (
+        <mesh
+          key={i}
+          ref={(m) => {
+            if (m) sparks.current[i] = m;
+          }}
+          position={[Math.cos(a) * 0.22, 0, Math.sin(a) * 0.22]}
+        >
+          <sphereGeometry args={[0.045, 6, 5]} />
+          <meshStandardMaterial
+            color={color}
+            emissive={color}
+            emissiveIntensity={0.7}
+            transparent
+            opacity={1}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
 
 /** One little forage thing, hovering above the ground. */
 
@@ -159,7 +217,18 @@ export default function Collectibles({
       >,
     [],
   );
+  const colors = useMemo(
+    () =>
+      Object.fromEntries(forageCatalog.map((c) => [c.kind, c.color])) as Record<
+        string,
+        string
+      >,
+    [],
+  );
   const [taken, setTaken] = useState<Record<string, number>>({});
+  const [bursts, setBursts] = useState<
+    { id: string; x: number; z: number; y: number; color: string; born: number }[]
+  >([]);
   const groups = useRef(new Map<string, T.Group>());
   const lastCheck = useRef(0);
 
@@ -201,6 +270,20 @@ export default function Collectibles({
       if (Math.hypot(player.x - spot.x, player.z - spot.z) < PICK_RADIUS) {
         growth.collect(spot.kind, names[spot.kind] ?? spot.kind);
         emitGrowth({ type: "collect.picked", detail: spot.kind });
+        pickupChime(spot.kind);
+        const burst = {
+          id: spot.id,
+          x: spot.x,
+          z: spot.z,
+          y: spec.height(spot.x, spot.z) + 0.3,
+          color: colors[spot.kind] ?? "#efe3cf",
+          born: clock.elapsedTime,
+        };
+        setBursts((prev) => [...prev, burst]);
+        window.setTimeout(
+          () => setBursts((prev) => prev.filter((b) => b.id !== burst.id)),
+          BURST_MS,
+        );
         setTaken((prev) => ({ ...prev, [spot.id]: now }));
         break;
       }
@@ -224,6 +307,16 @@ export default function Collectibles({
           </group>
         ),
       )}
+      {bursts.map((b) => (
+        <PickupBurst
+          key={b.id}
+          x={b.x}
+          z={b.z}
+          y={b.y}
+          color={b.color}
+          born={b.born}
+        />
+      ))}
     </>
   );
 }

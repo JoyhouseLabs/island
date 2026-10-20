@@ -234,31 +234,86 @@ button:active:not(:disabled) {
   background: #b4c0a5;
   margin: 0 3px;
 }
-.place-list {
-  position: absolute;
-  left: 44px;
-  top: 490px;
-  width: 165px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
 .section-caption {
   color: #87927e;
   font-size: 9px;
   letter-spacing: 1.6px;
 }
-.place-list > .section-caption {
-  margin: 0 0 11px 4px;
+/* The place menu lives in a drawer above the bottom toolbar: hover (or the
+   tab, for touch) slides it up so the side margin stays clear for the view. */
+.bottom-dock {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
-/* The published-places block sits below the landmark list. */
-.place-list-separator {
+.place-drawer {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translate(-50%, 10px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 6px;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 48px));
+  background: #f8f9efed;
+  border: 1px solid #fff9;
+  border-radius: 16px;
+  box-shadow: 0 10px 30px #294d3b1c;
+  padding: 10px 12px;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.18s ease,
+    transform 0.22s ease;
+  z-index: 5;
+}
+.place-drawer > .section-caption {
+  grid-column: 1/-1;
+  margin: 0 0 4px 4px;
+}
+.place-drawer-separator {
+  grid-column: 1/-1;
   height: 1px;
   background: #d8dfc9;
-  margin: 10px 4px 11px;
+  margin: 6px 2px;
 }
-.place-list > .place-list-separator + .section-caption {
-  margin: 0 0 8px 4px;
+.place-drawer-separator + .section-caption {
+  margin: 0 0 4px 4px;
+}
+.place-drawer .place {
+  padding: 8px 10px;
+  font-size: 10.5px;
+  gap: 8px;
+}
+.place-drawer .place svg {
+  width: 14px;
+  height: 14px;
+}
+.bottom-dock:hover .place-drawer,
+.bottom-dock:focus-within .place-drawer,
+.bottom-dock.open .place-drawer {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+.place-drawer-tab {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 8.5px;
+  letter-spacing: 1.4px;
+  color: #87927e;
+  background: #f7f9edc9;
+  border: 1px solid #ffffff70;
+  border-radius: 10px;
+  padding: 4px 11px;
+  margin-bottom: 7px;
+  cursor: pointer;
+}
+.place-drawer-tab:hover {
+  color: #5c7157;
 }
 .place {
   padding: 10px 12px;
@@ -899,9 +954,6 @@ input[type="range"] {
   .welcome {
     top: 190px;
   }
-  .place-list {
-    top: 550px;
-  }
   .bottom-center {
     left: 57%;
   }
@@ -920,10 +972,6 @@ input[type="range"] {
   .world-chip {
     margin-top: 17px;
   }
-  .place-list {
-    top: 415px;
-    gap: 0;
-  }
   .place {
     padding: 8px 12px;
   }
@@ -936,12 +984,6 @@ input[type="range"] {
   }
 }
 @media (max-height: 720px) and (min-width: 761px) {
-  .place-list {
-    top: 355px;
-  }
-  .place-list > .section-caption {
-    display: none;
-  }
   .place {
     padding: 6px 12px;
   }
@@ -972,9 +1014,6 @@ input[type="range"] {
   }
   .welcome {
     left: 30px;
-  }
-  .place-list {
-    left: 28px;
   }
   .place-card {
     left: 25px;
@@ -1073,21 +1112,6 @@ input[type="range"] {
   }
   .scene {
     inset: 0;
-  }
-  .place-list {
-    left: 25px;
-    top: auto;
-    bottom: 206px;
-    right: 20px;
-    width: auto;
-    flex-direction: row;
-    gap: 5px;
-    overflow-x: auto;
-    padding-bottom: 6px;
-    scrollbar-width: none;
-  }
-  .place-list > .section-caption {
-    display: none;
   }
   .place {
     border: 1px solid #ffffff70;
@@ -1293,54 +1317,30 @@ input[type="range"] {
 .world-label.dark {
   background: #e8ecdadb;
 }
-@media (min-width: 761px) {
-  .place-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 3px;
-    width: 242px;
-    top: 415px;
+@media (min-width: 900px) {
+  .place-drawer {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .place-list > .section-caption {
-    grid-column: 1/-1;
+}
+@media (max-width: 760px) {
+  .place-drawer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: calc(100vw - 40px);
+    padding: 8px;
+    gap: 2px 4px;
   }
-  .place {
-    gap: 7px;
-    padding: 8px 7px;
+  .place-drawer .place {
+    padding: 9px 8px;
     font-size: 10px;
-    letter-spacing: 0.4px;
   }
-  .place svg {
-    width: 14px;
-    height: 14px;
-  }
-  .place-dot {
-    display: none;
-  }
-}
-@media (min-width: 761px) and (min-height: 850px) {
-  .place-list {
-    top: 450px;
-  }
-}
-@media (min-width: 761px) and (max-height: 720px) {
-  .place-list {
-    top: 350px;
-  }
-  .place-list > .section-caption {
-    display: none;
-  }
-  .place {
-    padding: 7px;
+  .place-drawer-tab {
+    margin-bottom: 5px;
   }
 }
 @media (max-width: 760px) {
   .world-label {
     font-size: 9px;
     padding: 5px 7px;
-  }
-  .place-list {
-    display: flex;
   }
 }
 @media (max-width: 760px) {
