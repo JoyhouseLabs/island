@@ -1,0 +1,196 @@
+import { Inject, Injectable } from "@nestjs/common";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { ServerResponse } from "node:http";
+import { CONFIG, type Config, type TutorConfig } from "./config.js";
+import { ApiError } from "./errors.js";
+
+/** In-memory sliding-window rate limiter. Single-process only: fine for
+ *  local/dev; a multi-instance deploy would move this to Redis. */
+export class SlidingWindow {
+  private hits = new Map<string, number[]>();
+  allow(key: string, limit: number, windowMs: number): boolean {
+    const now = Date.now();
+    if (this.hits.size > 1000)
+      for (const [k, list] of this.hits)
+        if (list.every((t) => now - t >= windowMs)) this.hits.delete(k);
+    const list = (this.hits.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (list.length >= limit) {
+      this.hits.set(key, list);
+      return false;
+    }
+    list.push(now);
+    this.hits.set(key, list);
+    return true;
+  }
+}
+
+export type ChatMessage = {
+  role: "system" | "user" | "assistant";
+  content: string;
+};
+export type ChatOptions = {
+  messages: ChatMessage[];
+  temperature?: number;
+  maxTokens?: number;
+  /** Receives the full assembled answer just before the done event. */
+  onFinish?: (text: string, finish: string) => void;
+};
+
+function sseSend(raw: ServerResponse, event: string, data: unknown) {
+  raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+/** The one provider client behind every island conversation: the library
+ *  tutor, admin-configured animal companions, future narrators. */
+@Injectable()
+export class LlmService {
+  constructor(@Inject(CONFIG) private config: Config) {}
+  get available() {
+    return !!this.config.llm;
+  }
+  get model() {
+    return this.config.llm?.model ?? null;
+  }
+  require(): TutorConfig {
+    const llm = this.config.llm;
+    if (!llm)
+      throw new ApiError(
+        503,
+        "INTELLIGENCE_NOT_CONFIGURED",
+        "这位伙伴暂时听不清你说话。（服务端未配置 LLM_API_KEY）",
+      );
+    return llm;
+  }
+  /** Streams an OpenAI-compatible chat completion to the client as SSE. */
+  async streamChat(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    options: ChatOptions,
+  ): Promise<void> {
+    const llm = this.require();
+    const upstreamAbort = new AbortController();
+    req.raw.on("close", () => upstreamAbort.abort());
+    const payload: Record<string, unknown> = {
+      model: llm.model,
+      stream: true,
+      temperature: options.temperature ?? 0.7,
+      max_tokens: options.maxTokens ?? 600,
+      messages: options.messages,
+    };
+    // DeepSeek's V4 models default to thinking mode, which streams nothing
+    // for seconds while the model reasons; disable it so the first word
+    // reaches the child quickly. Gated on hostname because other providers
+    // may reject unknown fields.
+    if (new URL(llm.baseUrl).hostname.includes("deepseek"))
+      payload.thinking = { type: "disabled" };
+    let upstream: Response;
+    try {
+      upstream = await fetch(`${llm.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${llm.apiKey}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(payload),
+        signal: upstreamAbort.signal,
+      });
+    } catch {
+      throw new ApiError(
+        502,
+        "LLM_UPSTREAM",
+        "话音一时传不过来，稍后再试。",
+      );
+    }
+    if (!upstream.ok || !upstream.body)
+      throw new ApiError(
+        502,
+        "LLM_UPSTREAM",
+        upstream.body ? "一时想不起来，稍后再问一次。" : "话音一时传不过来，稍后再试。",
+      );
+    // From here the reply is ours: hijack and speak SSE only.
+    reply.hijack();
+    const raw = reply.raw;
+    raw.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+      "x-accel-buffering": "no",
+      connection: "keep-alive",
+    });
+    let text = "",
+      finish = "stop";
+    try {
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let split: number;
+        while ((split = buffer.indexOf("\n\n")) >= 0) {
+          const frame = buffer.slice(0, split);
+          buffer = buffer.slice(split + 2);
+          for (const line of frame.split("\n")) {
+            if (!line.startsWith("data:")) continue;
+            const data = line.slice(5).trim();
+            if (!data || data === "[DONE]") continue;
+            try {
+              const json = JSON.parse(data) as {
+                choices?: Array<{
+                  delta?: { content?: unknown };
+                  message?: { content?: unknown };
+                  finish_reason?: unknown;
+                }>;
+              };
+              const choice = json.choices?.[0];
+              const delta = choice?.delta?.content ?? choice?.message?.content;
+              if (typeof delta === "string" && delta) {
+                text += delta;
+                sseSend(raw, "delta", { text: delta });
+              }
+              if (typeof choice?.finish_reason === "string" && choice.finish_reason)
+                finish = choice.finish_reason;
+            } catch {
+              /* Provider sent a partial JSON line; the next chunk completes it. */
+            }
+          }
+        }
+      }
+      options.onFinish?.(text, finish);
+      sseSend(raw, "done", { finish });
+    } catch {
+      if (!raw.writableEnded)
+        sseSend(raw, "error", {
+          code: "LLM_UPSTREAM",
+          message: "话说到一半断了，再问一次试试。",
+        });
+    } finally {
+      raw.end();
+    }
+  }
+  /** One-shot completion (no SSE) for background work like summarizing. */
+  async completion(options: ChatOptions): Promise<string> {
+    const llm = this.require();
+    const response = await fetch(`${llm.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${llm.apiKey}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model: llm.model,
+        temperature: options.temperature ?? 0.3,
+        max_tokens: options.maxTokens ?? 400,
+        messages: options.messages,
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok)
+      throw new ApiError(502, "LLM_UPSTREAM", "稍后再试一次。");
+    const data = (await response.json()) as {
+      choices?: Array<{ message?: { content?: unknown } }>;
+    };
+    const content = data.choices?.[0]?.message?.content;
+    return typeof content === "string" ? content : "";
+  }
+}

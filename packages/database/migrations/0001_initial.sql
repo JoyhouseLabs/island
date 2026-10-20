@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS users (id uuid PRIMARY KEY, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS auth_identities (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id), provider text NOT NULL, app_id text NOT NULL, subject text NOT NULL, UNIQUE(provider,app_id,subject));
+CREATE TABLE IF NOT EXISTS wechat_union_links (platform_id text NOT NULL, union_id text NOT NULL, user_id uuid NOT NULL REFERENCES users(id), PRIMARY KEY(platform_id,union_id));
+CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id), provider text NOT NULL, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS auth_attempts (state_hash text PRIMARY KEY, browser_hash text NOT NULL, kind text NOT NULL, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS worlds (id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES users(id), revision integer NOT NULL CHECK(revision>0), snapshot jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS worlds_owner_idx ON worlds(owner_id);
+CREATE TABLE IF NOT EXISTS world_revisions (world_id uuid NOT NULL REFERENCES worlds(id), revision integer NOT NULL, snapshot jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(world_id,revision));
+CREATE TABLE IF NOT EXISTS world_leases (world_id uuid PRIMARY KEY REFERENCES worlds(id), device_id uuid NOT NULL, token bigint NOT NULL, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS idempotency_records (world_id uuid NOT NULL REFERENCES worlds(id), key uuid NOT NULL, request_hash text NOT NULL, result jsonb NOT NULL, PRIMARY KEY(world_id,key));

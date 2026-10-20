@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: island_dev
+      POSTGRES_PASSWORD: island_local_only
+      POSTGRES_DB: island
+    ports: ["127.0.0.1:15432:5432"]
+    volumes: ["island-postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U island_dev -d island"]
+      interval: 5s
+      retries: 5
+volumes:
+  island-postgres:

@@ -1,0 +1,174 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFrame } from "@react-three/fiber";
+import * as T from "three";
+import {
+  forageCatalog,
+  forageSpots,
+  type ForageKind,
+  type ForageSpot,
+} from "@island/world-core";
+import { playerAgent } from "../animals/registry";
+import { specFor } from "../places/specs";
+import { emitGrowth, growth } from "../progress/store";
+
+/** How long a picked spot stays empty before it refills (per session). */
+const RESPAWN_MS = 180_000;
+const PICK_RADIUS = 1.15;
+
+/** One little forage thing, hovering above the ground. */
+function ForageMesh({ kind }: { kind: ForageKind }) {
+  switch (kind) {
+    case "petal":
+      return (
+        <mesh rotation={[-0.6, 0, 0.4]} castShadow>
+          <circleGeometry args={[0.16, 8]} />
+          <meshStandardMaterial
+            color="#e8a7b8"
+            side={T.DoubleSide}
+            roughness={0.8}
+          />
+        </mesh>
+      );
+    case "pinecone":
+      return (
+        <mesh castShadow>
+          <coneGeometry args={[0.11, 0.3, 7]} />
+          <meshStandardMaterial color="#8a6238" roughness={1} flatShading />
+        </mesh>
+      );
+    case "mushroom":
+      return (
+        <group>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.04, 0.05, 0.14, 6]} />
+            <meshStandardMaterial color="#efe3cf" />
+          </mesh>
+          <mesh position={[0, 0.11, 0]} castShadow>
+            <sphereGeometry args={[0.12, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial color="#c96f5a" roughness={0.9} flatShading />
+          </mesh>
+        </group>
+      );
+    case "shell":
+      return (
+        <mesh rotation={[0.2, 0, 0]} scale={[1, 0.45, 0.9]} castShadow>
+          <sphereGeometry args={[0.13, 8, 6]} />
+          <meshStandardMaterial color="#efe3cf" roughness={0.6} />
+        </mesh>
+      );
+    case "mote":
+      return (
+        <mesh castShadow>
+          <sphereGeometry args={[0.08, 8, 8]} />
+          <meshStandardMaterial
+            color="#d9f2df"
+            emissive="#9fe6b4"
+            emissiveIntensity={1.6}
+          />
+        </mesh>
+      );
+    default:
+      return (
+        <mesh castShadow>
+          <dodecahedronGeometry args={[0.12, 0]} />
+          <meshStandardMaterial color="#9aa3a0" roughness={1} flatShading />
+        </mesh>
+      );
+  }
+}
+
+/**
+ * The scene's forage: deterministic per world seed, auto-picked by walking
+ * close, refilling after a while. Counts and first-find stars go to the
+ * growth journal, which the backpack panel reads.
+ */
+export default function Collectibles({
+  scene,
+  seed,
+  size = 60,
+}: {
+  scene: "island" | (string & {});
+  seed: number;
+  size?: number;
+}) {
+  const spec = specFor(scene);
+  const spots = useMemo(
+    () => forageSpots(scene, seed, size).filter((s) => spec.walkable(s.x, s.z)),
+    [scene, seed, size, spec],
+  );
+  const names = useMemo(
+    () =>
+      Object.fromEntries(forageCatalog.map((c) => [c.kind, c.name])) as Record<
+        string,
+        string
+      >,
+    [],
+  );
+  const [taken, setTaken] = useState<Record<string, number>>({});
+  const groups = useRef(new Map<string, T.Group>());
+  const lastCheck = useRef(0);
+
+  useEffect(() => {
+    // Refills are checked lazily on render ticks, not by a timer.
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setTaken((prev) => {
+        const next: Record<string, number> = {};
+        let changed = false;
+        for (const [id, at] of Object.entries(prev))
+          if (now - at < RESPAWN_MS) next[id] = at;
+          else changed = true;
+        return changed ? next : prev;
+      });
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    let i = 0;
+    for (const spot of spots) {
+      const g = groups.current.get(spot.id);
+      if (g) {
+        g.rotation.y = t * 0.8 + i;
+        g.position.y =
+          spec.height(spot.x, spot.z) + 0.3 + Math.sin(t * 2 + i * 1.7) * 0.07;
+      }
+      i++;
+    }
+    if (t - lastCheck.current < 0.2) return;
+    lastCheck.current = t;
+    const player = playerAgent();
+    if (!player) return;
+    const now = Date.now();
+    for (const spot of spots) {
+      if (taken[spot.id]) continue;
+      if (Math.hypot(player.x - spot.x, player.z - spot.z) < PICK_RADIUS) {
+        growth.collect(spot.kind, names[spot.kind] ?? spot.kind);
+        emitGrowth({ type: "collect.picked", detail: spot.kind });
+        setTaken((prev) => ({ ...prev, [spot.id]: now }));
+        break;
+      }
+    }
+  });
+
+  if (!spots.length) return null;
+  return (
+    <>
+      {spots.map((spot: ForageSpot) =>
+        taken[spot.id] ? null : (
+          <group
+            key={spot.id}
+            ref={(g) => {
+              if (g) groups.current.set(spot.id, g);
+              else groups.current.delete(spot.id);
+            }}
+            position={[spot.x, spec.height(spot.x, spot.z) + 0.3, spot.z]}
+          >
+            <ForageMesh kind={spot.kind} />
+          </group>
+        ),
+      )}
+    </>
+  );
+}
