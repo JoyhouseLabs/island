@@ -1,12 +1,15 @@
 import type { SubSceneId } from "@island/contracts";
+import { island } from "./index.js";
 import { random } from "./random.js";
 
-/** The six forageable things scattered around the island. */
+/** The forageable things scattered around the island. */
 export type ForageKind =
   | "petal"
   | "pinecone"
   | "mushroom"
   | "shell"
+  | "starfish"
+  | "crab"
   | "pebble"
   | "mote";
 
@@ -20,6 +23,8 @@ export const forageCatalog: {
   { kind: "pinecone", name: "松果", color: "#8a6238", note: "树下捡到的小塔。" },
   { kind: "mushroom", name: "蘑菇", color: "#c96f5a", note: "森林里悄悄撑起的小伞。" },
   { kind: "shell", name: "贝壳", color: "#efe3cf", note: "海浪送来的礼物。" },
+  { kind: "starfish", name: "海星", color: "#e98a6f", note: "趴在湿沙上的五角星。" },
+  { kind: "crab", name: "螃蟹", color: "#d95f43", note: "举着钳子横行的小家伙。" },
   { kind: "pebble", name: "鹅卵石", color: "#9aa3a0", note: "被水磨圆的小石头。" },
   { kind: "mote", name: "萤光", color: "#bfe3c8", note: "星光落在草尖上的一点亮。" },
 ];
@@ -42,7 +47,19 @@ const zones: Record<
   nursery: { cx: 0, cz: 0, rx: 24, rz: 20, kinds: ["pinecone"] },
   mountain: { cx: 0, cz: -4, rx: 30, rz: 22, kinds: ["pebble"] },
   starlight: { cx: 0, cz: 0, rx: 32, rz: 26, kinds: ["mote"] },
-  beach: { cx: 0, cz: 0, rx: 34, rz: 24, kinds: ["shell"] },
+  beach: { cx: 0, cz: 0, rx: 34, rz: 24, kinds: ["shell", "starfish", "crab"] },
+};
+
+/**
+ * The main island's sand ring, between the grass line (radial ~0.86) and the
+ * walkable wet-sand edge: shore treasures only ever spawn here. The upper
+ * bound stays under the smallest shoreline wobble (0.947 - margin) so every
+ * spot lands on walkable ground.
+ */
+const shoreRing: { from: number; to: number; kinds: ForageKind[] } = {
+  from: 0.88,
+  to: 0.92,
+  kinds: ["shell", "starfish", "crab"],
 };
 
 function hashString(text: string) {
@@ -73,7 +90,7 @@ export function forageSpots(
   };
   const rng = random((seed ^ hashString(String(scene))) >>> 0);
   const count = 4 + Math.floor(rng() * 3);
-  return Array.from({ length: count }, (_, i) => {
+  const spots = Array.from({ length: count }, (_, i) => {
     const kind = zone.kinds[Math.floor(rng() * zone.kinds.length)]!;
     const angle = rng() * Math.PI * 2,
       reach = Math.sqrt(rng());
@@ -84,4 +101,20 @@ export function forageSpots(
       z: Math.max(-130, Math.min(130, zone.cz + Math.sin(angle) * reach * zone.rz)),
     };
   });
+  if (scene === "island") {
+    // A few shore treasures on the sand ring — drawn after the inland batch
+    // so existing inland layouts (same seed) stay put.
+    for (let i = 0; i < 3 + Math.floor(rng() * 3); i++) {
+      const kind = shoreRing.kinds[Math.floor(rng() * shoreRing.kinds.length)]!;
+      const angle = rng() * Math.PI * 2,
+        rad = shoreRing.from + rng() * (shoreRing.to - shoreRing.from);
+      spots.push({
+        id: `${scene}-shore-${i}`,
+        kind,
+        x: Math.cos(angle) * island.radiusX * rad,
+        z: Math.sin(angle) * island.radiusZ * rad,
+      });
+    }
+  }
+  return spots;
 }

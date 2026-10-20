@@ -49,3 +49,12 @@ test("rooms block water and buildings the resident cannot cross", () => {
   expect(walkSpecs.island.walkable(0, 0)).toBe(true);
   expect(walkSpecs.island.walkable(0, 130)).toBe(false);
 });
+
+test("the island sand ring is walkable down to the wet-sand edge", () => {
+  // South sand (radial 0.96), east sand past the old 0.8 bound, and the
+  // shoreline wobble itself: south stops just past z=127, east near x=150.
+  expect(walkSpecs.island.walkable(0, 118)).toBe(true);
+  expect(walkSpecs.island.walkable(138, 0)).toBe(true);
+  expect(walkSpecs.island.walkable(0, 129)).toBe(false);
+  expect(walkSpecs.island.walkable(152, 0)).toBe(false);
+});

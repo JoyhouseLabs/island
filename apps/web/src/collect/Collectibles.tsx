@@ -16,6 +16,22 @@ const RESPAWN_MS = 180_000;
 const PICK_RADIUS = 1.15;
 
 /** One little forage thing, hovering above the ground. */
+
+/** Five-point star outline shared by every starfish pickup. */
+const starfishShape = (() => {
+  const s = new T.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 0.075 : 0.17,
+      a = (i / 10) * Math.PI * 2 - Math.PI / 2,
+      x = Math.cos(a) * r,
+      y = Math.sin(a) * r;
+    if (i === 0) s.moveTo(x, y);
+    else s.lineTo(x, y);
+  }
+  s.closePath();
+  return s;
+})();
+
 function ForageMesh({ kind }: { kind: ForageKind }) {
   switch (kind) {
     case "petal":
@@ -55,6 +71,45 @@ function ForageMesh({ kind }: { kind: ForageKind }) {
           <sphereGeometry args={[0.13, 8, 6]} />
           <meshStandardMaterial color="#efe3cf" roughness={0.6} />
         </mesh>
+      );
+    case "starfish":
+      return (
+        <mesh rotation={[-Math.PI / 2, 0, 0.4]} castShadow>
+          <extrudeGeometry
+            args={[starfishShape, { depth: 0.055, bevelEnabled: false }]}
+          />
+          <meshStandardMaterial
+            color="#e98a6f"
+            roughness={0.9}
+            flatShading
+            side={T.DoubleSide}
+          />
+        </mesh>
+      );
+    case "crab":
+      return (
+        <group>
+          <mesh scale={[1, 0.62, 0.82]} castShadow>
+            <sphereGeometry args={[0.13, 10, 8]} />
+            <meshStandardMaterial color="#d95f43" roughness={0.7} />
+          </mesh>
+          <mesh position={[0.1, 0.01, 0.12]} castShadow>
+            <sphereGeometry args={[0.055, 8, 6]} />
+            <meshStandardMaterial color="#d95f43" roughness={0.7} />
+          </mesh>
+          <mesh position={[-0.1, 0.01, 0.12]} castShadow>
+            <sphereGeometry args={[0.055, 8, 6]} />
+            <meshStandardMaterial color="#d95f43" roughness={0.7} />
+          </mesh>
+          <mesh position={[0.05, 0.11, 0.09]}>
+            <sphereGeometry args={[0.022, 6, 6]} />
+            <meshStandardMaterial color="#2b2b33" />
+          </mesh>
+          <mesh position={[-0.05, 0.11, 0.09]}>
+            <sphereGeometry args={[0.022, 6, 6]} />
+            <meshStandardMaterial color="#2b2b33" />
+          </mesh>
+        </group>
       );
     case "mote":
       return (

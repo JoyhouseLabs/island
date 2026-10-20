@@ -3,6 +3,7 @@ import type { Point } from "./index.js";
 import {
   groundHeight,
   homeFeatures,
+  island,
   labFeatures,
   landmarks,
   libraryFeatures,
@@ -11,6 +12,8 @@ import {
   mountainHeight,
   nurseryFeatures,
   pondFeatures,
+  radial,
+  shoreline,
   starlightFeatures,
   subScenes,
   beachLagoon,
@@ -58,8 +61,11 @@ function islandGateList(): Gate[] {
 export const walkSpecs: Record<"island" | SubSceneId, WalkSpec> = {
   island: {
     spawn: { x: 0, z: 82 },
+    // Walkable to the shoreline's wet-sand edge so the whole beach ring is
+    // reachable; the lapping sea (radial past `shoreline`) stays off limits.
     walkable: (x, z) =>
-      Math.hypot(x / 150, z / 125) < 0.8 &&
+      radial(x, z) <
+        shoreline(Math.atan2(z / island.radiusZ, x / island.radiusX)) - 0.015 &&
       Math.hypot((x - 52) / 26, (z + 28) / 21) >= 1 &&
       ![
         [-28, 7],
