@@ -2633,11 +2633,9 @@ a.place {
   opacity: 0.45;
   filter: grayscale(0.7);
 }
-.pack-dot {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  box-shadow: inset 0 -4px 0 #00000018;
+.pack-emoji {
+  font-size: 22px;
+  line-height: 1.2;
 }
 .pack-cell strong {
   font-size: 13px;

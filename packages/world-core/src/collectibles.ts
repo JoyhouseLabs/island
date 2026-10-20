@@ -18,15 +18,17 @@ export const forageCatalog: {
   name: string;
   color: string;
   note: string;
+  /** Emoji glyph shown in the backpack grid and pick-up toasts. */
+  emoji: string;
 }[] = [
-  { kind: "petal", name: "花瓣", color: "#e8a7b8", note: "风把它从花圃里带出来。" },
-  { kind: "pinecone", name: "松果", color: "#8a6238", note: "树下捡到的小塔。" },
-  { kind: "mushroom", name: "蘑菇", color: "#c96f5a", note: "森林里悄悄撑起的小伞。" },
-  { kind: "shell", name: "贝壳", color: "#efe3cf", note: "海浪送来的礼物。" },
-  { kind: "starfish", name: "海星", color: "#e98a6f", note: "趴在湿沙上的五角星。" },
-  { kind: "crab", name: "螃蟹", color: "#d95f43", note: "举着钳子横行的小家伙。" },
-  { kind: "pebble", name: "鹅卵石", color: "#9aa3a0", note: "被水磨圆的小石头。" },
-  { kind: "mote", name: "萤光", color: "#bfe3c8", note: "星光落在草尖上的一点亮。" },
+  { kind: "petal", name: "花瓣", color: "#e8a7b8", note: "风把它从花圃里带出来。", emoji: "🌸" },
+  { kind: "pinecone", name: "松果", color: "#8a6238", note: "树下捡到的小塔。", emoji: "🌰" },
+  { kind: "mushroom", name: "蘑菇", color: "#c96f5a", note: "森林里悄悄撑起的小伞。", emoji: "🍄" },
+  { kind: "shell", name: "贝壳", color: "#efe3cf", note: "海浪送来的礼物。", emoji: "🐚" },
+  { kind: "starfish", name: "海星", color: "#e98a6f", note: "趴在湿沙上的五角星。", emoji: "⭐" },
+  { kind: "crab", name: "螃蟹", color: "#d95f43", note: "举着钳子横行的小家伙。", emoji: "🦀" },
+  { kind: "pebble", name: "鹅卵石", color: "#9aa3a0", note: "被水磨圆的小石头。", emoji: "🪨" },
+  { kind: "mote", name: "萤光", color: "#bfe3c8", note: "星光落在草尖上的一点亮。", emoji: "✨" },
 ];
 
 export type ForageSpot = { id: string; kind: ForageKind; x: number; z: number };

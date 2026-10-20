@@ -4,6 +4,7 @@ import {
   buyUnlock,
   collectItem,
   emptyGrowth,
+  forageCatalog,
   starterTasks,
   taskProgress,
   unlocks,
@@ -100,7 +101,11 @@ class GrowthStore {
   collect(kind: string, name: string) {
     const { state, first } = collectItem(this.state, kind, name);
     this.state = state;
-    if (first) this.toasts = [...this.toasts, `✦ 第一次捡到「${name}」 · +1★`];
+    if (first) {
+      const emoji =
+        forageCatalog.find((c) => c.kind === kind)?.emoji ?? "✦";
+      this.toasts = [...this.toasts, `${emoji} 第一次捡到「${name}」 · +1★`];
+    }
     this.bump();
     window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {

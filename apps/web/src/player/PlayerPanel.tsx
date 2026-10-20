@@ -183,11 +183,9 @@ export default function PlayerPanel() {
               className={`pack-cell ${count ? "" : "empty"}`}
               title={c.note}
             >
-              <span
-                className="pack-dot"
-                style={{ background: c.color }}
-                aria-hidden="true"
-              />
+              <span className="pack-emoji" aria-hidden="true">
+                {c.emoji}
+              </span>
               <strong>{count}</strong>
               <small>{c.name}</small>
             </div>

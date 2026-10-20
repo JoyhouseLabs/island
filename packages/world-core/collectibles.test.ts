@@ -47,6 +47,8 @@ describe("forageSpots", () => {
     const kinds = new Set(forageCatalog.map((c) => c.kind));
     for (const s of forageSpots("island", 7))
       expect(kinds.has(s.kind)).toBe(true);
+    for (const c of forageCatalog)
+      expect(c.emoji, `${c.kind} emoji`).toMatch(/^\P{L}+$/u);
   });
   it("gives places a ring inside their ground size", () => {
     const spots = forageSpots("place-moon-valley", 9, 60);
