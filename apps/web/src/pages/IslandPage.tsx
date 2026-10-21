@@ -71,7 +71,11 @@ import TalkPrompt from "../dialogue/TalkPrompt";
 import DialogueBox from "../dialogue/DialogueBox";
 import { proximity } from "../dialogue/proximity";
 import SceneBoundary from "../SceneBoundary";
-import PlayerPanel, { BackpackButton, JumpButton } from "../player/PlayerPanel";
+import PlayerPanel, {
+  BackpackButton,
+  JumpButton,
+  usePackOpen,
+} from "../player/PlayerPanel";
 const Island = lazy(() => import("../Island"));
 const seasons: { id: Season; name: string; icon: typeof Sun }[] = [
   { id: "spring", name: "春", icon: Sprout },
@@ -151,8 +155,14 @@ export default function IslandPage() {
     [shareBusy, setShareBusy] = useState(false);
   const location = useLocation();
   // The bottom dock keeps one drawer open at a time: hovering a category
-  // previews it, clicking pins it open (for touch and deliberate use).
-  const dockShown = hoverDock ?? pinnedDock;
+  // previews it, clicking pins it open (for touch and deliberate use). The
+  // backpack panel is a drawer of its own — while it is open the dock stays
+  // quiet so the two never stack.
+  const packOpen = usePackOpen();
+  useEffect(() => {
+    if (packOpen) setPinnedDock(null);
+  }, [packOpen]);
+  const dockShown = packOpen ? null : (hoverDock ?? pinnedDock);
   // Published places extend the island from the admin console.
   useEffect(() => {
     let alive = true;

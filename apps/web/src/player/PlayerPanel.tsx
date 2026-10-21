@@ -32,7 +32,7 @@ const subscribe = (cb: () => void) => {
   return () => listeners.delete(cb);
 };
 const getVersion = () => openVersion;
-function usePackOpen() {
+export function usePackOpen() {
   useSyncExternalStore(subscribe, getVersion);
   return open;
 }
