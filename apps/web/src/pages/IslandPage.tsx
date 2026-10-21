@@ -40,6 +40,7 @@ import {
   Copy,
   Glasses,
   MapPin,
+  Wrench,
 } from "lucide-react";
 import type { Season, Weather } from "@island/contracts";
 import { landmarks } from "@island/world-core";
@@ -129,7 +130,12 @@ export default function IslandPage() {
     [loginOpen, setLoginOpen] = useState(false),
     [pickerOpen, setPickerOpen] = useState(false),
     [noteOpen, setNoteOpen] = useState(false),
-    [placesOpen, setPlacesOpen] = useState(false),
+    [pinnedDock, setPinnedDock] = useState<
+      "places" | "tools" | "settings" | null
+    >(null),
+    [hoverDock, setHoverDock] = useState<"places" | "tools" | "settings" | null>(
+      null,
+    ),
     [draft, setDraft] = useState<AvatarConfig>(
       () =>
         avatar ?? {
@@ -144,6 +150,9 @@ export default function IslandPage() {
     [share, setShare] = useState<SharingStatus | null>(null),
     [shareBusy, setShareBusy] = useState(false);
   const location = useLocation();
+  // The bottom dock keeps one drawer open at a time: hovering a category
+  // previews it, clicking pins it open (for touch and deliberate use).
+  const dockShown = hoverDock ?? pinnedDock;
   // Published places extend the island from the admin console.
   useEffect(() => {
     let alive = true;
@@ -456,182 +465,253 @@ export default function IslandPage() {
                 ? "为草地添一簇花"
                 : "放一把长椅，歇一会儿"}
         </div>
-        <div className={`bottom-dock${placesOpen ? " open" : ""}`}>
-          <nav className="place-drawer" aria-label="岛屿分区">
-            <span className="section-caption">岛上的小地方</span>
-            {landmarks.map((p) => {
-              const Icon = places[p.id] ?? Compass,
-                scene = sceneByLandmark[p.id];
-              if (!scene)
-                return (
+        <div className="bottom-dock">
+          <nav className="toolbar" aria-label="底部菜单">
+            <div
+              className={`dock-cat${dockShown === "places" ? " open" : ""}`}
+              onMouseEnter={() => setHoverDock("places")}
+              onMouseLeave={() => setHoverDock(null)}
+            >
+              <button
+                className={`tool ${dockShown === "places" ? "active" : ""}`}
+                aria-expanded={dockShown === "places"}
+                aria-label="导航 · 岛上的小地方"
+                title="导航 · 岛上的小地方"
+                onClick={() =>
+                  setPinnedDock(pinnedDock === "places" ? null : "places")
+                }
+              >
+                <MapPin size={19} />
+                <span>导航</span>
+              </button>
+              <nav className="dock-drawer place-drawer" aria-label="岛屿分区">
+                <span className="section-caption">岛上的小地方</span>
+                {landmarks.map((p) => {
+                  const Icon = places[p.id] ?? Compass,
+                    scene = sceneByLandmark[p.id];
+                  if (!scene)
+                    return (
+                      <button
+                        className={selected === p.id ? "place active" : "place"}
+                        key={p.id}
+                        onClick={() => {
+                          setSelected(p.id);
+                          setTool("explore");
+                          setFocus({ x: p.x, z: p.z, stamp: Date.now() });
+                          setPinnedDock(null);
+                        }}
+                      >
+                        <Icon size={16} strokeWidth={1.6} />
+                        <span>{p.name}</span>
+                        {selected === p.id && <span className="place-dot" />}
+                      </button>
+                    );
+                  return (
+                    <Link
+                      key={p.id}
+                      to={paths[scene]}
+                      className={selected === p.id ? "place active" : "place"}
+                      onClick={() =>
+                        setIslandEntry({ x: p.x, z: p.z, stamp: Date.now() })
+                      }
+                    >
+                      <Icon size={16} strokeWidth={1.6} />
+                      <span>{p.name}</span>
+                      <small className="entry-badge" aria-hidden="true">
+                        进入
+                      </small>
+                    </Link>
+                  );
+                })}
+                {publishedPlaces.length > 0 && (
+                  <>
+                    <span className="place-drawer-separator" />
+                    <span className="section-caption">更多小天地</span>
+                    {publishedPlaces.map((place) => (
+                      <Link
+                        key={place.id}
+                        to={`/place/${place.id}`}
+                        className={
+                          location.pathname === `/place/${place.id}`
+                            ? "place active"
+                            : "place"
+                        }
+                      >
+                        <Sparkles size={16} strokeWidth={1.6} />
+                        <span>{place.name}</span>
+                        <small className="entry-badge" aria-hidden="true">
+                          进入
+                        </small>
+                      </Link>
+                    ))}
+                  </>
+                )}
+              </nav>
+            </div>
+            <div
+              className={`dock-cat${dockShown === "tools" ? " open" : ""}`}
+              onMouseEnter={() => setHoverDock("tools")}
+              onMouseLeave={() => setHoverDock(null)}
+            >
+              <button
+                className={`tool ${dockShown === "tools" ? "active" : ""}`}
+                aria-expanded={dockShown === "tools"}
+                aria-label="操作 · 打理小岛"
+                title="操作 · 打理小岛"
+                onClick={() =>
+                  setPinnedDock(pinnedDock === "tools" ? null : "tools")
+                }
+              >
+                <Wrench size={19} />
+                <span>操作</span>
+              </button>
+              <nav className="dock-drawer" aria-label="打理小岛">
+                <div className="drawer-row">
+                  {(
+                    [
+                      { id: "explore", label: "漫游", icon: Compass },
+                      { id: "tree", label: "种树", icon: TreePine },
+                      { id: "flower", label: "种花", icon: Flower2 },
+                      { id: "bench", label: "长椅", icon: Armchair },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      className={tool === t.id ? "tool active" : "tool"}
+                      aria-pressed={tool === t.id}
+                      onClick={() => {
+                        changeTool(t.id);
+                        setPinnedDock(null);
+                      }}
+                    >
+                      <t.icon size={21} strokeWidth={1.65} />
+                      <span>{t.label}</span>
+                    </button>
+                  ))}
+                  <span className="toolbar-line" />
                   <button
-                    className={selected === p.id ? "place active" : "place"}
-                    key={p.id}
+                    className="tool grow"
                     onClick={() => {
-                      setSelected(p.id);
-                      setTool("explore");
-                      setFocus({ x: p.x, z: p.z, stamp: Date.now() });
+                      world.grow();
+                      setPinnedDock(null);
                     }}
                   >
-                    <Icon size={16} strokeWidth={1.6} />
-                    <span>{p.name}</span>
-                    {selected === p.id && <span className="place-dot" />}
+                    <Sprout size={21} strokeWidth={1.65} />
+                    <span>生长</span>
                   </button>
-                );
-              return (
-                <Link
-                  key={p.id}
-                  to={paths[scene]}
-                  className={selected === p.id ? "place active" : "place"}
-                  onClick={() =>
-                    setIslandEntry({ x: p.x, z: p.z, stamp: Date.now() })
-                  }
-                >
-                  <Icon size={16} strokeWidth={1.6} />
-                  <span>{p.name}</span>
-                  <small className="entry-badge" aria-hidden="true">
-                    进入
-                  </small>
-                </Link>
-              );
-            })}
-            {publishedPlaces.length > 0 && (
-              <>
-                <span className="place-drawer-separator" />
-                <span className="section-caption">更多小天地</span>
-                {publishedPlaces.map((place) => (
-                  <Link
-                    key={place.id}
-                    to={`/place/${place.id}`}
-                    className={
-                      location.pathname === `/place/${place.id}`
-                        ? "place active"
-                        : "place"
-                    }
+                  <button
+                    className="tool undo"
+                    aria-label="撤销上一步"
+                    title="撤销上一步"
+                    disabled={!world.history.length}
+                    onClick={() => {
+                      world.undo();
+                      setPinnedDock(null);
+                    }}
                   >
-                    <Sparkles size={16} strokeWidth={1.6} />
-                    <span>{place.name}</span>
-                    <small className="entry-badge" aria-hidden="true">
-                      进入
-                    </small>
-                  </Link>
-                ))}
-              </>
-            )}
-          </nav>
-          <button
-            className="place-drawer-tab"
-            aria-expanded={placesOpen}
-            aria-label="岛屿地点"
-            onClick={() => setPlacesOpen((v) => !v)}
-          >
-            <MapPin size={12} />
-            <span>岛上的小地方</span>
-          </button>
-          <nav className="toolbar" aria-label="家园编辑工具">
-          {(
-            [
-              { id: "explore", label: "漫游", icon: Compass },
-              { id: "tree", label: "种树", icon: TreePine },
-              { id: "flower", label: "种花", icon: Flower2 },
-              { id: "bench", label: "长椅", icon: Armchair },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              className={tool === t.id ? "tool active" : "tool"}
-              aria-pressed={tool === t.id}
-              onClick={() => changeTool(t.id)}
+                    <Undo2 size={19} />
+                  </button>
+                </div>
+              </nav>
+            </div>
+            <div
+              className={`dock-cat${dockShown === "settings" ? " open" : ""}`}
+              onMouseEnter={() => setHoverDock("settings")}
+              onMouseLeave={() => setHoverDock(null)}
             >
-              <t.icon size={21} strokeWidth={1.65} />
-              <span>{t.label}</span>
-            </button>
-          ))}
-          <span className="toolbar-line" />
-          <button className="tool grow" onClick={world.grow}>
-            <Sprout size={21} strokeWidth={1.65} />
-            <span>生长</span>
-          </button>
-          <button
-            className="tool undo"
-            aria-label="撤销上一步"
-            title="撤销上一步"
-            disabled={!world.history.length}
-            onClick={world.undo}
-          >
-            <Undo2 size={19} />
-          </button>
-          <span className="toolbar-line" />
-          <button
-            className={`tool ${walking ? "active" : ""}`}
-            title={walking ? "停下脚步" : "化身行走"}
-            aria-label={walking ? "停下脚步" : "化身行走"}
-            aria-pressed={walking}
-            onClick={() => {
-              if (!avatar) {
-                setPickerOpen(true);
-                return;
-              }
-              setTool("explore");
-              if (!walking) emitGrowth({ type: "avatar.walked" });
-              setWalking(!walking);
-            }}
-          >
-            <Footprints size={19} />
-            <span>行走</span>
-          </button>
-          {walking && avatar && (
+              <button
+                className={`tool ${dockShown === "settings" ? "active" : ""}`}
+                aria-expanded={dockShown === "settings"}
+                aria-label="配置 · 视角与环境"
+                title="配置 · 视角与环境"
+                onClick={() =>
+                  setPinnedDock(pinnedDock === "settings" ? null : "settings")
+                }
+              >
+                <SlidersHorizontal size={19} />
+                <span>配置</span>
+              </button>
+              <nav className="dock-drawer" aria-label="视角与环境">
+                <div className="drawer-row">
+                  <button
+                    className="tool"
+                    title="返回全岛"
+                    aria-label="返回全岛"
+                    onClick={() => {
+                      setFocus(null);
+                      setCameraReset((n) => n + 1);
+                      setTool("explore");
+                      setPinnedDock(null);
+                    }}
+                  >
+                    <Maximize2 size={19} />
+                    <span>全岛</span>
+                  </button>
+                  <button
+                    className={`tool ${panel === "environment" ? "active" : ""}`}
+                    title="时间与季节"
+                    aria-label="时间与季节"
+                    onClick={() => {
+                      setPanel(panel === "environment" ? null : "environment");
+                      setPinnedDock(null);
+                    }}
+                  >
+                    <Sun size={19} />
+                    <span>季节</span>
+                  </button>
+                  <button
+                    className={`tool ${audio.audible ? "active" : ""}`}
+                    title={audio.audible ? "关闭环境声" : "开启环境声"}
+                    aria-label={audio.audible ? "关闭环境声" : "开启环境声"}
+                    onClick={() => {
+                      audio.masterButton();
+                      setPinnedDock(null);
+                    }}
+                  >
+                    {audio.loading ? (
+                      <LoaderCircle className="spin" size={19} />
+                    ) : audio.audible ? (
+                      <Volume2 size={19} />
+                    ) : (
+                      <VolumeX size={19} />
+                    )}
+                    <span>声音</span>
+                  </button>
+                </div>
+              </nav>
+            </div>
+            <span className="toolbar-line" />
+            <BackpackButton tool />
             <button
-              className={`tool ${fpView ? "active" : ""}`}
-              title={fpView ? "切回跟随视角（V）" : "试试第一人称（V）"}
-              aria-label={fpView ? "切回跟随视角" : "第一人称视角"}
-              onClick={() => cameraMode.toggle()}
+              className={`tool ${walking ? "active" : ""}`}
+              title={walking ? "停下脚步" : "化身行走"}
+              aria-label={walking ? "停下脚步" : "化身行走"}
+              aria-pressed={walking}
+              onClick={() => {
+                if (!avatar) {
+                  setPickerOpen(true);
+                  return;
+                }
+                setTool("explore");
+                if (!walking) emitGrowth({ type: "avatar.walked" });
+                setWalking(!walking);
+              }}
             >
-              <Glasses size={19} />
-              <span>视角</span>
+              <Footprints size={19} />
+              <span>行走</span>
             </button>
-          )}
-          <JumpButton visible={walking} tool />
-          <button
-            className="tool"
-            title="返回全岛"
-            aria-label="返回全岛"
-            onClick={() => {
-              setFocus(null);
-              setCameraReset((n) => n + 1);
-              setTool("explore");
-            }}
-          >
-            <Maximize2 size={19} />
-            <span>全岛</span>
-          </button>
-          <button
-            className={`tool ${panel === "environment" ? "active" : ""}`}
-            title="时间与季节"
-            aria-label="时间与季节"
-            onClick={() =>
-              setPanel(panel === "environment" ? null : "environment")
-            }
-          >
-            <SlidersHorizontal size={19} />
-            <span>季节</span>
-          </button>
-          <button
-            className={`tool ${audio.audible ? "active" : ""}`}
-            title={audio.audible ? "关闭环境声" : "开启环境声"}
-            aria-label={audio.audible ? "关闭环境声" : "开启环境声"}
-            onClick={() => audio.masterButton()}
-          >
-            {audio.loading ? (
-              <LoaderCircle className="spin" size={19} />
-            ) : audio.audible ? (
-              <Volume2 size={19} />
-            ) : (
-              <VolumeX size={19} />
+            {walking && avatar && (
+              <button
+                className={`tool ${fpView ? "active" : ""}`}
+                title={fpView ? "切回跟随视角（V）" : "试试第一人称（V）"}
+                aria-label={fpView ? "切回跟随视角" : "第一人称视角"}
+                onClick={() => cameraMode.toggle()}
+              >
+                <Glasses size={19} />
+                <span>视角</span>
+              </button>
             )}
-            <span>声音</span>
-          </button>
-          <BackpackButton tool />
+            <JumpButton visible={walking} tool />
           </nav>
         </div>
       </div>

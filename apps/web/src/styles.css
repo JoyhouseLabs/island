@@ -239,24 +239,23 @@ button:active:not(:disabled) {
   font-size: 9px;
   letter-spacing: 1.6px;
 }
-/* The place menu lives in a drawer above the bottom toolbar: hover (or the
-   tab, for touch) slides it up so the side margin stays clear for the view. */
+/* The bottom dock: category buttons in the bar, each with its own drawer
+   that slides up above it. React drives which drawer is shown (hover
+   previews, click pins) — only one is ever open. */
 .bottom-dock {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
-.place-drawer {
+.dock-cat {
+  display: flex;
+}
+.dock-drawer {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 8px);
   left: 50%;
   transform: translate(-50%, 10px);
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 6px;
-  width: max-content;
-  max-width: min(520px, calc(100vw - 48px));
   background: #f8f9efed;
   border: 1px solid #fff9;
   border-radius: 16px;
@@ -268,6 +267,25 @@ button:active:not(:disabled) {
     opacity 0.18s ease,
     transform 0.22s ease;
   z-index: 5;
+}
+.dock-cat.open .dock-drawer {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+.drawer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.place-drawer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 6px;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 48px));
 }
 .place-drawer > .section-caption {
   grid-column: 1/-1;
@@ -290,30 +308,6 @@ button:active:not(:disabled) {
 .place-drawer .place svg {
   width: 14px;
   height: 14px;
-}
-.bottom-dock:hover .place-drawer,
-.bottom-dock:focus-within .place-drawer,
-.bottom-dock.open .place-drawer {
-  opacity: 1;
-  transform: translate(-50%, 0);
-  pointer-events: auto;
-}
-.place-drawer-tab {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 8.5px;
-  letter-spacing: 1.4px;
-  color: #87927e;
-  background: #f7f9edc9;
-  border: 1px solid #ffffff70;
-  border-radius: 10px;
-  padding: 4px 11px;
-  margin-bottom: 7px;
-  cursor: pointer;
-}
-.place-drawer-tab:hover {
-  color: #5c7157;
 }
 .place {
   padding: 10px 12px;
@@ -1321,9 +1315,6 @@ input[type="range"] {
   .place-drawer .place {
     padding: 9px 8px;
     font-size: 10px;
-  }
-  .place-drawer-tab {
-    margin-bottom: 5px;
   }
 }
 @media (max-width: 760px) {
