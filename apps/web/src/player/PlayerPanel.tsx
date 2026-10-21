@@ -300,6 +300,7 @@ function Dressing() {
  */
 export default function PlayerPanel() {
   const isOpen = usePackOpen();
+  const [tab, setTab] = useState<"collect" | "goals" | "actions">("collect");
   const packRef = useRef<HTMLElement>(null);
   useAwayClose(packRef, isOpen, () => toggle(false), packSafe);
   const { state, tasks, progress } = useGrowth();
@@ -315,6 +316,11 @@ export default function PlayerPanel() {
   }, []);
   if (!isOpen) return null;
   const nextTask = tasks.find((t) => !state.done[t.id]);
+  const tabs = [
+    { id: "collect", label: "收集" },
+    { id: "goals", label: "小目标" },
+    { id: "actions", label: "动作" },
+  ] as const;
   return (
     <aside className="panel pack-panel" aria-label="背包" ref={packRef}>
       <button
@@ -326,61 +332,84 @@ export default function PlayerPanel() {
       </button>
       <span className="eyebrow">LITTLE THINGS, KEPT</span>
       <h2>我的背包</h2>
-      <div className="pack-grid">
-        {forageCatalog.map((c) => {
-          const count = state.collected[c.kind] ?? 0;
-          return (
-            <div
-              key={c.kind}
-              className={`pack-cell ${count ? "" : "empty"}`}
-              title={c.note}
-            >
-              <span className="pack-emoji" aria-hidden="true">
-                {c.emoji}
-              </span>
-              <strong>{count}</strong>
-              <small>{c.name}</small>
-            </div>
-          );
-        })}
-      </div>
-      <p className="tiny-note">
-        在岛上散步时会遇到花瓣、松果、贝壳…走近就能捡起来；每类第一次捡到
-        +1★。
-      </p>
-      <div className="panel-divider" />
-      <div className="pack-row">
-        <Star size={15} />
-        <span>星星 {state.stars}</span>
-        <span className="pack-owned">
-          {Object.keys(state.owned).length > 0
-            ? `已换 ${Object.keys(state.owned).length} 件小物件`
-            : "小铺还没换过东西"}
-        </span>
-      </div>
-      {nextTask && (
-        <p className="tiny-note">
-          下一个小目标：「{nextTask.title}」—{" "}
-          {progress(nextTask.id)} / {nextTask.goal.count}
-        </p>
-      )}
-      <div className="panel-divider" />
-      <div className="pack-actions">
-        {actions.map((a) => (
+      <div className="pack-tabs" role="tablist" aria-label="背包分区">
+        {tabs.map((t) => (
           <button
-            key={a.id}
-            className="small-button"
-            onClick={() => playerAction.trigger(a.id)}
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`pack-tab ${tab === t.id ? "active" : ""}`}
+            onClick={() => setTab(t.id)}
           >
-            <a.icon size={14} />
-            {a.label} · {a.key}
+            {t.label}
           </button>
         ))}
       </div>
-      <p className="tiny-note">
-        W/A/S/D 或方向键走路 · Shift 疾跑 · 空格跳跃（靠近伙伴时空格是交谈）·
-        长椅可以跳上去坐 · B 关闭背包
-      </p>
+      {tab === "collect" && (
+        <>
+          <div className="pack-grid">
+            {forageCatalog.map((c) => {
+              const count = state.collected[c.kind] ?? 0;
+              return (
+                <div
+                  key={c.kind}
+                  className={`pack-cell ${count ? "" : "empty"}`}
+                  title={c.note}
+                >
+                  <span className="pack-emoji" aria-hidden="true">
+                    {c.emoji}
+                  </span>
+                  <strong>{count}</strong>
+                  <small>{c.name}</small>
+                </div>
+              );
+            })}
+          </div>
+          <p className="tiny-note">
+            在岛上散步时会遇到花瓣、松果、贝壳…走近就能捡起来；每类第一次捡到
+            +1★。
+          </p>
+        </>
+      )}
+      {tab === "goals" && (
+        <>
+          <div className="pack-row">
+            <Star size={15} />
+            <span>星星 {state.stars}</span>
+            <span className="pack-owned">
+              {Object.keys(state.owned).length > 0
+                ? `已换 ${Object.keys(state.owned).length} 件小物件`
+                : "小铺还没换过东西"}
+            </span>
+          </div>
+          {nextTask && (
+            <p className="tiny-note">
+              下一个小目标：「{nextTask.title}」—{" "}
+              {progress(nextTask.id)} / {nextTask.goal.count}
+            </p>
+          )}
+        </>
+      )}
+      {tab === "actions" && (
+        <>
+          <div className="pack-actions">
+            {actions.map((a) => (
+              <button
+                key={a.id}
+                className="small-button"
+                onClick={() => playerAction.trigger(a.id)}
+              >
+                <a.icon size={14} />
+                {a.label} · {a.key}
+              </button>
+            ))}
+          </div>
+          <p className="tiny-note">
+            W/A/S/D 或方向键走路 · Shift 疾跑 · 空格跳跃（靠近伙伴时空格是交谈）·
+            长椅可以跳上去坐 · B 关闭背包
+          </p>
+        </>
+      )}
     </aside>
   );
 }
