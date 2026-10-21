@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -154,15 +154,25 @@ export default function IslandPage() {
     [share, setShare] = useState<SharingStatus | null>(null),
     [shareBusy, setShareBusy] = useState(false);
   const location = useLocation();
-  // The bottom dock keeps one drawer open at a time: hovering a category
-  // previews it, clicking pins it open (for touch and deliberate use). The
-  // backpack panel is a drawer of its own — while it is open the dock stays
-  // quiet so the two never stack.
+  // The bottom dock keeps one drawer open at a time. Pointer users get pure
+  // hover behaviour — the drawer leaves with the mouse; click-pinning only
+  // serves touch screens, which have no hover. The backpack panel is a
+  // drawer of its own: while it is open the dock stays quiet.
+  const canHover = useMemo(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(hover: hover)").matches,
+    [],
+  );
   const packOpen = usePackOpen();
   useEffect(() => {
     if (packOpen) setPinnedDock(null);
   }, [packOpen]);
-  const dockShown = packOpen ? null : (hoverDock ?? pinnedDock);
+  const dockShown = packOpen
+    ? null
+    : canHover
+      ? hoverDock
+      : pinnedDock;
   // Published places extend the island from the admin console.
   useEffect(() => {
     let alive = true;

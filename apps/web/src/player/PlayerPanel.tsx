@@ -36,6 +36,9 @@ export function usePackOpen() {
   useSyncExternalStore(subscribe, getVersion);
   return open;
 }
+/** Hover-away close for pointer users; the panel hides once the mouse
+ *  leaves it, matching the dock drawers' transient behaviour. */
+const closePack = () => toggle(false);
 
 /** Backpack entry in a page's view-controls cluster. */
 /** `tool` renders the island toolbar style with a label; the default is the
@@ -174,7 +177,11 @@ export default function PlayerPanel() {
   if (!isOpen) return null;
   const nextTask = tasks.find((t) => !state.done[t.id]);
   return (
-    <aside className="panel pack-panel" aria-label="背包">
+    <aside
+      className="panel pack-panel"
+      aria-label="背包"
+      onMouseLeave={closePack}
+    >
       <button
         className="panel-close"
         aria-label="关闭背包"
