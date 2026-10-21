@@ -38,31 +38,41 @@ function usePackOpen() {
 }
 
 /** Backpack entry in a page's view-controls cluster. */
-export function BackpackButton() {
+/** `tool` renders the island toolbar style with a label; the default is the
+ *  round side-button used by sub-scene pages. */
+export function BackpackButton({ tool = false }: { tool?: boolean }) {
   const isOpen = usePackOpen();
   return (
     <button
-      className={`circle-button ${isOpen ? "active" : ""}`}
+      className={`${tool ? "tool" : "circle-button"} ${isOpen ? "active" : ""}`}
       title="背包"
       aria-label="打开背包"
       onClick={() => toggle()}
     >
       <Backpack size={18} />
+      {tool && <span>背包</span>}
     </button>
   );
 }
 
 /** Touch-friendly jump, shown while the avatar walks. */
-export function JumpButton({ visible }: { visible: boolean }) {
+export function JumpButton({
+  visible,
+  tool = false,
+}: {
+  visible: boolean;
+  tool?: boolean;
+}) {
   if (!visible) return null;
   return (
     <button
-      className="circle-button"
+      className={tool ? "tool" : "circle-button"}
       title="跳跃"
       aria-label="跳跃"
       onClick={() => playerAction.trigger("jump")}
     >
       <ChevronUp size={20} />
+      {tool && <span>跳跃</span>}
     </button>
   );
 }

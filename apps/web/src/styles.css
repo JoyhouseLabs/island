@@ -340,14 +340,6 @@ button:active:not(:disabled) {
   background: #67825c;
   margin-left: auto;
 }
-.view-controls {
-  position: absolute;
-  right: 39px;
-  top: 119px;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-}
 .circle-button {
   background: #f7f9edb0;
   backdrop-filter: blur(12px);
@@ -437,6 +429,8 @@ button:active:not(:disabled) {
   bottom: 42px;
   left: 58%;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 30px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -451,6 +445,9 @@ button:active:not(:disabled) {
 .toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 30px);
   background: #f8f9efed;
   border: 1px solid #fff9;
   border-radius: 19px;
@@ -519,7 +516,7 @@ button:active:not(:disabled) {
 .toast {
   position: absolute;
   left: 50%;
-  bottom: 151px;
+  bottom: 188px;
   transform: translateX(-50%);
   background: #fbfcf3f2;
   border: 1px solid #fff9;
@@ -1028,9 +1025,6 @@ input[type="range"] {
   .tool {
     width: 48px;
   }
-  .view-controls {
-    right: 25px;
-  }
   .north {
     right: 28px;
   }
@@ -1134,11 +1128,6 @@ input[type="range"] {
   }
   .place-dot {
     display: none;
-  }
-  .view-controls {
-    top: 106px;
-    right: 22px;
-    gap: 10px;
   }
   .circle-button {
     width: 35px;

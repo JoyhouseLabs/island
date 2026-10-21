@@ -418,72 +418,6 @@ export default function IslandPage() {
           </span>
         </div>
       </section>
-      <div className="view-controls">
-        <button
-          className={`circle-button ${walking ? "active" : ""}`}
-          title={walking ? "停下脚步" : "化身行走"}
-          aria-label={walking ? "停下脚步" : "化身行走"}
-          onClick={() => {
-            if (!avatar) {
-              setPickerOpen(true);
-              return;
-            }
-            setTool("explore");
-            if (!walking) emitGrowth({ type: "avatar.walked" });
-            setWalking(!walking);
-          }}
-        >
-          <Footprints size={17} />
-        </button>
-        {walking && avatar && (
-          <button
-            className={`circle-button ${fpView ? "active" : ""}`}
-            title={fpView ? "切回跟随视角（V）" : "试试第一人称（V）"}
-            aria-label={fpView ? "切回跟随视角" : "第一人称视角"}
-            onClick={() => cameraMode.toggle()}
-          >
-            <Glasses size={17} />
-          </button>
-        )}
-        <button
-          className="circle-button"
-          title="返回全岛"
-          aria-label="返回全岛"
-          onClick={() => {
-            setFocus(null);
-            setCameraReset((n) => n + 1);
-            setTool("explore");
-          }}
-        >
-          <Maximize2 size={17} />
-        </button>
-        <button
-          className={`circle-button ${panel === "environment" ? "active" : ""}`}
-          title="时间与季节"
-          aria-label="时间与季节"
-          onClick={() =>
-            setPanel(panel === "environment" ? null : "environment")
-          }
-        >
-          <SlidersHorizontal size={18} />
-        </button>
-        <button
-          className={`circle-button ${audio.audible ? "active" : ""}`}
-          title={audio.audible ? "关闭环境声" : "开启环境声"}
-          aria-label={audio.audible ? "关闭环境声" : "开启环境声"}
-          onClick={() => audio.masterButton()}
-        >
-          {audio.loading ? (
-            <LoaderCircle className="spin" size={18} />
-          ) : audio.audible ? (
-            <Volume2 size={18} />
-          ) : (
-            <VolumeX size={18} />
-          )}
-        </button>
-        <BackpackButton />
-        <JumpButton visible={walking} />
-      </div>
       <div className="north">
         <span>N</span>
         <Compass size={30} strokeWidth={0.8} />
@@ -627,6 +561,77 @@ export default function IslandPage() {
           >
             <Undo2 size={19} />
           </button>
+          <span className="toolbar-line" />
+          <button
+            className={`tool ${walking ? "active" : ""}`}
+            title={walking ? "停下脚步" : "化身行走"}
+            aria-label={walking ? "停下脚步" : "化身行走"}
+            aria-pressed={walking}
+            onClick={() => {
+              if (!avatar) {
+                setPickerOpen(true);
+                return;
+              }
+              setTool("explore");
+              if (!walking) emitGrowth({ type: "avatar.walked" });
+              setWalking(!walking);
+            }}
+          >
+            <Footprints size={19} />
+            <span>行走</span>
+          </button>
+          {walking && avatar && (
+            <button
+              className={`tool ${fpView ? "active" : ""}`}
+              title={fpView ? "切回跟随视角（V）" : "试试第一人称（V）"}
+              aria-label={fpView ? "切回跟随视角" : "第一人称视角"}
+              onClick={() => cameraMode.toggle()}
+            >
+              <Glasses size={19} />
+              <span>视角</span>
+            </button>
+          )}
+          <JumpButton visible={walking} tool />
+          <button
+            className="tool"
+            title="返回全岛"
+            aria-label="返回全岛"
+            onClick={() => {
+              setFocus(null);
+              setCameraReset((n) => n + 1);
+              setTool("explore");
+            }}
+          >
+            <Maximize2 size={19} />
+            <span>全岛</span>
+          </button>
+          <button
+            className={`tool ${panel === "environment" ? "active" : ""}`}
+            title="时间与季节"
+            aria-label="时间与季节"
+            onClick={() =>
+              setPanel(panel === "environment" ? null : "environment")
+            }
+          >
+            <SlidersHorizontal size={19} />
+            <span>季节</span>
+          </button>
+          <button
+            className={`tool ${audio.audible ? "active" : ""}`}
+            title={audio.audible ? "关闭环境声" : "开启环境声"}
+            aria-label={audio.audible ? "关闭环境声" : "开启环境声"}
+            onClick={() => audio.masterButton()}
+          >
+            {audio.loading ? (
+              <LoaderCircle className="spin" size={19} />
+            ) : audio.audible ? (
+              <Volume2 size={19} />
+            ) : (
+              <VolumeX size={19} />
+            )}
+            <span>声音</span>
+          </button>
+          <BackpackButton tool />
           </nav>
         </div>
       </div>
