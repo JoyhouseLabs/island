@@ -175,6 +175,21 @@ export default function IslandPage() {
     : canHover
       ? hoverDock
       : pinnedDock;
+  // Leaving a category starts a short grace timer: a mouse travelling up
+  // into the drawer (or back to another one) must not drop it mid-air.
+  const dockLeave = useRef<number>(undefined);
+  useEffect(
+    () => () => window.clearTimeout(dockLeave.current),
+    [],
+  );
+  const enterCat = (id: "places" | "tools" | "settings") => {
+    window.clearTimeout(dockLeave.current);
+    setHoverDock(id);
+  };
+  const leaveCat = () => {
+    window.clearTimeout(dockLeave.current);
+    dockLeave.current = window.setTimeout(() => setHoverDock(null), 800);
+  };
   // Published places extend the island from the admin console.
   useEffect(() => {
     let alive = true;
@@ -491,8 +506,8 @@ export default function IslandPage() {
           <nav className="toolbar" aria-label="底部菜单">
             <div
               className={`dock-cat${dockShown === "places" ? " open" : ""}`}
-              onMouseEnter={() => setHoverDock("places")}
-              onMouseLeave={() => setHoverDock(null)}
+              onMouseEnter={() => enterCat("places")}
+              onMouseLeave={leaveCat}
             >
               <button
                 className={`tool ${dockShown === "places" ? "active" : ""}`}
@@ -572,8 +587,8 @@ export default function IslandPage() {
             </div>
             <div
               className={`dock-cat${dockShown === "tools" ? " open" : ""}`}
-              onMouseEnter={() => setHoverDock("tools")}
-              onMouseLeave={() => setHoverDock(null)}
+              onMouseEnter={() => enterCat("tools")}
+              onMouseLeave={leaveCat}
             >
               <button
                 className={`tool ${dockShown === "tools" ? "active" : ""}`}
@@ -638,8 +653,8 @@ export default function IslandPage() {
             </div>
             <div
               className={`dock-cat${dockShown === "settings" ? " open" : ""}`}
-              onMouseEnter={() => setHoverDock("settings")}
-              onMouseLeave={() => setHoverDock(null)}
+              onMouseEnter={() => enterCat("settings")}
+              onMouseLeave={leaveCat}
             >
               <button
                 className={`tool ${dockShown === "settings" ? "active" : ""}`}

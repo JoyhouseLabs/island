@@ -61,10 +61,12 @@ export function useDressingOpen() {
 
 /**
  * True "mouse not on the panel" closing: pointermove outside the element
- * arms a short timer (passing across the panel while travelling is fine),
- * re-entering cancels it, staying away closes. mouseleave alone cannot do
- * this — a mouse that never entered would never "leave".
+ * arms a generous timer (walking the mouse up from the toolbar must not
+ * lose the panel halfway), re-entering cancels it, staying away closes.
+ * mouseleave alone cannot do this — a mouse that never entered would
+ * never "leave".
  */
+const AWAY_CLOSE_MS = 1500;
 function useAwayClose(
   ref: RefObject<HTMLElement | null>,
   active: boolean,
@@ -86,7 +88,7 @@ function useAwayClose(
         window.clearTimeout(timer);
         timer = undefined;
       } else if (timer === undefined)
-        timer = window.setTimeout(() => closeRef.current(), 380);
+        timer = window.setTimeout(() => closeRef.current(), AWAY_CLOSE_MS);
     };
     window.addEventListener("pointermove", move);
     return () => {

@@ -3262,3 +3262,14 @@ a.place {
   max-height: min(80vh, 660px);
   overflow-y: auto;
 }
+
+/* Invisible bridge over the gap between toolbar and drawer, so a mouse
+   travelling upward never leaves the drawer's hover region mid-flight. */
+.dock-drawer::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 14px;
+}
