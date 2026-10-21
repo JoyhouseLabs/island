@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import {
   Backpack,
@@ -6,6 +6,7 @@ import {
   Hand,
   LoaderCircle,
   Lock,
+  Shirt,
   Sparkles,
   Star,
   X,
@@ -36,9 +37,64 @@ export function usePackOpen() {
   useSyncExternalStore(subscribe, getVersion);
   return open;
 }
-/** Hover-away close for pointer users; the panel hides once the mouse
- *  leaves it, matching the dock drawers' transient behaviour. */
-const closePack = () => toggle(false);
+
+/** The dressing room keeps the same tiny store so the settings drawer,
+ *  sub-scene buttons and the Escape key all agree. */
+let dressingOpen = false,
+  dressingVersion = 0;
+const dressingListeners = new Set<() => void>();
+const toggleDressing = (next?: boolean) => {
+  dressingOpen = next ?? !dressingOpen;
+  dressingVersion++;
+  for (const l of dressingListeners) l();
+};
+export function useDressingOpen() {
+  useSyncExternalStore(
+    (cb) => {
+      dressingListeners.add(cb);
+      return () => dressingListeners.delete(cb);
+    },
+    () => dressingVersion,
+  );
+  return dressingOpen;
+}
+
+/**
+ * True "mouse not on the panel" closing: pointermove outside the element
+ * arms a short timer (passing across the panel while travelling is fine),
+ * re-entering cancels it, staying away closes. mouseleave alone cannot do
+ * this — a mouse that never entered would never "leave".
+ */
+function useAwayClose(
+  ref: RefObject<HTMLElement | null>,
+  active: boolean,
+  close: () => void,
+) {
+  // Keep the latest close in a ref so re-renders never clear a pending
+  // timer by re-subscribing (the callback identity changes every render).
+  const closeRef = useRef(close);
+  useEffect(() => {
+    closeRef.current = close;
+  }, [close]);
+  useEffect(() => {
+    if (!active) return;
+    let timer: number | undefined;
+    const move = (e: PointerEvent) => {
+      const el = ref.current,
+        target = e.target as Node | null;
+      if (el && target && (el === target || el.contains(target))) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      } else if (timer === undefined)
+        timer = window.setTimeout(() => closeRef.current(), 380);
+    };
+    window.addEventListener("pointermove", move);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", move);
+    };
+  }, [active, ref]);
+}
 
 /** Backpack entry in a page's view-controls cluster. */
 /** `tool` renders the island toolbar style with a label; the default is the
@@ -59,8 +115,7 @@ export function BackpackButton({ tool = false }: { tool?: boolean }) {
 }
 
 /** Touch-friendly jump, shown while the avatar walks. */
-export function JumpButton({
-  visible,
+export function JumpButton({  visible,
   tool = false,
 }: {
   visible: boolean;
@@ -80,6 +135,54 @@ export function JumpButton({
   );
 }
 
+/** Dressing entry: the settings drawer on the island, round button elsewhere. */
+export function DressingButton({ tool = false }: { tool?: boolean }) {
+  const isOpen = useDressingOpen();
+  return (
+    <button
+      className={`${tool ? "tool" : "circle-button"} ${isOpen ? "active" : ""}`}
+      title="装扮"
+      aria-label={isOpen ? "关闭装扮" : "打开装扮"}
+      onClick={() => toggleDressing()}
+    >
+      <Shirt size={tool ? 19 : 18} />
+      {tool && <span>装扮</span>}
+    </button>
+  );
+}
+
+/** The avatar's dressing room, split from the backpack: forms, colours,
+ *  hats and the live preview. Hides when the mouse stays away. */
+export function DressingPanel() {
+  const isOpen = useDressingOpen();
+  const ref = useRef<HTMLElement>(null);
+  useAwayClose(ref, isOpen, () => toggleDressing(false));
+  useEffect(() => {
+    if (!isOpen) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") toggleDressing(false);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [isOpen]);
+  if (!isOpen) return null;
+  return (
+    <aside className="panel dressing-panel" aria-label="装扮" ref={ref}>
+      <button
+        className="panel-close"
+        aria-label="关闭装扮"
+        onClick={() => toggleDressing(false)}
+      >
+        <X size={19} />
+      </button>
+      <span className="eyebrow">DRESSED FOR A WALK</span>
+      <h2>装扮小屋</h2>
+      <p className="tiny-note">换一身样子，岛上散步的心情也不一样。</p>
+      <Dressing />
+    </aside>
+  );
+}
+
 const actions = [
   { id: "wave", label: "挥手", key: "1", icon: Hand },
   { id: "sit", label: "坐下", key: "2", icon: Sparkles },
@@ -95,8 +198,6 @@ function Dressing() {
     unlockId ? unlocks.find((u) => u.id === unlockId)?.cost : undefined;
   return (
     <>
-      <div className="panel-divider" />
-      <strong className="weather-title">装扮</strong>
       {/* Live preview: every form, colour and hat change shows right here.
  *          Mirrors the picker's stage (AvatarPreview needs a Canvas). */}
       <div className="avatar-stage pack-stage">
@@ -163,6 +264,8 @@ function Dressing() {
  */
 export default function PlayerPanel() {
   const isOpen = usePackOpen();
+  const packRef = useRef<HTMLElement>(null);
+  useAwayClose(packRef, isOpen, () => toggle(false));
   const { state, tasks, progress } = useGrowth();
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -177,11 +280,7 @@ export default function PlayerPanel() {
   if (!isOpen) return null;
   const nextTask = tasks.find((t) => !state.done[t.id]);
   return (
-    <aside
-      className="panel pack-panel"
-      aria-label="背包"
-      onMouseLeave={closePack}
-    >
+    <aside className="panel pack-panel" aria-label="背包" ref={packRef}>
       <button
         className="panel-close"
         aria-label="关闭背包"
@@ -229,7 +328,6 @@ export default function PlayerPanel() {
           {progress(nextTask.id)} / {nextTask.goal.count}
         </p>
       )}
-      <Dressing />
       <div className="panel-divider" />
       <div className="pack-actions">
         {actions.map((a) => (

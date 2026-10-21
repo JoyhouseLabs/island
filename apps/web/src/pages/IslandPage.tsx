@@ -73,6 +73,8 @@ import { proximity } from "../dialogue/proximity";
 import SceneBoundary from "../SceneBoundary";
 import PlayerPanel, {
   BackpackButton,
+  DressingButton,
+  DressingPanel,
   JumpButton,
   usePackOpen,
 } from "../player/PlayerPanel";
@@ -697,6 +699,7 @@ export default function IslandPage() {
                     )}
                     <span>声音</span>
                   </button>
+                  <DressingButton tool />
                 </div>
               </nav>
             </div>
@@ -762,6 +765,7 @@ export default function IslandPage() {
       )}
       <GrowthToasts />
       <PlayerPanel />
+      <DressingPanel />
       {panel && (
         <aside
           className="panel"

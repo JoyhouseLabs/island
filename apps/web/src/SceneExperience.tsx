@@ -33,7 +33,12 @@ import { sceneVisuals } from "./scenes";
 import { useHomeSession } from "./HomeSession";
 import SceneBoundary from "./SceneBoundary";
 import SoundMixer from "./SoundMixer";
-import PlayerPanel, { BackpackButton, JumpButton } from "./player/PlayerPanel";
+import PlayerPanel, {
+  BackpackButton,
+  DressingButton,
+  DressingPanel,
+  JumpButton,
+} from "./player/PlayerPanel";
 import { cameraMode, playerIntent, useFirstPerson } from "./player/avatar";
 import Bookshelf from "./Bookshelf";
 import { paths } from "./routes";
@@ -334,6 +339,7 @@ export default function SceneExperience({ scene, parent, quality, onExit }: Prop
           )}
         </button>
         <BackpackButton />
+        <DressingButton />
         <JumpButton visible={walking} />
       </div>
       {reading && (
@@ -400,6 +406,7 @@ export default function SceneExperience({ scene, parent, quality, onExit }: Prop
       <DialogueBox />
       <NpcChat />
       <PlayerPanel />
+      <DressingPanel />
       <GrowthToasts />
       {toast && (
         <div className="toast" role="status">

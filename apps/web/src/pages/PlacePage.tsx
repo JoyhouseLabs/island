@@ -21,7 +21,12 @@ import NpcChat from "../dialogue/NpcChat";
 import TalkPrompt from "../dialogue/TalkPrompt";
 import PlaceVisual from "../places/PlaceVisual";
 import { usePlaceAmbience } from "../places/ambience";
-import PlayerPanel, { BackpackButton, JumpButton } from "../player/PlayerPanel";
+import PlayerPanel, {
+  BackpackButton,
+  DressingButton,
+  DressingPanel,
+  JumpButton,
+} from "../player/PlayerPanel";
 import { paths } from "../routes";
 
 const seasonNames: Record<Season, string> = {
@@ -172,6 +177,7 @@ export default function PlacePage() {
           </button>
         )}
         <BackpackButton />
+        <DressingButton />
         <JumpButton visible={walking} />
       </div>
       <footer className="room-footer">
@@ -182,6 +188,7 @@ export default function PlacePage() {
       <DialogueBox />
       <NpcChat />
       <PlayerPanel />
+      <DressingPanel />
     </main>
   );
 }
