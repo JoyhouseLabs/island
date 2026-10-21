@@ -203,7 +203,6 @@ export default function IslandPage() {
   const upload = useRef<HTMLInputElement>(null),
     dialog = useRef<HTMLDivElement>(null),
     previousFocus = useRef<HTMLElement | null>(null);
-  const currentPlace = landmarks.find((p) => p.id === selected) ?? landmarks[0];
   const hour = world.snapshot.environment.hour,
     night = hour < 6 || hour > 19,
     weather = world.snapshot.environment.weather ?? "sun",
@@ -323,10 +322,6 @@ export default function IslandPage() {
     setPanel(null);
     setIslandEntry({ x: place.x, z: place.z, stamp: Date.now() });
     void navigate(paths[scene]);
-  };
-  const visit = () => {
-    if (sceneByLandmark[selected]) select(selected);
-    else setFocus({ x: currentPlace.x, z: currentPlace.z, stamp: Date.now() });
   };
   const syncText = {
     guest: "本地体验",
@@ -469,29 +464,7 @@ export default function IslandPage() {
         <Compass size={30} strokeWidth={0.8} />
         <small>慢一点，也很好</small>
       </div>
-      <section className="place-card">
-        <div className="place-card-icon">
-          {selected === "pond" ? (
-            <Waves size={24} strokeWidth={1.3} />
-          ) : (
-            <Leaf size={24} strokeWidth={1.3} />
-          )}
-        </div>
-        <div>
-          <span className="section-caption">此刻，想去哪里</span>
-          <h2>{currentPlace.name}</h2>
-          <p>{currentPlace.description}</p>
-        </div>
-        <button
-          className="visit enter-scene"
-          onClick={visit}
-          aria-label={`进入${sceneConfig[sceneByLandmark[selected] ?? "garden"].title}`}
-        >
-          <span className="enter-label">
-            进入 <ArrowUpRight size={17} />
-          </span>
-        </button>
-      </section>
+
       <div className="bottom-center">
         <div className="tool-hint">
           {tool === "explore"

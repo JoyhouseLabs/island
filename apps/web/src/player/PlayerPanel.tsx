@@ -67,10 +67,23 @@ export function useDressingOpen() {
  * never "leave".
  */
 const AWAY_CLOSE_MS = 1500;
+/** Hover-capable pointer: buttons open their panel on hover and clicks are
+ *  left to touch screens (a tap would otherwise open-then-toggle-close). */
+const canHover =
+  typeof window !== "undefined" &&
+  window.matchMedia("(hover: hover)").matches;
+/** The invoking buttons count as panel territory: resting the mouse on the
+ *  backpack button must not time the panel out. */
+let packInvoker: HTMLElement | null = null;
+let dressingInvoker: HTMLElement | null = null;
+/** Stable getters so useAwayClose never re-subscribes on a re-render. */
+const packSafe = () => packInvoker;
+const dressingSafe = () => dressingInvoker;
 function useAwayClose(
   ref: RefObject<HTMLElement | null>,
   active: boolean,
   close: () => void,
+  extraSafe?: () => HTMLElement | null,
 ) {
   // Keep the latest close in a ref so re-renders never clear a pending
   // timer by re-subscribing (the callback identity changes every render).
@@ -84,7 +97,14 @@ function useAwayClose(
     const move = (e: PointerEvent) => {
       const el = ref.current,
         target = e.target as Node | null;
-      if (el && target && (el === target || el.contains(target))) {
+      const extra = extraSafe?.();
+      const inside =
+        !!el &&
+        !!target &&
+        (el === target ||
+          el.contains(target) ||
+          (!!extra && (extra === target || extra.contains(target))));
+      if (inside) {
         window.clearTimeout(timer);
         timer = undefined;
       } else if (timer === undefined)
@@ -95,7 +115,7 @@ function useAwayClose(
       window.clearTimeout(timer);
       window.removeEventListener("pointermove", move);
     };
-  }, [active, ref]);
+  }, [active, extraSafe, ref]);
 }
 
 /** Backpack entry in a page's view-controls cluster. */
@@ -108,7 +128,14 @@ export function BackpackButton({ tool = false }: { tool?: boolean }) {
       className={`${tool ? "tool" : "circle-button"} ${isOpen ? "active" : ""}`}
       title="背包"
       aria-label="打开背包"
-      onClick={() => toggle()}
+      aria-expanded={isOpen}
+      ref={(el) => {
+        packInvoker = el;
+      }}
+      onPointerEnter={canHover ? () => toggle(true) : undefined}
+      onClick={() => {
+        if (!canHover) toggle();
+      }}
     >
       <Backpack size={18} />
       {tool && <span>背包</span>}
@@ -145,7 +172,14 @@ export function DressingButton({ tool = false }: { tool?: boolean }) {
       className={`${tool ? "tool" : "circle-button"} ${isOpen ? "active" : ""}`}
       title="装扮"
       aria-label={isOpen ? "关闭装扮" : "打开装扮"}
-      onClick={() => toggleDressing()}
+      aria-expanded={isOpen}
+      ref={(el) => {
+        dressingInvoker = el;
+      }}
+      onPointerEnter={canHover ? () => toggleDressing(true) : undefined}
+      onClick={() => {
+        if (!canHover) toggleDressing();
+      }}
     >
       <Shirt size={tool ? 19 : 18} />
       {tool && <span>装扮</span>}
@@ -158,7 +192,7 @@ export function DressingButton({ tool = false }: { tool?: boolean }) {
 export function DressingPanel() {
   const isOpen = useDressingOpen();
   const ref = useRef<HTMLElement>(null);
-  useAwayClose(ref, isOpen, () => toggleDressing(false));
+  useAwayClose(ref, isOpen, () => toggleDressing(false), dressingSafe);
   useEffect(() => {
     if (!isOpen) return;
     const key = (e: KeyboardEvent) => {
@@ -267,7 +301,7 @@ function Dressing() {
 export default function PlayerPanel() {
   const isOpen = usePackOpen();
   const packRef = useRef<HTMLElement>(null);
-  useAwayClose(packRef, isOpen, () => toggle(false));
+  useAwayClose(packRef, isOpen, () => toggle(false), packSafe);
   const { state, tasks, progress } = useGrowth();
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
