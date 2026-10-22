@@ -427,3 +427,23 @@ export const trainingAttempts = pgTable("training_attempts", {
   submittedAt: timestamp("submitted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [unique().on(t.planId, t.taskId, t.ordinal), uniqueIndex("training_one_active_attempt").on(t.planId).where(sql`${t.submittedAt} IS NULL`), index("training_attempt_plan").on(t.planId, t.createdAt), check("training_ordinal", sql`${t.ordinal}>0`), check("training_mode", sql`${t.mode} IN ('baseline','practice','transfer','independent','review')`), check("training_submission_state", sql`(${t.submissionId} IS NULL) = (${t.submittedAt} IS NULL)`), check("training_assessment_state", sql`(${t.assessment} IS NULL) = (${t.submittedAt} IS NULL)`)]);
+
+export const creationDefinitions = pgTable("creation_definitions", {
+  id: uuid().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  version: integer().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, t => [index("creation_definitions_owner").on(t.userId),check("creation_version_range",sql`${t.version} BETWEEN 1 AND 100`)]);
+export const creationVersions = pgTable("creation_versions", {
+  definitionId: uuid("definition_id").notNull().references(() => creationDefinitions.id),
+  version: integer().notNull(),
+  blueprint: jsonb().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, t => [primaryKey({columns:[t.definitionId,t.version]}),check("creation_revision_range",sql`${t.version} BETWEEN 1 AND 100`)]);
+export const creationSaveRequests = pgTable("creation_save_requests", {
+  userId: uuid("user_id").notNull().references(() => users.id),
+  key: uuid().notNull(),
+  requestHash: text("request_hash").notNull(),
+  definitionId: uuid("definition_id").notNull(),
+  version: integer().notNull(),
+}, t => [primaryKey({columns:[t.userId,t.key]}),foreignKey({columns:[t.definitionId,t.version],foreignColumns:[creationVersions.definitionId,creationVersions.version]})]);

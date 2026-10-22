@@ -1,0 +1,272 @@
+import { before, after, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { createApplication } from "../dist/app.js";
+import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
+import { creationPlacementError } from "../../../open/packages/world-core/dist/index.js";
+const databaseUrl = process.env.TEST_DATABASE_URL;
+if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
+  throw Error("test database required");
+const pool = new pg.Pool({ connectionString: databaseUrl }),
+  origin = "http://localhost:5178";
+let app, http, owner, other;
+const req = (method, url, payload, cookie = owner) =>
+  http.inject({
+    method,
+    url: "/api" + url,
+    headers: { origin, ...(cookie ? { cookie } : {}) },
+    ...(payload === undefined ? {} : { payload }),
+  });
+const ok = (r, status = 200) => {
+  assert.equal(r.statusCode, status, r.body);
+  return r.json();
+};
+const draft = () => ({
+  id: randomUUID(),
+  expectedVersion: 0,
+  idempotencyKey: randomUUID(),
+  blueprint: {
+    name: "小积木",
+    parts: [
+      {
+        id: randomUUID(),
+        shape: "box",
+        color: "#8bb8a2",
+        x: 0,
+        y: 0.5,
+        z: 0,
+        width: 1,
+        height: 1,
+        depth: 1,
+        rotation: 0,
+      },
+    ],
+  },
+});
+before(async () => {
+  await migrateTestDatabase(pool);
+  app = await createApplication({
+    databaseUrl,
+    origin,
+    origins: [origin],
+    adminOrigins: [],
+    adminSubjects: [],
+    production: false,
+    devAuth: true,
+    host: "127.0.0.1",
+    port: 0,
+    websiteId: "",
+    websiteSecret: "",
+    h5Id: "",
+    h5Secret: "",
+    platformId: "",
+  });
+  http = app.getHttpAdapter().getInstance();
+  for (const role of ["owner", "other"]) {
+    const r = await req(
+      "POST",
+      "/auth/development",
+      { name: `creation_${role}_${randomUUID().slice(0, 8)}` },
+      "",
+    );
+    ok(r, 201);
+    const cookie = r.headers["set-cookie"].split(";")[0];
+    if (role === "owner") owner = cookie;
+    else other = cookie;
+  }
+});
+after(async () => {
+  await app?.close();
+  await pool.end();
+});
+test("creator ownership, immutable versions, optimistic concurrency and idempotent retry", async () => {
+  assert.equal((await req("GET", "/creations", undefined, "")).statusCode, 401);
+  const d = draft(),
+    first = ok(await req("POST", "/creations", d));
+  assert.equal(first.version, 1);
+  assert.deepEqual(ok(await req("POST", "/creations", d)), first);
+  assert.equal(
+    (
+      await req("POST", "/creations", {
+        ...d,
+        blueprint: { ...d.blueprint, name: "changed" },
+      })
+    ).statusCode,
+    409,
+  );
+  assert.equal(
+    (
+      await req(
+        "POST",
+        "/creations",
+        { ...d, idempotencyKey: randomUUID(), expectedVersion: 1 },
+        other,
+      )
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    ok(await req("GET", "/creations", undefined, other)).items.length,
+    0,
+  );
+  const edits = ["A", "B"].map((name) => ({
+    ...d,
+    expectedVersion: 1,
+    idempotencyKey: randomUUID(),
+    blueprint: { ...d.blueprint, name },
+  }));
+  const responses = await Promise.all(
+    edits.map((e) => req("POST", "/creations", e)),
+  );
+  assert.deepEqual(responses.map((r) => r.statusCode).sort(), [200, 409]);
+  assert.equal(ok(await req("POST", "/creations", d)).version, 1);
+  const stored = (
+    await pool.query(
+      "SELECT blueprint FROM creation_versions WHERE definition_id=$1 AND version=1",
+      [d.id],
+    )
+  ).rows[0].blueprint;
+  assert.deepEqual(stored, d.blueprint);
+  const state = await req("GET", "/creations");
+  assert.equal(state.headers["cache-control"], "no-store");
+  assert.equal(ok(state).items.find((x) => x.id === d.id).version, 2);
+  assert.equal(
+    (
+      await req("POST", "/creations", {
+        ...draft(),
+        blueprint: {
+          ...d.blueprint,
+          parts: [{ ...d.blueprint.parts[0], x: 3 }],
+        },
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (
+      await req("POST", "/creations", {
+        ...draft(),
+        blueprint: { ...d.blueprint, script: "alert(1)" },
+      })
+    ).statusCode,
+    400,
+  );
+});
+test("world placements verify owned versions and caches, survive revisions and protect old clients", async () => {
+  const request = draft(),
+    def = ok(await req("POST", "/creations", request));
+  let w = ok(await req("POST", "/worlds", { name: "造物验证", seed: 14 }), 201);
+  const deviceId = randomUUID();
+  const lease = ok(
+    await req("POST", `/worlds/${w.id}/lease`, { deviceId }),
+    201,
+  );
+  let f = {
+    id: randomUUID(),
+    definitionId: def.id,
+    definitionVersion: 1,
+    blueprint: def.blueprint,
+    x: 0,
+    z: 0,
+    rotation: 0,
+  };
+  let found = false;
+  for (let x = -100; x < 100 && !found; x += 3)
+    for (let z = -60; z < 90; z += 3) {
+      const candidate = { ...f, x, z };
+      if (!creationPlacementError(w.snapshot, candidate)) {
+        f = candidate;
+        found = true;
+        break;
+      }
+    }
+  assert.ok(found);
+  const save = (
+    operations,
+    capabilities = ["creationsV1"],
+    world = w,
+    cookie = owner,
+  ) =>
+    req(
+      "PUT",
+      `/worlds/${world.id}`,
+      {
+        baseRevision: world.revision,
+        deviceId,
+        leaseToken: lease.token,
+        idempotencyKey: randomUUID(),
+        capabilities,
+        operations,
+      },
+      cookie,
+    );
+  w = ok(await save([{ op: "creation.put", id: f.id, value: f }]));
+  assert.deepEqual(w.snapshot.creations, [f]);
+  const revision = ok(
+    await req("POST", "/creations", {
+      ...request,
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      blueprint: { ...def.blueprint, name: "新版" },
+    }),
+  );
+  assert.equal(revision.version, 2);
+  assert.equal(
+    ok(await req("GET", `/worlds/${w.id}`)).snapshot.creations[0].blueprint
+      .name,
+    "小积木",
+  );
+  assert.equal(
+    (await save([{ op: "creation.put", id: f.id, value: null }], []))
+      .statusCode,
+    409,
+  );
+  assert.equal(
+    (
+      await save([
+        {
+          op: "creation.put",
+          id: f.id,
+          value: { ...f, blueprint: { ...f.blueprint, name: "forged" } },
+        },
+      ])
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await save([
+        {
+          op: "replace",
+          snapshot: {
+            ...w.snapshot,
+            creations: [{ ...f, definitionVersion: 99 }],
+          },
+        },
+      ])
+    ).statusCode,
+    403,
+  );
+  const foreign = ok(await req("POST", "/creations", draft(), other));
+  assert.equal(
+    (
+      await save([
+        {
+          op: "creation.put",
+          id: f.id,
+          value: {
+            ...f,
+            definitionId: foreign.id,
+            blueprint: foreign.blueprint,
+          },
+        },
+      ])
+    ).statusCode,
+    403,
+  );
+  w = ok(await save([{ op: "creation.put", id: f.id, value: null }]));
+  assert.equal(w.snapshot.creations.length, 0);
+  w = ok(await save([{ op: "creation.put", id: f.id, value: f }]));
+  assert.equal(w.snapshot.creations[0].definitionVersion, 1);
+});

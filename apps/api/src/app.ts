@@ -1,3 +1,4 @@
+import { CreationsService, CreationsController } from "./creations.js";
 import { TrainingController, TrainingService } from "./training.js";
 import { CreditsService, CreditsController, AdminCreditsController } from "./credits.js";
 import { WechatPay } from "./wechat-pay.js";
@@ -139,6 +140,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ReadingController,
       StudioController,
       InventoryController,
+      CreationsController,
       ShopController, CreditsController, AdminCreditsController,
     ],
     providers: [
@@ -159,6 +161,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ReadingService,
       StudioService,
       InventoryService,
+      CreationsService,
       ShopService, CreditsService, WechatPay,
     ],
   })
@@ -191,7 +194,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
+      if (req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&

@@ -1,3 +1,4 @@
+import { verifyWorldCreations } from "./creations.js";
 import { syncShopFurniture } from "./shop.js";
 import {
   Controller,
@@ -392,6 +393,8 @@ export class WorldsService {
       const p = parsed.data;
       if ((row.snapshot.furniture?.length || p.operations.some(op => op.op === "furniture.put" || (op.op === "replace" && op.snapshot.furniture?.length))) && !p.capabilities?.includes("furnitureV1"))
         throw new ApiError(409, "CLIENT_UPGRADE_REQUIRED", "这座岛使用了家具，请更新客户端后再编辑。");
+      if ((row.snapshot.creations?.length || p.operations.some(op => op.op === "creation.put" || (op.op === "replace" && op.snapshot.creations?.length))) && !p.capabilities?.includes("creationsV1"))
+        throw new ApiError(409, "CLIENT_UPGRADE_REQUIRED", "这座岛使用了造物，请更新客户端后再编辑。");
       const requestHash = createHash("sha256")
         .update(JSON.stringify(p))
         .digest("hex");
@@ -522,6 +525,7 @@ export class WorldsService {
       const error = validatePlacement(applied.snapshot);
       if (error) throw new ApiError(422, "INVALID_PLACEMENT", error);
       await syncLayoutContent(c, id, owner, target, applied.snapshot);
+      await verifyWorldCreations(c, owner, applied.snapshot);
       await syncShopFurniture(c, owner, id, target, applied.snapshot);
       const next = await this.commitRevision(
         c,

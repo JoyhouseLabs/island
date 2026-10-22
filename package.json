@@ -10,7 +10,7 @@
     "dev:admin": "pnpm --filter @island/admin dev",
     "typecheck": "pnpm build:shared && pnpm --filter @island/api typecheck && pnpm --filter @island/web typecheck && pnpm --filter @island/admin typecheck",
     "test": "pnpm build:shared && vitest run",
-    "test:integration": "pnpm build:shared && pnpm --filter @island/api build && node --env-file-if-exists=.env --test apps/api/test/integration.test.mjs apps/api/test/building.test.mjs apps/api/test/learning.test.mjs apps/api/test/exploration.test.mjs apps/api/test/shop.test.mjs apps/api/test/training.test.mjs",
+    "test:integration": "pnpm build:shared && pnpm --filter @island/api build && node --env-file-if-exists=.env --test apps/api/test/integration.test.mjs apps/api/test/building.test.mjs apps/api/test/learning.test.mjs apps/api/test/exploration.test.mjs apps/api/test/shop.test.mjs apps/api/test/training.test.mjs apps/api/test/creations.test.mjs",
     "test:e2e:learning": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.learning.config.ts",
     "test:e2e": "playwright test",
     "credits:reconcile": "node --env-file-if-exists=.env scripts/reconcile-credits.mjs",
@@ -19,6 +19,7 @@
     "db:stop": "node scripts/local-postgres.mjs stop",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "assets:prepare": "node open/scripts/prepare-assets.mjs && node scripts/copy-core-assets.mjs",
+    "test:e2e:creations": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.creations.config.ts",
     "test:e2e:building": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.building.config.ts",
     "test:e2e:training": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.training.config.ts"
   },
