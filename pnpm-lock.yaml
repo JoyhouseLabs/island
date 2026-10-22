@@ -81,6 +81,9 @@ importers:
       '@island/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@island/physics-core':
+        specifier: workspace:*
+        version: link:../../open/packages/physics-core
       '@island/world-core':
         specifier: workspace:*
         version: link:../../open/packages/world-core

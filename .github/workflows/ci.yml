@@ -21,6 +21,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - run: node --test apps/api/test/physics-worker.test.mjs
       - run: pnpm --filter @island/admin build
 
   physics:

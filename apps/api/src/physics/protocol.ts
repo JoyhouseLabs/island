@@ -1,0 +1,38 @@
+import type { PhysicsScene, PhysicsFrame } from "@island/contracts";
+import type { CommandReceipt } from "@island/physics-core/room";
+
+// Internal RPC only. The HTTP/WebSocket adapter authenticates player IDs and
+// checks permissions before sending these trusted messages to the worker.
+export type RoomOperation =
+  | {
+      type: "create";
+      roomId: string;
+      scene: PhysicsScene;
+      epoch: string;
+      layoutRevision: number;
+      checkpoint?: unknown;
+    }
+  | { type: "join"; roomId: string; playerId: string; canInteract: boolean }
+  | { type: "leave"; roomId: string; playerId: string }
+  | {
+      type: "permission";
+      roomId: string;
+      playerId: string;
+      canInteract: boolean;
+    }
+  | { type: "command"; roomId: string; playerId: string; command: unknown }
+  | { type: "frame"; roomId: string }
+  | { type: "checkpoint"; roomId: string; revision: number }
+  | { type: "close"; roomId: string };
+export type WorkerRequest =
+  | { requestId: number; operation: RoomOperation }
+  | { type: "frameAck"; roomId: string };
+export type WorkerEvent =
+  | {
+      type: "result";
+      requestId: number;
+      value: PhysicsFrame | CommandReceipt | unknown;
+    }
+  | { type: "error"; requestId: number; code: string; message: string }
+  | { type: "frame"; roomId: string; frame: PhysicsFrame }
+  | { type: "fault"; roomId: string; message: string };
