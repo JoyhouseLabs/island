@@ -270,3 +270,130 @@ test("world placements verify owned versions and caches, survive revisions and p
   w = ok(await save([{ op: "creation.put", id: f.id, value: f }]));
   assert.equal(w.snapshot.creations[0].definitionVersion, 1);
 });
+
+test("interaction versions require capable clients and enforce seat and lighting budgets", async () => {
+  const request = { ...draft(), capabilities: ["creationInteractionsV1"] };
+  request.blueprint.physics = "parts";
+  request.blueprint.parts[0].seat = true;
+  request.blueprint.parts[0].light = {
+    color: "#ffd49a",
+    intensity: 4,
+    distance: 6,
+  };
+  const oldRequest = { ...request };
+  delete oldRequest.capabilities;
+  assert.equal((await req("POST", "/creations", oldRequest)).statusCode, 409);
+  const def = ok(await req("POST", "/creations", request));
+  const stripped = { ...draft(), id: def.id, expectedVersion: 1 };
+  assert.equal((await req("POST", "/creations", stripped)).statusCode, 409);
+  assert.equal(
+    (
+      await req("POST", "/creations", {
+        ...request,
+        id: randomUUID(),
+        idempotencyKey: randomUUID(),
+        blueprint: {
+          ...request.blueprint,
+          parts: [{ ...request.blueprint.parts[0], shape: "sphere" }],
+        },
+      })
+    ).statusCode,
+    400,
+  );
+  let w = ok(await req("POST", "/worlds", { name: "交互造物", seed: 14 }), 201);
+  const deviceId = randomUUID(),
+    lease = ok(await req("POST", `/worlds/${w.id}/lease`, { deviceId }), 201);
+  const save = (operations, caps = ["creationsV1", "creationInteractionsV1"]) =>
+    req("PUT", `/worlds/${w.id}`, {
+      baseRevision: w.revision,
+      deviceId,
+      idempotencyKey: randomUUID(),
+      leaseToken: lease.token,
+      capabilities: caps,
+      operations,
+    });
+  function findSpot() {
+    for (let x = -90; x < 90; x += 4)
+      for (let z = -60; z < 90; z += 4) {
+        const f = {
+          id: randomUUID(),
+          definitionId: def.id,
+          definitionVersion: 1,
+          blueprint: def.blueprint,
+          x,
+          z,
+          rotation: 0,
+        };
+        if (
+          !creationPlacementError(
+            {
+              ...w.snapshot,
+              creations: (w.snapshot.creations ?? []).map((p) => ({
+                ...p,
+                blueprint: {
+                  ...p.blueprint,
+                  parts: p.blueprint.parts.map((part) => ({
+                    ...part,
+                    light: undefined,
+                  })),
+                },
+              })),
+            },
+            {
+              ...f,
+              blueprint: {
+                ...f.blueprint,
+                parts: f.blueprint.parts.map((part) => ({
+                  ...part,
+                  light: undefined,
+                })),
+              },
+            },
+          )
+        )
+          return f;
+      }
+    throw Error("no spot");
+  }
+  const first = findSpot();
+  assert.equal(
+    (
+      await save(
+        [{ op: "creation.put", id: first.id, value: first }],
+        ["creationsV1"],
+      )
+    ).statusCode,
+    409,
+  );
+  w = ok(await save([{ op: "creation.put", id: first.id, value: first }]));
+  for (let i = 0; i < 3; i++) {
+    const f = findSpot();
+    w = ok(await save([{ op: "creation.put", id: f.id, value: f }]));
+  }
+  const fifth = findSpot();
+  assert.equal(
+    (await save([{ op: "creation.put", id: fifth.id, value: fifth }]))
+      .statusCode,
+    422,
+  );
+  assert.equal(
+    (await save([{ op: "rename", name: "erase capabilities" }], ["creationsV1"]))
+      .statusCode,
+    409,
+  );
+  w = ok(await save([{ op: "creation.put", id: first.id, value: null }]));
+  w = ok(await save([{ op: "creation.put", id: fifth.id, value: fifth }]));
+  assert.equal(w.snapshot.creations.length, 4);
+  const changed = ok(
+    await req("POST", "/creations", {
+      ...stripped,
+      capabilities: ["creationInteractionsV1"],
+    }),
+  );
+  assert.equal(changed.version, 2);
+  assert.equal(
+    ok(await req("GET", `/worlds/${w.id}`)).snapshot.creations[0].blueprint
+      .physics,
+    "parts",
+  );
+});

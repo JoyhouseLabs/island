@@ -21,7 +21,8 @@
     "assets:prepare": "node open/scripts/prepare-assets.mjs && node scripts/copy-core-assets.mjs",
     "test:e2e:creations": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.creations.config.ts",
     "test:e2e:building": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.building.config.ts",
-    "test:e2e:training": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.training.config.ts"
+    "test:e2e:training": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.training.config.ts",
+    "test:e2e:creation-interactions": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.creation-interactions.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

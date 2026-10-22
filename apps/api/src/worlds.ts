@@ -1,3 +1,4 @@
+import { hasCreationInteractions } from "@island/contracts";
 import { verifyWorldCreations } from "./creations.js";
 import { syncShopFurniture } from "./shop.js";
 import {
@@ -395,6 +396,17 @@ export class WorldsService {
         throw new ApiError(409, "CLIENT_UPGRADE_REQUIRED", "这座岛使用了家具，请更新客户端后再编辑。");
       if ((row.snapshot.creations?.length || p.operations.some(op => op.op === "creation.put" || (op.op === "replace" && op.snapshot.creations?.length))) && !p.capabilities?.includes("creationsV1"))
         throw new ApiError(409, "CLIENT_UPGRADE_REQUIRED", "这座岛使用了造物，请更新客户端后再编辑。");
+      if (
+        !p.capabilities?.includes("creationInteractionsV1") &&
+        ((row.snapshot.creations ?? []).some(
+          (f: import("@island/contracts").CreationPlacement) => hasCreationInteractions(f.blueprint),
+        ) || p.operations.some(op =>
+          op.op === "creation.put"
+            ? op.value && hasCreationInteractions(op.value.blueprint)
+            : op.op === "replace" && (op.snapshot.creations ?? []).some(f => hasCreationInteractions(f.blueprint)),
+        ))
+      )
+        throw new ApiError(409, "CLIENT_UPGRADE_REQUIRED", "这座岛使用了造物交互，请更新客户端后再编辑。");
       const requestHash = createHash("sha256")
         .update(JSON.stringify(p))
         .digest("hex");

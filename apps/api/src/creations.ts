@@ -12,6 +12,7 @@ import type { FastifyRequest } from "fastify";
 import { createHash } from "node:crypto";
 import {
   creationBlueprintSchema,
+  hasCreationInteractions,
   saveCreationSchema,
   type WorldSnapshot,
   type CreationDefinition,
@@ -122,6 +123,19 @@ export class CreationsService {
       ).rows[0];
       if (existing && existing.user_id !== user)
         throw new ApiError(403, "CREATION_NOT_OWNED", "只能修改自己的造物。");
+      if (!p.capabilities?.includes("creationInteractionsV1")) {
+        const priorBlueprint = existing
+          ? (await c.query(
+              "SELECT blueprint FROM creation_versions WHERE definition_id=$1 AND version=$2",
+              [p.id, existing.version],
+            )).rows[0]?.blueprint
+          : null;
+        if (
+          hasCreationInteractions(p.blueprint) ||
+          (priorBlueprint && hasCreationInteractions(creationBlueprintSchema.parse(priorBlueprint)))
+        )
+          throw new ApiError(409, "CLIENT_UPGRADE_REQUIRED", "这件造物使用了交互能力，请更新客户端后再编辑。");
+      }
       if ((existing?.version ?? 0) !== p.expectedVersion)
         throw new ApiError(
           409,
