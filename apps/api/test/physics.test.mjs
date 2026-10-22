@@ -2131,7 +2131,9 @@ test("registered scenes open idempotently and isolate leases, layouts, checkpoin
   const ph = await host.next("welcome"),
     yh = await builder.next("welcome");
   assert.equal(yh.scene.template.id, "core:building-yard");
-  assert.equal(yh.scene.objects.length, 1);
+  assert.equal(yh.scene.objects.length, 0);
+  assert.equal(yh.scene.terrain.length, 1);
+  assert.equal(yh.scene.template.version, 2);
   await acquire(host);
   await acquire(builder);
   const edit = placeBlock();
@@ -2171,7 +2173,7 @@ test("registered scenes open idempotently and isolate leases, layouts, checkpoin
     th = await target.next("welcome");
   await acquire(target);
   const bad = structuredClone(pack);
-  bad.scene.objects[0].position.y = -4;
+  bad.scene.terrain[0].heights[0] = 1;
   assert.equal(
     (
       await req("POST", `/physics/scenes/${targetId}/import`, {
@@ -2196,11 +2198,8 @@ test("registered scenes open idempotently and isolate leases, layouts, checkpoin
       targetId,
     ])
   ).rows[0].layout;
-  assert.equal(
-    imported.objects.find((o) => o.infrastructureKey === "ground").id,
-    th.scene.objects[0].id,
-  );
-  assert.equal(imported.objects.length, 2);
+  assert.deepEqual(imported.terrain, th.scene.terrain);
+  assert.equal(imported.objects.length, 1);
   assert.notEqual(
     imported.objects.find((o) => !o.infrastructureKey).id,
     edit.operation.object.id,
@@ -2223,7 +2222,7 @@ test("registered scenes open idempotently and isolate leases, layouts, checkpoin
   assert.equal(visitorMeta.scenes.length, 2);
   const visitor = await connect(yard, guest, shared.shareToken);
   const vh = await visitor.next("welcome");
-  assert.equal(vh.scene.objects.length, 2);
+  assert.equal(vh.scene.objects.length, 1);
   assert.equal(vh.scene.id, yard);
   ok(
     await req("PUT", `/physics/worlds/${world.id}/sharing`, {
@@ -2488,4 +2487,85 @@ test("mechanism links commit atomically, share authoritative switch state and su
   );
   again.ws.close();
   await again.closed;
+});
+
+test("terrain template reset removes only obsolete yards and returns paid inventory", async () => {
+  owner = await login();
+  const user = await fundTestWallet();
+  const purchase = ok(
+    await req("POST", "/shop/purchase", {
+      itemId: "oak-table",
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const world = await create();
+  const meta = ok(
+    await req("POST", `/physics/worlds/${world.id}/scenes/building-yard`, {}),
+  );
+  const yard = meta.scenes.find((s) => s.key === "building-yard").id;
+  const another = await create();
+  const current = ok(
+    await req("POST", `/physics/worlds/${another.id}/scenes/building-yard`, {}),
+  ).scenes.find((s) => s.key === "building-yard").id;
+  const { readFile } = await import("node:fs/promises");
+  const sql = await readFile(
+    new URL(
+      "../../../packages/database/migrations/0030_physics_terrain.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(
+      "UPDATE physics_scenes SET layout=jsonb_set(layout,'{template,version}','1') WHERE id=$1",
+      [yard],
+    );
+    await c.query("UPDATE shop_furniture SET physics_scene_id=$1 WHERE id=$2", [
+      yard,
+      purchase.instanceId,
+    ]);
+    await c.query(sql);
+    assert.equal(
+      (await c.query("SELECT 1 FROM physics_scenes WHERE id=$1", [yard]))
+        .rowCount,
+      0,
+    );
+    for (const id of [world.scenes[0].id, current])
+      assert.equal(
+        (await c.query("SELECT 1 FROM physics_scenes WHERE id=$1", [id]))
+          .rowCount,
+        1,
+      );
+    assert.equal(
+      (await c.query("SELECT 1 FROM physics_worlds WHERE id=$1", [world.id]))
+        .rowCount,
+      1,
+    );
+    assert.equal(
+      (
+        await c.query(
+          "SELECT physics_scene_id FROM shop_furniture WHERE id=$1",
+          [purchase.instanceId],
+        )
+      ).rows[0].physics_scene_id,
+      null,
+    );
+    assert.equal(
+      (
+        await c.query("SELECT credits FROM credit_wallets WHERE user_id=$1", [
+          user.id,
+        ])
+      ).rows[0].credits,
+      900,
+    );
+    assert.equal(
+      (await c.query("SELECT 1 FROM users WHERE id=$1", [user.id])).rowCount,
+      1,
+    );
+  } finally {
+    await c.query("ROLLBACK");
+    c.release();
+  }
 });

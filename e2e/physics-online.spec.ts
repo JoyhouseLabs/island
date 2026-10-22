@@ -1641,7 +1641,9 @@ for (const mobile of [false, true]) {
         .poll(async () => (await state()).scene.template.id)
         .toBe("core:building-yard");
       const yard = (await state()).scene.id;
-      expect((await state()).scene.objects).toHaveLength(1);
+      expect((await state()).scene.objects).toHaveLength(0);
+      expect((await state()).scene.terrain).toHaveLength(1);
+      expect((await state()).scene.template.version).toBe(2);
       await click("布置家园");
       await expect(
         page.getByRole("button", { name: "完成布置", exact: true }),
@@ -1653,6 +1655,18 @@ for (const mobile of [false, true]) {
         .getByRole("combobox", { name: "新增物品" })
         .selectOption("core:block");
       await click("预览新物品");
+      await page
+        .getByRole("spinbutton", { name: "布置 Y", exact: true })
+        .fill("4");
+      const canvas = page.locator("canvas");
+      const size = await canvas.boundingBox();
+      const point = { x: size!.width * 0.6, y: size!.height * 0.6 };
+      if (mobile) await canvas.tap({ position: point });
+      else await canvas.click({ position: point });
+      await expect(
+        page.getByRole("spinbutton", { name: "布置 Y", exact: true }),
+      ).toHaveValue("0.5");
+
       for (const [axis, value] of [
         ["X", "18"],
         ["Y", "0.5"],
@@ -1664,18 +1678,24 @@ for (const mobile of [false, true]) {
       await click("确认布置");
       await expect
         .poll(async () => (await state()).scene.objects.length)
-        .toBe(2);
+        .toBe(1);
       await click("完成布置");
       await click("物理游乐场");
       await expect.poll(async () => (await state()).scene.id).toBe(first.id);
       expect((await state()).scene.objects).toHaveLength(first.objects.length);
       await click("建造庭院");
       await expect.poll(async () => (await state()).scene.id).toBe(yard);
+      for (let repeat = 0; repeat < 3; repeat++) {
+        await click("物理游乐场");
+        await expect.poll(async () => (await state()).scene.id).toBe(first.id);
+        await click("建造庭院");
+        await expect.poll(async () => (await state()).scene.id).toBe(yard);
+      }
       await page.reload();
       await expect(page.getByTestId("physics-online-status")).toHaveText(
         "在线 · 1 人",
       );
-      expect((await state()).scene.objects).toHaveLength(2);
+      expect((await state()).scene.objects).toHaveLength(1);
       await page.getByText("分享与互动", { exact: true }).click();
       await page
         .getByRole("checkbox", { name: "开放参观", exact: true })
@@ -1793,7 +1813,7 @@ for (const mobile of [false, true]) {
       await expect(
         page.getByRole("button", { name: "完成布置", exact: true }),
       ).toBeVisible();
-      let count = 1;
+      let count = (await state()).scene.objects.length;
       for (const [key, x, y, z] of [
         ["core:switch", "0", "0", "5"],
         ["core:door", "4", "0", "4"],
@@ -1832,10 +1852,18 @@ for (const mobile of [false, true]) {
         [plate, light],
       ]) {
         if (links === 0) {
-          await page.getByRole("combobox",{name:"观察物品"}).selectOption(from);
-          await page.getByRole("combobox",{name:"观察物品"}).selectOption(to);
-          await expect(page.getByRole("combobox",{name:"机关信号来源"})).toHaveValue(from);
-          await expect(page.getByRole("combobox",{name:"机关控制目标"})).toHaveValue(to);
+          await page
+            .getByRole("combobox", { name: "观察物品" })
+            .selectOption(from);
+          await page
+            .getByRole("combobox", { name: "观察物品" })
+            .selectOption(to);
+          await expect(
+            page.getByRole("combobox", { name: "机关信号来源" }),
+          ).toHaveValue(from);
+          await expect(
+            page.getByRole("combobox", { name: "机关控制目标" }),
+          ).toHaveValue(to);
         }
         await page
           .getByRole("combobox", { name: "机关信号来源" })
