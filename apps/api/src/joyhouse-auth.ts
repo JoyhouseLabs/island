@@ -21,7 +21,7 @@ export function appReturnPath(value: unknown): string {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     const parts = url.pathname.slice(1).split("/");
     const visit = parts[0] === "visit" && parts.length >= 2 && parts.length <= 3 && uuid.test(parts[1]!) && (!parts[2] || physicsSceneKeySchema.safeParse(parts[2]).success);
-    const home = parts.length === 1 && (parts[0] === "worlds" || physicsSceneKeySchema.safeParse(parts[0]).success);
+    const home = (parts.length === 1 && (parts[0] === "worlds" || physicsSceneKeySchema.safeParse(parts[0]).success)) || (parts.length === 2 && parts[0] === "dinosaur" && parts[1] === "explore");
     if ((visit || home) && value === url.pathname + url.search && !url.hash && new Set(entries.map(([k]) => k)).size === entries.length && entries.every(([k,v]) =>
       k === "creditRecharge" ? /^IC[0-9a-f]{30}$/.test(v) : visit ? k === "t" && /^[A-Za-z0-9_-]{20,64}$/.test(v) : k === "world" && uuid.test(v))) return value;
   }

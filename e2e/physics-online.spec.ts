@@ -2025,6 +2025,8 @@ for (const mobile of [false, true])
         .toBeGreaterThan(before.y + 0.6);
       await jump.dispatchEvent("pointerup", { pointerId: 1 });
     } else {
+      // Space activates a focused button. Give game input focus after scene navigation.
+      await page.locator("canvas").click({ position: { x: 12, y: 12 } });
       await page.keyboard.down("Space");
       await expect
         .poll(async () => (await state()).predicted.position.y)
@@ -3124,3 +3126,183 @@ test("home entry waits for an explicit runtime configuration and retries without
   await expect(page).toHaveURL(/\/island\?world=/);
   expect(legacy).toEqual([]);
 });
+
+for (const mobile of [false, true])
+  test(`new home wilderness journal, offline departure and cloud conflict (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const page = await context.newPage(),
+      errors: string[] = [],
+      legacy: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+    });
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const world = page.getByTestId("wilderness");
+    const move = async (distance: number) => {
+      const z = Number(await world.getAttribute("data-z"));
+      if (mobile) {
+        const cdp = await context.newCDPSession(page),
+          b = page.getByRole("button", { name: "向前", exact: true });
+        await b.scrollIntoViewIfNeeded();
+        const r = (await b.boundingBox())!;
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }],
+        });
+        await expect
+          .poll(async () => Number(await world.getAttribute("data-z")))
+          .toBeLessThan(z - distance);
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+        await cdp.detach();
+      } else {
+        await page.keyboard.down("w");
+        await expect
+          .poll(async () => Number(await world.getAttribute("data-z")))
+          .toBeLessThan(z - distance);
+        await page.keyboard.up("w");
+      }
+    };
+    try {
+      expect(
+        (
+          await context.request.post("/api/auth/development", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: { name: `wild_home_${randomUUID().slice(0, 8)}` },
+          })
+        ).ok(),
+      ).toBe(true);
+      await page.goto("/dinosaur");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const id = new URL(page.url()).searchParams.get("world")!,
+        endpoint = `/api/physics/worlds/${id}/exploration`;
+      await click("探索外围");
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/dinosaur/explore?world=${id}`,
+      );
+      await expect(world).toHaveAttribute("data-physics-ready", "true");
+      await expect(world).toHaveAttribute("data-loaded", "25");
+      await page
+        .getByRole("button", { name: /^观察.*新发现/ })
+        .first()
+        .click();
+      await expect(world).toHaveAttribute("data-discovered", "1");
+      const number = await page.getByTestId("observation-number").innerText();
+      await click("关闭观察");
+      await move(5);
+      await click("保存进度");
+      await expect(world).toHaveAttribute("data-save-status", "synced");
+      const record = await (await context.request.get(endpoint)).json();
+      expect(record.state.discoveries).toHaveLength(1);
+      const z = Number(await world.getAttribute("data-z"));
+      await page.reload();
+      await expect(world).toHaveAttribute("data-physics-ready", "true");
+      expect(
+        Math.abs(Number(await world.getAttribute("data-z")) - z),
+      ).toBeLessThan(1);
+      await expect(world).toHaveAttribute("data-discovered", "1");
+      await page.getByRole("button", { name: /^探索手记/ }).click();
+      await page.getByRole("button").filter({ hasText: number }).click();
+      await expect(page.getByTestId("observation-number")).toHaveText(number);
+      await click("关闭观察");
+      await page.route(
+        `**/api/physics/worlds/${id}/exploration`,
+        async (route) => {
+          if (route.request().method() === "PUT")
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({
+                error: { code: "UNAVAILABLE", message: "测试：暂时离线" },
+              }),
+            });
+          else await route.continue();
+        },
+      );
+      await move(3);
+      await click("返回恐龙公园");
+      await expect(
+        page.getByRole("alert").filter({ hasText: "尚未同步" }),
+      ).toBeVisible();
+      await expect(world).not.toHaveAttribute("inert", "");
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/dinosaur/explore?world=${id}`,
+      );
+      await page.unroute(`**/api/physics/worlds/${id}/exploration`);
+      await click("返回恐龙公园");
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/dinosaur?world=${id}`,
+      );
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await click("探索外围");
+      await expect(world).toHaveAttribute("data-physics-ready", "true");
+      const fresh = await (await context.request.get(endpoint)).json();
+      expect(
+        (
+          await context.request.put(endpoint, {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: {
+              revision: fresh.revision,
+              mutationId: randomUUID(),
+              state: {
+                ...fresh.state,
+                position: { chunk: { x: 0, z: 0 }, x: 48, z: 39 },
+              },
+            },
+          })
+        ).ok(),
+      ).toBe(true);
+      await move(2);
+      await click("保存进度");
+      await expect(world).toHaveAttribute("data-save-status", "conflict");
+      await click("载入云端进度");
+      await expect(world).toHaveAttribute("data-save-status", "synced");
+      await expect
+        .poll(async () => Number(await world.getAttribute("data-z")))
+        .toBeCloseTo(39, 0);
+      await expect(world).toHaveAttribute("data-physics-ready", "true");
+      await expect(world).toHaveAttribute("data-loaded", "25");
+      await expect(page.locator(".wild-loading")).toHaveCount(0);
+      await expect
+        .poll(async () =>
+          Number(
+            await world.locator("canvas").getAttribute("data-physics-tick"),
+          ),
+        )
+        .toBeGreaterThan(10);
+      await page.screenshot({
+        path: `.local/physics-home-wilderness-${mobile ? "touch" : "desktop"}.png`,
+        animations: "disabled",
+      });
+      await page.evaluate(() => history.back());
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/dinosaur?world=${id}`,
+      );
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      expect(legacy).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

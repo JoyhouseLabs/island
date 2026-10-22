@@ -1,3 +1,4 @@
+import { PhysicsExplorations, PhysicsExplorationController } from "./physics/exploration.js";
 import { PhysicsAvatars } from "./physics/avatars.js";
 import { PhysicsBundles } from "./physics/bundles.js";
 import { PhysicsContent } from "./physics/content.js";
@@ -139,6 +140,7 @@ export async function createApplication(config: Config = loadConfig()) {
       JoyhouseAuthController,
       WorldsController,
       ExplorationController,
+      PhysicsExplorationController,
       HealthContentController,
       TutorController,
       ContentController,
@@ -162,6 +164,7 @@ export async function createApplication(config: Config = loadConfig()) {
       TrainingService,
       WorldsService,
       ExplorationService,
+      PhysicsExplorations,
       TutorService,
       ContentService,
       AdminService,

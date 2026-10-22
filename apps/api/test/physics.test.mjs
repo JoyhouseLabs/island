@@ -3146,3 +3146,130 @@ test("official home and visit OAuth return paths preserve only validated scene a
   ])
     assert.equal(appReturnPath(path), "/island");
 });
+
+test("new-world exploration journals keep a stable seed, ownership, replay safety and independent revisions", async () => {
+  const cookie = await login(),
+    stranger = await login();
+  const home = ok(await req("POST", "/physics/home", {}, cookie));
+  const path = `/physics/worlds/${home.id}/exploration`;
+  const initial = ok(await req("GET", path, undefined, cookie));
+  assert.equal(initial.revision, 0);
+  assert.equal(initial.state, null);
+  assert.equal(
+    ok(
+      await req(
+        "GET",
+        `/physics/worlds/${home.id.toUpperCase()}/exploration`,
+        undefined,
+        cookie,
+      ),
+    ).seed,
+    initial.seed,
+  );
+  const state = {
+    generatorVersion: 2,
+    seed: initial.seed,
+    position: { chunk: { x: 0, z: 0 }, x: 48, z: 40 },
+    explored: [
+      { x: 0, z: 0 },
+      { x: 0, z: 0 },
+    ],
+    discoveries: ["wild2:0:0:0:raptor"],
+  };
+  const save = { revision: 0, mutationId: randomUUID(), state };
+  const first = ok(await req("PUT", path, save, cookie));
+  assert.equal(first.revision, 1);
+  assert.equal(first.state.explored.length, 1);
+  assert.deepEqual(ok(await req("PUT", path, save, cookie)), first);
+  assert.equal(
+    (
+      await req(
+        "PUT",
+        path,
+        {
+          ...save,
+          state: { ...state, position: { ...state.position, x: 49 } },
+        },
+        cookie,
+      )
+    ).statusCode,
+    409,
+  );
+  const race = await Promise.all(
+    [50, 51].map((x) =>
+      req(
+        "PUT",
+        path,
+        {
+          revision: 1,
+          mutationId: randomUUID(),
+          state: { ...state, position: { ...state.position, x } },
+        },
+        cookie,
+      ),
+    ),
+  );
+  assert.deepEqual(race.map((r) => r.statusCode).sort(), [200, 409]);
+  assert.equal(ok(await req("GET", path, undefined, cookie)).revision, 2);
+  assert.equal(
+    (
+      await req(
+        "PUT",
+        path,
+        {
+          revision: 2,
+          mutationId: randomUUID(),
+          state: { ...state, seed: state.seed + 1 },
+        },
+        cookie,
+      )
+    ).statusCode,
+    400,
+  );
+  assert.equal((await req("GET", path, undefined, stranger)).statusCode, 404);
+  assert.equal((await req("PUT", path, save, stranger)).statusCode, 404);
+  assert.equal((await req("GET", path, undefined, "")).statusCode, 401);
+  assert.equal(
+    (await req("GET", `/worlds/${home.id}/exploration`, undefined, cookie))
+      .statusCode,
+    404,
+  );
+  assert.deepEqual(
+    ok(await req("GET", `/physics/worlds/${home.id}`, undefined, cookie))
+      .scenes,
+    home.scenes,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS count FROM world_explorations WHERE world_id=$1",
+        [home.id],
+      )
+    ).rows[0].count,
+    0,
+  );
+  const second = ok(
+    await req(
+      "POST",
+      "/physics/worlds",
+      { id: randomUUID(), name: "另一座岛" },
+      cookie,
+    ),
+    201,
+  );
+  assert.notEqual(
+    ok(
+      await req(
+        "GET",
+        `/physics/worlds/${second.id}/exploration`,
+        undefined,
+        cookie,
+      ),
+    ).seed,
+    initial.seed,
+  );
+  assert.equal(
+    appReturnPath(`/dinosaur/explore?world=${home.id}`),
+    `/dinosaur/explore?world=${home.id}`,
+  );
+});
