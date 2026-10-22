@@ -573,6 +573,13 @@ export class PhysicsRooms {
         type: "error",
         code: "RATE_LIMIT",
         message: "操作太快，请稍等",
+        ...(parsed.type === "edit"
+          ? { requestId: parsed.edit.commandId }
+          : parsed.type === "save" || parsed.type === "editLease"
+            ? { requestId: parsed.requestId }
+            : parsed.type === "command" && parsed.command.type !== "input"
+              ? { requestId: parsed.command.commandId }
+              : {}),
       });
       return;
     }

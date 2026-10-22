@@ -1362,3 +1362,188 @@ for (const mobile of [false, true])
       await context.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`seated players share occupancy and leave safely (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const options = {
+      baseURL: "http://127.0.0.1:5207",
+      ...(mobile
+        ? {
+            viewport: { width: 390, height: 844 },
+            isMobile: true,
+            hasTouch: true,
+          }
+        : {}),
+    };
+    const owner = await browser.newContext(options),
+      visitor = await browser.newContext(options);
+    for (const context of [owner, visitor])
+      expect(
+        (
+          await context.request.post("/api/auth/development", {
+            headers: { origin: options.baseURL },
+            data: { name: `seat_${randomUUID().slice(0, 12)}` },
+          })
+        ).ok(),
+      ).toBe(true);
+    const host = await owner.newPage(),
+      guest = await visitor.newPage(),
+      errors: string[] = [];
+    for (const p of [host, guest])
+      p.on("pageerror", (e) => errors.push(e.message));
+    const click = async (p: typeof host, name: string) => {
+      const b = p.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const state = async (p: typeof host) =>
+      JSON.parse((await p.getByTestId("physics-online-state").textContent())!);
+    const me = async (p: typeof host) => {
+      const s = await state(p);
+      return s.frame.players.find((v: { id: string }) => v.id === s.you);
+    };
+    try {
+      await host.goto("/physics/online");
+      await click(host, "创建物理世界");
+      await expect(host.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      await host.getByText("分享与互动", { exact: true }).click();
+      await host
+        .getByRole("checkbox", { name: "开放参观", exact: true })
+        .check();
+      await host
+        .getByRole("checkbox", { name: "允许物品互动", exact: true })
+        .check();
+      await expect(
+        host.getByRole("checkbox", { name: "允许物品互动", exact: true }),
+      ).toBeEnabled();
+      await guest.goto(
+        await host.getByRole("textbox", { name: "参观链接" }).inputValue(),
+      );
+      await expect(guest.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 2 人",
+      );
+      await host.getByText("分享与互动", { exact: true }).click();
+      await host.bringToFront();
+      await click(host, "布置家园");
+      await click(host, "物品工坊");
+      await click(host, "新建椅子");
+      const workshop = host.getByRole("dialog", { name: "物品工坊" });
+      await expect(
+        workshop.getByLabel("可以坐下", { exact: true }),
+      ).toBeChecked();
+      await workshop
+        .getByRole("combobox", { name: "座面部件", exact: true })
+        .selectOption("back");
+      await expect(
+        workshop.getByRole("button", { name: "保存作品", exact: true }),
+      ).toBeDisabled();
+      await workshop
+        .getByRole("combobox", { name: "座面部件", exact: true })
+        .selectOption("seat");
+      await host.screenshot({
+        path: `.local/physics-chair-workshop-${mobile ? "mobile" : "desktop"}.png`,
+      });
+      await click(host, "保存作品");
+      await expect(workshop.getByText(/作品已保存 · 版本 1/)).toBeVisible();
+      await click(host, "摆放已保存版本");
+      await host
+        .getByRole("spinbutton", { name: "布置 X", exact: true })
+        .fill("0");
+      await host
+        .getByRole("spinbutton", { name: "布置 Z", exact: true })
+        .fill("5.4");
+      await click(host, "确认布置");
+      await expect
+        .poll(async () => (await state(host)).frame.layoutRevision)
+        .toBe(2);
+      await click(host, "完成布置");
+      for (const p of [host, guest])
+        await p
+          .getByRole("combobox", { name: "观察物品", exact: true })
+          .selectOption({ label: "我的椅子" });
+      const chair = await host
+        .getByRole("combobox", { name: "观察物品", exact: true })
+        .inputValue();
+      if (mobile) await click(host, "坐下");
+      else {
+        await host.getByRole("button", { name: "坐下", exact: true }).focus();
+        await host.keyboard.press("e");
+      }
+      await expect(host.getByRole("status")).toHaveText("已坐下");
+      await expect.poll(async () => (await me(host)).seatId).toBe(chair);
+      await click(guest, "坐下");
+      await expect(guest.getByRole("status")).toContainText("已经有人");
+      const before = (await me(host)).position;
+      await host.bringToFront();
+      if (!mobile) {
+        await host.keyboard.press("w");
+        await expect
+          .poll(async () => (await me(host)).position)
+          .toEqual(before);
+      }
+      await host.screenshot({
+        path: `.local/physics-chair-seated-${mobile ? "mobile" : "desktop"}.png`,
+      });
+      if (mobile) await click(host, "起身");
+      else {
+        await host.getByRole("button", { name: "起身", exact: true }).focus();
+        await host.keyboard.press("f");
+      }
+      await expect(host.getByRole("status")).toHaveText("已起身");
+      await expect.poll(async () => (await me(host)).seatId).toBeNull();
+      await click(guest, "坐下");
+      await expect(guest.getByRole("status")).toHaveText("已坐下");
+      await click(host, "布置家园");
+      await click(host, "收起所选");
+      await expect(
+        host.getByRole("status").filter({ hasText: "有人坐" }),
+      ).toBeVisible();
+      await guest.close();
+      await expect(host.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await click(host, "收起所选");
+      await expect
+        .poll(
+          async () => {
+            const revision = (await state(host)).frame.layoutRevision;
+            if (
+              revision === 2 &&
+              (await host.getByRole("status").textContent())?.includes(
+                "操作太快",
+              ) &&
+              (await host
+                .getByRole("button", { name: "收起所选", exact: true })
+                .isEnabled())
+            )
+              await click(host, "收起所选");
+            return revision;
+          },
+          { intervals: [1100], timeout: 6000 },
+        )
+        .toBe(3);
+      await host.reload();
+      await expect(host.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      expect((await me(host)).seatId).toBeNull();
+      expect(
+        (await state(host)).scene.objects.some(
+          (o: { id: string }) => o.id === chair,
+        ),
+      ).toBe(false);
+      expect(
+        await host.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await owner.close();
+      await visitor.close();
+    }
+  });

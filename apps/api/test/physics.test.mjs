@@ -1529,13 +1529,16 @@ test("portable bundles copy authored definitions and text atomically but cannot 
   owner = await login();
   const sourceOwner = owner;
   await fundTestWallet();
-  const { physicsLampTemplate } = await import("@island/contracts");
+  const { physicsChairTemplate } = await import("@island/contracts");
   const creation = ok(
     await req("POST", "/physics/creations", {
       id: randomUUID(),
       expectedVersion: 0,
       idempotencyKey: randomUUID(),
-      blueprint: physicsLampTemplate(),
+      blueprint: {
+        ...physicsChairTemplate(),
+        light: { partId: "back", color: "#ffe4a3", intensity: 10, distance: 6 },
+      },
     }),
   );
   const text = ok(
@@ -1646,6 +1649,10 @@ test("portable bundles copy authored definitions and text atomically but cannot 
   assert.deepEqual(
     ok(await req("GET", "/physics/creations")).items[0].definition.light,
     creation.definition.light,
+  );
+  assert.deepEqual(
+    ok(await req("GET", "/physics/creations")).items[0].definition.seat,
+    creation.definition.seat,
   );
   assert.equal(ok(await req("GET", "/physics/texts")).items.length, 1);
   const denied = await req("POST", `/physics/scenes/${targetId}/import`, {
@@ -1913,4 +1920,172 @@ test("light configuration is immutable and shared room budget survives reload an
   );
   peer.ws.close();
   await peer.closed;
+});
+
+test("seats arbitrate visitors, reject occupied edits and replacement, and release on leave and revocation", async () => {
+  const { physicsChairTemplate } = await import("@island/contracts");
+  owner = await login();
+  const creation = ok(
+    await req("POST", "/physics/creations", {
+      id: randomUUID(),
+      expectedVersion: 0,
+      idempotencyKey: randomUUID(),
+      blueprint: physicsChairTemplate(),
+    }),
+  );
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const sharing = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: world.accessRevision,
+      sharing: "link",
+      interactive: true,
+    }),
+  );
+  const host = await connect(scene),
+    hello = await host.next("welcome"),
+    visitor = await connect(scene, guest, sharing.shareToken);
+  const visitorHello = await visitor.next("welcome");
+  await acquire(host);
+  const edit = placeAsset(creation.definition, randomUUID(), {
+    x: 0,
+    y: 0,
+    z: 5.4,
+  });
+  host.send({ type: "edit", edit });
+  await host.next("edited", (e) => e.commandId === edit.commandId);
+  await visitor.next("layout", (e) => e.frame.layoutRevision === 2);
+  const command = (sequence, type = "sit") => ({
+    type,
+    sequence,
+    layoutRevision: 2,
+    commandId: randomUUID(),
+    ...(type === "sit" ? { objectId: edit.operation.object.id } : {}),
+  });
+  const first = command(1);
+  host.send({ type: "command", command: first });
+  assert.equal(
+    (await host.next("receipt", (e) => e.commandId === first.commandId)).ok,
+    true,
+  );
+  host.send({ type: "command", command: first });
+  assert.equal(
+    (await host.next("receipt", (e) => e.commandId === first.commandId)).ok,
+    true,
+  );
+  const denied = command(1);
+  visitor.send({ type: "command", command: denied });
+  assert.match(
+    (await visitor.next("receipt", (e) => e.commandId === denied.commandId))
+      .message,
+    /已经有人/,
+  );
+  await visitor.next("frame", (e) =>
+    e.frame.players.some(
+      (p) => p.id === hello.you && p.seatId === edit.operation.object.id,
+    ),
+  );
+  const remove = {
+    commandId: randomUUID(),
+    expectedRevision: 2,
+    operation: { type: "remove", objectId: edit.operation.object.id },
+  };
+  host.send({ type: "edit", edit: remove });
+  assert.match(
+    (await host.next("error", (e) => e.requestId === remove.commandId)).message,
+    /起身/,
+  );
+  const bundle = ok(
+    await req(
+      "GET",
+      `/physics/scenes/${scene}/export?connectionId=${hello.you}`,
+    ),
+  );
+  const replacement = await req("POST", `/physics/scenes/${scene}/import`, {
+    connectionId: hello.you,
+    commandId: randomUUID(),
+    expectedRevision: 2,
+    bundle,
+  });
+  assert.equal(replacement.statusCode, 422);
+  assert.match(replacement.json().error.message, /起身/);
+  host.ws.close();
+  await host.closed;
+  await visitor.next(
+    "frame",
+    (e) => !e.frame.players.some((p) => p.id === hello.you),
+  );
+  const sit = command(2);
+  visitor.send({ type: "command", command: sit });
+  assert.equal(
+    (await visitor.next("receipt", (e) => e.commandId === sit.commandId)).ok,
+    true,
+  );
+  const stand = command(3, "stand");
+  visitor.send({ type: "command", command: stand });
+  assert.equal(
+    (await visitor.next("receipt", (e) => e.commandId === stand.commandId)).ok,
+    true,
+  );
+  await visitor.next("frame", (e) =>
+    e.frame.players.some(
+      (p) => p.id === visitorHello.you && p.seatId === null && !p.seated,
+    ),
+  );
+  const again = command(4);
+  visitor.send({ type: "command", command: again });
+  assert.equal(
+    (await visitor.next("receipt", (e) => e.commandId === again.commandId)).ok,
+    true,
+  );
+  ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: sharing.accessRevision,
+      sharing: "private",
+      interactive: false,
+    }),
+  );
+  await visitor.closed;
+  const rejoined = await connect(scene),
+    restored = await rejoined.next("welcome");
+  assert.equal(restored.frame.players[0].seatId, null);
+  assert.deepEqual(
+    restored.scene.definitions.find((d) => d.id === creation.definition.id)
+      .seat,
+    creation.definition.seat,
+  );
+  const after = command(1);
+  rejoined.send({ type: "command", command: after });
+  assert.equal(
+    (await rejoined.next("receipt", (e) => e.commandId === after.commandId)).ok,
+    true,
+  );
+  rejoined.ws.close();
+  await rejoined.closed;
+});
+
+test("rate-limited layout writes identify the rejected command so editors can retry", async () => {
+  owner = await login();
+  const world = await create(),
+    host = await connect(world.scenes[0].id);
+  await host.next("welcome");
+  for (let i = 0; i < 6; i++)
+    host.send({
+      type: "editLease",
+      action: "acquire",
+      requestId: randomUUID(),
+    });
+  const edit = {
+    commandId: randomUUID(),
+    expectedRevision: 1,
+    operation: { type: "remove", objectId: randomUUID() },
+  };
+  host.send({ type: "edit", edit });
+  const rejected = await host.next(
+    "error",
+    (e) => e.requestId === edit.commandId,
+  );
+  assert.equal(rejected.code, "RATE_LIMIT");
+  host.ws.close();
+  await host.closed;
 });

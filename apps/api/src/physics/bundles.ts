@@ -180,6 +180,7 @@ export class PhysicsBundles {
         bodyType: d.bodyType,
         parts: d.parts,
         ...(d.light ? { light: d.light } : {}),
+        ...(d.seat ? { seat: d.seat } : {}),
       });
       if (
         !blueprint.success ||
