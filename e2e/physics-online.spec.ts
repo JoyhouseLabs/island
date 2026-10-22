@@ -871,3 +871,214 @@ for (const mobile of [false, true])
       await visitor.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`world bundle export, replacement, retry and backup restore (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const { readFile } = await import("node:fs/promises");
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      acceptDownloads: true,
+      ...(mobile
+        ? {
+            viewport: { width: 390, height: 844 },
+            hasTouch: true,
+            isMobile: true,
+          }
+        : {}),
+    });
+    expect(
+      (
+        await context.request.post("/api/auth/development", {
+          headers: { origin: "http://127.0.0.1:5207" },
+          data: { name: `bundle_${randomUUID().slice(0, 12)}` },
+        })
+      ).ok(),
+    ).toBe(true);
+    const page = await context.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    try {
+      await page.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      await click("布置家园");
+      await page
+        .getByRole("combobox", { name: "新增物品" })
+        .selectOption("core:block");
+      await click("预览新物品");
+      await page
+        .getByRole("spinbutton", { name: "布置 X", exact: true })
+        .fill("8");
+      await page
+        .getByRole("spinbutton", { name: "布置 Z", exact: true })
+        .fill("7");
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(2);
+      const original = (await state()).scene.objects.find(
+        (o: any) => o.definitionId === "core:block",
+      );
+      const exported = page.waitForEvent("download");
+      await click("导出世界包");
+      const download = await exported;
+      const bytes = await readFile((await download.path())!);
+      const bundle = JSON.parse(bytes.toString());
+      expect(bundle.format).toBe("island-physics");
+      expect(bundle.checkpoint.layoutRevision).toBe(2);
+      await page
+        .getByRole("combobox", { name: "观察物品" })
+        .selectOption(original.id);
+      await click("收起所选");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(3);
+      await click("导入与备份");
+      const dialog = page.getByRole("dialog", {
+        name: "导入与备份",
+        exact: true,
+      });
+      await page.getByLabel("选择世界包", { exact: true }).setInputFiles({
+        name: "old-world.json",
+        mimeType: "application/json",
+        buffer: Buffer.from('{"schemaVersion":3}'),
+      });
+      await expect(dialog.getByRole("status")).toContainText("旧存档");
+      await page.getByLabel("选择世界包", { exact: true }).setInputFiles({
+        name: "world.json",
+        mimeType: "application/json",
+        buffer: bytes,
+      });
+      await expect(
+        page.getByRole("button", { name: "确认替换当前布局", exact: true }),
+      ).toBeEnabled();
+      await page.screenshot({
+        path: `.local/physics-import-${mobile ? "mobile" : "desktop"}.png`,
+      });
+      if (!mobile) {
+        let lost = false;
+        await page.route("**/api/physics/scenes/*/import", async (route) => {
+          const response = await route.fetch();
+          if (!lost && response.ok()) {
+            lost = true;
+            await route.abort("failed");
+          } else await route.fulfill({ response });
+        });
+      }
+      await click("确认替换当前布局");
+      if (!mobile) {
+        await expect(
+          page.getByRole("button", { name: "核对并重试导入", exact: true }),
+        ).toBeEnabled();
+        await expect
+          .poll(async () => (await state()).frame.layoutRevision)
+          .toBe(4);
+        await page.reload();
+        await expect(page.getByTestId("physics-online-status")).toContainText(
+          "在线",
+        );
+        await click("布置家园");
+        await click("导入与备份");
+        await expect(
+          page.getByRole("button", { name: "核对并重试导入", exact: true }),
+        ).toBeEnabled();
+        await click("核对并重试导入");
+      }
+      await expect(dialog.getByRole("status")).toContainText(
+        "导入已保存 · 布局版本 4",
+      );
+      if (!mobile) await page.unroute("**/api/physics/scenes/*/import");
+      const objects = (await state()).scene.objects.filter(
+        (o: any) => o.definitionId === "core:block",
+      );
+      expect(objects.length).toBe(1);
+      expect(objects[0].id).not.toBe(original.id);
+      const backupEvent = page.waitForEvent("download");
+      await dialog
+        .getByRole("button", { name: /下载版本 4 导入前备份/ })
+        .click();
+      const backup = await backupEvent,
+        backupBytes = await readFile((await backup.path())!);
+      expect(
+        JSON.parse(backupBytes.toString()).scene.objects.some(
+          (o: any) => o.definitionId === "core:block",
+        ),
+      ).toBe(false);
+      await page.getByLabel("选择世界包", { exact: true }).setInputFiles({
+        name: "backup.json",
+        mimeType: "application/json",
+        buffer: backupBytes,
+      });
+      await click("确认替换当前布局");
+      await expect(dialog.getByRole("status")).toContainText(
+        "导入已保存 · 布局版本 5",
+      );
+      await expect
+        .poll(async () =>
+          (await state()).scene.objects.some(
+            (o: any) => o.definitionId === "core:block",
+          ),
+        )
+        .toBe(false);
+      await click("关闭导入窗口");
+      await click("完成布置");
+      await expect(
+        page.getByRole("button", { name: "布置家园", exact: true }),
+      ).toBeVisible();
+      const before = (await state()).predicted.position;
+      if (mobile) {
+        const cdp = await context.newCDPSession(page);
+        const forward = page.getByRole("button", { name: "向前", exact: true });
+        await forward.scrollIntoViewIfNeeded();
+        const box = (await forward.boundingBox())!;
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [
+            { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+          ],
+        });
+        await page.waitForTimeout(300);
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+        await cdp.detach();
+      } else {
+        await page.keyboard.down("w");
+        await page.waitForTimeout(300);
+        await page.keyboard.up("w");
+      }
+      await expect
+        .poll(async () => {
+          const p = (await state()).predicted.position;
+          return Math.hypot(p.x - before.x, p.z - before.z);
+        })
+        .toBeGreaterThan(0.3);
+      await page.reload();
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      expect((await state()).frame.layoutRevision).toBe(5);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

@@ -500,3 +500,7 @@ export const physicsTextVersions = pgTable("physics_text_versions", {
 export const physicsTextSaves = pgTable("physics_text_saves", {
  userId:uuid("user_id").notNull().references(()=>users.id),key:uuid("key").notNull(),fingerprint:text("fingerprint").notNull(),documentId:uuid("document_id").notNull(),version:integer("version").notNull(),
 },t=>[primaryKey({columns:[t.userId,t.key]}),foreignKey({columns:[t.documentId,t.version],foreignColumns:[physicsTextVersions.documentId,physicsTextVersions.version]})]);
+
+export const physicsImports = pgTable("physics_imports", {
+ sceneId:uuid("scene_id").notNull().references(()=>physicsScenes.id,{onDelete:"cascade"}),commandId:uuid("command_id").notNull(),actorId:uuid("actor_id").notNull().references(()=>users.id),fingerprint:text("fingerprint").notNull(),layoutRevision:integer("layout_revision").notNull(),result:jsonb("result").notNull(),backup:jsonb("backup"),createdAt:timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+},t=>[primaryKey({columns:[t.sceneId,t.commandId]})]);

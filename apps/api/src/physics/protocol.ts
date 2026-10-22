@@ -10,6 +10,14 @@ import type { CommandReceipt } from "@island/physics-core/room";
 // checks permissions before sending these trusted messages to the worker.
 export type RoomOperation =
   | {
+      type: "prepareReplacement";
+      roomId: string;
+      commandId: string;
+      expectedRevision: number;
+      scene: PhysicsScene;
+      checkpoint: unknown;
+    }
+  | {
       type: "prepareEdit";
       roomId: string;
       commandId: string;

@@ -1,3 +1,4 @@
+import { PhysicsBundles } from "./physics/bundles.js";
 import { PhysicsContent } from "./physics/content.js";
 import { PhysicsAssets } from "./physics/assets.js";
 import { PhysicsController } from "./physics/controller.js";
@@ -150,7 +151,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ShopController, CreditsController, AdminCreditsController,
     ],
     providers: [
-      PhysicsStore, PhysicsRooms, PhysicsAssets, PhysicsContent,
+      PhysicsStore, PhysicsRooms, PhysicsAssets, PhysicsContent, PhysicsBundles,
       SceneContentService,
       { provide: CONFIG, useValue: config },
       PresenceHub,
@@ -195,6 +196,9 @@ export async function createApplication(config: Config = loadConfig()) {
   app.useGlobalFilters(new ErrorFilter());
   const fastify = app.getHttpAdapter().getInstance();
   fastify.addContentTypeParser(["text/xml", "application/xml"], { parseAs: "string", bodyLimit: 65536 }, (_req: FastifyRequest, body: string, done: (error: Error | null, value?: string) => void) => done(null, body));
+  fastify.addHook("onRoute", (route) => {
+    if (route.url === "/api/physics/scenes/:id/import") route.bodyLimit = 8 * 1024 * 1024 + 4096;
+  });
   fastify.addHook(
     "onRequest",
     async (req: import("fastify").FastifyRequest, reply: FastifyReply) => {

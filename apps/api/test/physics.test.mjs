@@ -1378,3 +1378,407 @@ test("content layout transactions reject foreign or absent references without ch
   host.ws.close();
   await host.closed;
 });
+
+test("physics bundle replacement remaps instances, stores pre-import backup and replays safely", async () => {
+  owner = await login();
+  const world = await create(),
+    scene = world.scenes[0].id,
+    host = await connect(scene),
+    welcome = await host.next("welcome");
+  await acquire(host);
+  const block = placeBlock();
+  host.send({ type: "edit", edit: block });
+  await host.next("edited", (e) => e.commandId === block.commandId);
+  const pack = ok(
+    await req(
+      "GET",
+      `/physics/scenes/${scene}/export?connectionId=${welcome.you}`,
+    ),
+  );
+  assert.equal(pack.format, "island-physics");
+  const otherConnection = await connect(scene),
+    otherWelcome = await otherConnection.next("welcome");
+  assert.equal(
+    (
+      await req("POST", `/physics/scenes/${scene}/import`, {
+        connectionId: otherWelcome.you,
+        commandId: randomUUID(),
+        expectedRevision: 2,
+        bundle: pack,
+      })
+    ).json().error.code,
+    "EDIT_LEASE_LOST",
+  );
+  otherConnection.ws.close();
+  await otherConnection.closed;
+
+  const remove = {
+    commandId: randomUUID(),
+    expectedRevision: 2,
+    operation: { type: "remove", objectId: block.operation.object.id },
+  };
+  host.send({ type: "edit", edit: remove });
+  await host.next("edited", (e) => e.commandId === remove.commandId);
+  const request = {
+    connectionId: welcome.you,
+    commandId: randomUUID(),
+    expectedRevision: 3,
+    bundle: pack,
+  };
+  const imported = ok(
+    await req("POST", `/physics/scenes/${scene}/import`, request),
+  );
+  assert.equal(imported.revision, 4);
+  const mapped = imported.mapping.instances[block.operation.object.id];
+  assert.notEqual(mapped, block.operation.object.id);
+  const layout = await host.next("layout", (e) => e.frame.layoutRevision === 4);
+  assert.ok(layout.scene.objects.some((o) => o.id === mapped));
+  assert.equal(
+    (
+      await req("POST", `/physics/scenes/${scene}/import`, {
+        ...request,
+        bundle: { schemaVersion: 3 },
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (await req("GET", `/physics/scenes/${scene}/export`, undefined, guest))
+      .statusCode,
+    403,
+  );
+  assert.equal(
+    (await req("POST", `/physics/scenes/${scene}/import`, request, guest))
+      .statusCode,
+    403,
+  );
+  const backup = ok(
+    await req(
+      "GET",
+      `/physics/scenes/${scene}/import-backups/${request.commandId}`,
+    ),
+  );
+  assert.ok(!backup.scene.objects.some((o) => o.definitionId === "core:block"));
+  assert.deepEqual(
+    ok(
+      await req("POST", `/physics/scenes/${scene}/import`, {
+        ...request,
+        connectionId: randomUUID(),
+      }),
+    ),
+    imported,
+  );
+  assert.equal(
+    (
+      await req("POST", `/physics/scenes/${scene}/import`, {
+        ...request,
+        expectedRevision: 4,
+      })
+    ).statusCode,
+    409,
+  );
+  const removeAgain = {
+    commandId: randomUUID(),
+    expectedRevision: 4,
+    operation: { type: "remove", objectId: mapped },
+  };
+  host.send({ type: "edit", edit: removeAgain });
+  await host.next("edited", (e) => e.commandId === removeAgain.commandId);
+  ok(await req("POST", `/physics/scenes/${scene}/import`, request));
+  const current = (
+    await pool.query(
+      "SELECT layout,layout_revision FROM physics_scenes WHERE id=$1",
+      [scene],
+    )
+  ).rows[0];
+  assert.equal(current.layout_revision, 5);
+  assert.ok(!current.layout.objects.some((o) => o.id === mapped));
+  // More imports preserve only three backups while old command receipts remain replayable.
+  for (let n = 0; n < 3; n++)
+    ok(
+      await req("POST", `/physics/scenes/${scene}/import`, {
+        ...request,
+        commandId: randomUUID(),
+        expectedRevision: 5 + n,
+        bundle: backup,
+      }),
+    );
+  assert.equal(
+    ok(await req("GET", `/physics/scenes/${scene}/import-backups`)).items
+      .length,
+    3,
+  );
+  assert.equal(
+    (
+      await req(
+        "GET",
+        `/physics/scenes/${scene}/import-backups/${request.commandId}`,
+      )
+    ).statusCode,
+    404,
+  );
+  assert.deepEqual(
+    ok(await req("POST", `/physics/scenes/${scene}/import`, request)),
+    imported,
+  );
+  host.ws.close();
+  await host.closed;
+});
+
+test("portable bundles copy authored definitions and text atomically but cannot copy purchased entitlement", async () => {
+  owner = await login();
+  const sourceOwner = owner;
+  await fundTestWallet();
+  const { physicsTableTemplate } = await import("@island/contracts");
+  const creation = ok(
+    await req("POST", "/physics/creations", {
+      id: randomUUID(),
+      expectedVersion: 0,
+      idempotencyKey: randomUUID(),
+      blueprint: physicsTableTemplate(),
+    }),
+  );
+  const text = ok(
+    await req("POST", "/physics/texts", {
+      id: randomUUID(),
+      expectedVersion: 0,
+      idempotencyKey: randomUUID(),
+      document: { title: "可携带的故事", text: "包内正文" },
+    }),
+  );
+  const purchase = ok(
+    await req("POST", "/shop/purchase", {
+      itemId: "oak-table",
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const catalog = ok(await req("GET", "/physics/catalog")),
+    source = await create(),
+    scene = source.scenes[0].id,
+    host = await connect(scene),
+    hello = await host.next("welcome");
+  await acquire(host);
+  const custom = placeAsset(creation.definition, randomUUID(), {
+    x: -8,
+    y: 0,
+    z: 7,
+  });
+  const sign = placeAsset(
+    catalog.items.find((d) => d.id === "core:sign"),
+    randomUUID(),
+    { x: 8, y: 0, z: 7 },
+    2,
+  );
+  sign.operation.object.contentRef = { id: text.id, version: 1 };
+  for (const edit of [custom, sign]) {
+    host.send({ type: "edit", edit });
+    await host.next("edited", (e) => e.commandId === edit.commandId);
+  }
+  const portable = ok(
+    await req(
+      "GET",
+      `/physics/scenes/${scene}/export?connectionId=${hello.you}`,
+    ),
+  );
+  const paid = placeAsset(
+    catalog.shop.find((s) => s.itemId === "oak-table").definition,
+    purchase.instanceId,
+    { x: 8, y: 0, z: -7 },
+    3,
+  );
+  host.send({ type: "edit", edit: paid });
+  await host.next("edited", (e) => e.commandId === paid.commandId);
+  const paidPack = ok(
+    await req(
+      "GET",
+      `/physics/scenes/${scene}/export?connectionId=${hello.you}`,
+    ),
+  );
+  // Same owner cannot import stock already used in the original scene.
+  const other = await create(),
+    otherId = other.scenes[0].id,
+    peer = await connect(otherId),
+    peerHello = await peer.next("welcome");
+  await acquire(peer);
+  assert.equal(
+    (
+      await req("POST", `/physics/scenes/${otherId}/import`, {
+        connectionId: peerHello.you,
+        commandId: randomUUID(),
+        expectedRevision: 1,
+        bundle: paidPack,
+      })
+    ).json().error.code,
+    "FURNITURE_IN_USE",
+  );
+  peer.ws.close();
+  await peer.closed;
+  owner = await login();
+  const target = await create(),
+    targetId = target.scenes[0].id,
+    client = await connect(targetId),
+    targetHello = await client.next("welcome");
+  await acquire(client);
+  const imported = ok(
+    await req("POST", `/physics/scenes/${targetId}/import`, {
+      connectionId: targetHello.you,
+      commandId: randomUUID(),
+      expectedRevision: 1,
+      bundle: portable,
+    }),
+  );
+  assert.notEqual(
+    imported.mapping.definitions[creation.definition.id],
+    creation.definition.id,
+  );
+  assert.notEqual(imported.mapping.documents[text.id], text.id);
+  const newSign = imported.mapping.instances[sign.operation.object.id];
+  assert.equal(
+    ok(
+      await req(
+        "GET",
+        `/physics/scenes/${targetId}/objects/${newSign}/content`,
+      ),
+    ).text,
+    "包内正文",
+  );
+  assert.equal(ok(await req("GET", "/physics/creations")).items.length, 1);
+  assert.equal(ok(await req("GET", "/physics/texts")).items.length, 1);
+  const denied = await req("POST", `/physics/scenes/${targetId}/import`, {
+    connectionId: targetHello.you,
+    commandId: randomUUID(),
+    expectedRevision: 2,
+    bundle: paidPack,
+  });
+  assert.equal(denied.json().error.code, "ITEM_NOT_OWNED");
+  assert.equal(ok(await req("GET", "/physics/creations")).items.length, 1);
+  assert.equal(ok(await req("GET", "/physics/texts")).items.length, 1);
+  const stock = (
+    await pool.query(
+      "SELECT physics_scene_id FROM shop_furniture WHERE id=$1",
+      [purchase.instanceId],
+    )
+  ).rows[0];
+  assert.equal(stock.physics_scene_id, scene);
+  assert.equal(
+    ok(await req("GET", "/shop", undefined, sourceOwner)).credits,
+    900,
+  );
+  const bad = structuredClone(portable);
+  bad.scene.definitions.find(
+    (d) => d.id === "core:floor",
+  ).parts[0].shape.halfExtents.y = 100;
+  assert.equal(
+    (
+      await req("POST", `/physics/scenes/${targetId}/import`, {
+        connectionId: targetHello.you,
+        commandId: randomUUID(),
+        expectedRevision: 2,
+        bundle: bad,
+      })
+    ).statusCode,
+    422,
+  );
+  client.ws.close();
+  host.ws.close();
+  await Promise.all([client.closed, host.closed]);
+});
+
+test("bundle database rollback and uncertain COMMIT retain one whole recoverable result", async () => {
+  owner = await login();
+  const world = await create(),
+    scene = world.scenes[0].id,
+    host = await connect(scene),
+    hello = await host.next("welcome");
+  await acquire(host);
+  const pack = ok(
+    await req(
+      "GET",
+      `/physics/scenes/${scene}/export?connectionId=${hello.you}`,
+    ),
+  );
+  const request = {
+    connectionId: hello.you,
+    commandId: randomUUID(),
+    expectedRevision: 1,
+    bundle: pack,
+  };
+  const room = app.get(PhysicsRooms).rooms.get(scene),
+    query = room.lock.query.bind(room.lock);
+  let failed = false;
+  room.lock.query = async (...args) => {
+    if (
+      String(args[0]).startsWith("UPDATE physics_scenes SET layout=") &&
+      !failed
+    ) {
+      failed = true;
+      throw Error("intentional layout failure");
+    }
+    return query(...args);
+  };
+  assert.equal(
+    (
+      await http.inject({
+        method: "POST",
+        url: `/api/physics/scenes/${scene}/import`,
+        headers: { origin, cookie: owner, "content-type": "application/json" },
+        payload: " ".repeat(2 * 1024 * 1024) + JSON.stringify(request),
+      })
+    ).statusCode,
+    500,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT layout_revision FROM physics_scenes WHERE id=$1",
+        [scene],
+      )
+    ).rows[0].layout_revision,
+    1,
+  );
+  assert.equal(
+    (
+      await pool.query("SELECT 1 FROM physics_imports WHERE scene_id=$1", [
+        scene,
+      ])
+    ).rowCount,
+    0,
+  );
+  let lost = false;
+  room.lock.query = async (...args) => {
+    const result = await query(...args);
+    if (args[0] === "COMMIT" && !lost) {
+      lost = true;
+      throw Error("intentional lost COMMIT");
+    }
+    return result;
+  };
+  const uncertain = await req(
+    "POST",
+    `/physics/scenes/${scene}/import`,
+    request,
+  );
+  assert.equal(uncertain.statusCode, 503);
+  assert.equal(uncertain.json().error.code, "IMPORT_RESULT_UNKNOWN");
+  await host.closed;
+  const again = await connect(scene),
+    welcome = await again.next("welcome");
+  assert.equal(welcome.frame.layoutRevision, 2);
+  const result = ok(
+    await req("POST", `/physics/scenes/${scene}/import`, {
+      ...request,
+      connectionId: welcome.you,
+    }),
+  );
+  assert.equal(result.revision, 2);
+  assert.equal(
+    (
+      await pool.query("SELECT 1 FROM physics_imports WHERE scene_id=$1", [
+        scene,
+      ])
+    ).rowCount,
+    1,
+  );
+  again.ws.close();
+  await again.closed;
+});

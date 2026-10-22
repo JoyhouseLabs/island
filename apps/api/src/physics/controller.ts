@@ -1,3 +1,4 @@
+import { PhysicsBundles } from "./bundles.js";
 import { PhysicsContent } from "./content.js";
 import {
   Controller,
@@ -25,6 +26,7 @@ export class PhysicsController {
     @Inject(PhysicsStore) private store: PhysicsStore,
     @Inject(PhysicsAssets) private assets: PhysicsAssets,
     @Inject(PhysicsContent) private content: PhysicsContent,
+    @Inject(PhysicsBundles) private bundles: PhysicsBundles,
     @Inject(PhysicsRooms) private rooms: PhysicsRooms,
     @Inject(AuthService) private auth: AuthService,
     @Inject(CONFIG) private config: Config,
@@ -39,6 +41,38 @@ export class PhysicsController {
       dynamicInteractions: !!this.config.physicsEnabled,
       behaviors: false,
     };
+  }
+  @Get("scenes/:id/export") async exportScene(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Query("connectionId") connectionId?: string,
+  ) {
+    if (connectionId) return this.rooms.exportBundle(req, id, connectionId);
+    return this.bundles.exportSaved(id, (await this.auth.current(req)).id);
+  }
+  @Post("scenes/:id/import") @HttpCode(200) async importScene(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.rooms.importBundle(req, id, body);
+  }
+  @Get("scenes/:id/import-backups") async importBackups(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+  ) {
+    return this.bundles.backups(id, (await this.auth.current(req)).id);
+  }
+  @Get("scenes/:id/import-backups/:commandId") async importBackup(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Param("commandId") commandId: string,
+  ) {
+    return this.bundles.backup(
+      id,
+      (await this.auth.current(req)).id,
+      commandId,
+    );
   }
   @Get("texts") async texts(@Req() req: FastifyRequest) {
     this.store.enabled();

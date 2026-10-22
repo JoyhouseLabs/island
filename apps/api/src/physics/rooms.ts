@@ -1,3 +1,4 @@
+import { PhysicsBundles } from "./bundles.js";
 import { PhysicsContent } from "./content.js";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { randomUUID, createHash } from "node:crypto";
@@ -6,6 +7,8 @@ import type { WebSocket, RawData } from "ws";
 import { pg, type PoolClient } from "@island/database";
 import {
   physicsCheckpointSchema,
+  importPhysicsBundleSchema,
+  PHYSICS_BUNDLE_BYTES,
   physicsClientMessageSchema,
   type PhysicsFrame,
   type PhysicsServerMessage,
@@ -77,6 +80,7 @@ export class PhysicsRooms {
     @Inject(PhysicsStore) private store: PhysicsStore,
     @Inject(PhysicsAssets) private assets: PhysicsAssets,
     @Inject(PhysicsContent) private content: PhysicsContent,
+    @Inject(PhysicsBundles) private bundles: PhysicsBundles,
     @Inject(Database) private db: Database,
     @Inject(AuthService) private auth: AuthService,
     @Inject(CONFIG) private config: Config,
@@ -816,6 +820,269 @@ export class PhysicsRooms {
       throw error;
     } finally {
       room.editing = false;
+    }
+  }
+  private importing = new Set<string>();
+  async exportBundle(
+    req: FastifyRequest,
+    sceneId: string,
+    connectionId: string,
+  ) {
+    this.store.enabled();
+    const session = await this.auth.sessionInfo(req);
+    return this.run(sceneId, async () => {
+      const conn = this.connections.get(connectionId),
+        room = this.rooms.get(sceneId);
+      if (
+        !conn ||
+        conn.closed ||
+        !conn.owner ||
+        conn.sceneId !== sceneId ||
+        conn.tokenHash !== session.tokenHash ||
+        !room ||
+        room.failed
+      )
+        throw new ApiError(
+          409,
+          "CONNECTION_REQUIRED",
+          "请重新连接当前世界再导出",
+        );
+      await this.save(room);
+      return this.bundles.exportSaved(sceneId, session.user.id);
+    });
+  }
+  async importBundle(req: FastifyRequest, sceneId: string, input: unknown) {
+    this.store.enabled();
+    const parsed = importPhysicsBundleSchema.safeParse(input);
+    if (!parsed.success)
+      throw new ApiError(
+        400,
+        "INVALID_BUNDLE",
+        parsed.error.issues[0]?.message ?? "仅支持新版物理世界包",
+      );
+    const p = parsed.data;
+    if (Buffer.byteLength(JSON.stringify(p.bundle)) > PHYSICS_BUNDLE_BYTES)
+      throw new ApiError(413, "BUNDLE_TOO_LARGE", "导入包不能超过 8 MB");
+    const session = await this.auth.sessionInfo(req);
+    const row = await this.store.scene(sceneId, session.user.id);
+    if (row.owner_id !== session.user.id)
+      throw new ApiError(403, "FORBIDDEN", "只有岛主可以导入");
+    const fingerprint = createHash("sha256")
+      .update(
+        JSON.stringify({
+          expectedRevision: p.expectedRevision,
+          bundle: p.bundle,
+        }),
+      )
+      .digest("hex");
+    if (this.importing.has(sceneId))
+      throw new ApiError(
+        409,
+        "IMPORT_BUSY",
+        "当前场景正在处理导入，请稍后重试",
+      );
+    this.importing.add(sceneId);
+    try {
+      return await this.run(sceneId, async () => {
+        const prior = (
+          await this.db.pool.query(
+            "SELECT * FROM physics_imports WHERE scene_id=$1 AND command_id=$2",
+            [sceneId, p.commandId],
+          )
+        ).rows[0];
+        if (prior) {
+          if (
+            prior.actor_id !== session.user.id ||
+            prior.fingerprint !== fingerprint
+          )
+            throw new ApiError(
+              409,
+              "IMPORT_ID_CONFLICT",
+              "导入编号已用于另一份内容",
+            );
+          return prior.result;
+        }
+        const conn = this.connections.get(p.connectionId),
+          room = this.rooms.get(sceneId);
+        if (
+          !conn ||
+          conn.closed ||
+          !conn.owner ||
+          conn.sceneId !== sceneId ||
+          conn.tokenHash !== session.tokenHash ||
+          !room ||
+          room.failed
+        )
+          throw new ApiError(
+            409,
+            "CONNECTION_REQUIRED",
+            "请重新连接当前世界再导入",
+          );
+        if (
+          room.lease?.holder !== conn.id ||
+          room.lease.expiresAt <= Date.now()
+        )
+          throw new ApiError(
+            409,
+            "EDIT_LEASE_LOST",
+            "请先取得当前场景的布置权",
+          );
+        if (room.row.layout_revision !== p.expectedRevision)
+          throw new ApiError(
+            409,
+            "STALE_LAYOUT",
+            "布局已经变化，请重新预览导入包",
+          );
+        room.editing = true;
+        let inTransaction = false,
+          commitAttempted = false,
+          prepared = false;
+        try {
+          await room.lock.query("BEGIN");
+          inTransaction = true;
+          await room.lock.query("SET LOCAL statement_timeout='3s'");
+          const resolved = await this.bundles.resolve(
+            room.lock,
+            conn.userId,
+            room.row.layout,
+            p.bundle,
+          );
+          const result = (await room.worker.request({
+            type: "prepareReplacement",
+            roomId: sceneId,
+            commandId: p.commandId,
+            expectedRevision: p.expectedRevision,
+            scene: resolved.scene,
+            checkpoint: resolved.checkpoint,
+          })) as {
+            scene: PhysicsScene;
+            checkpoint: ReturnType<typeof physicsCheckpointSchema.parse>;
+            backupCheckpoint: ReturnType<typeof physicsCheckpointSchema.parse>;
+          };
+          prepared = true;
+          result.checkpoint.revision = room.checkpointRevision + 1;
+          const backup = await this.bundles.pack(
+            room.lock,
+            room.row.layout,
+            result.backupCheckpoint,
+          );
+          const valid = await room.lock.query(
+            "SELECT 1 FROM sessions WHERE token_hash=$1 AND expires_at>now()",
+            [conn.tokenHash],
+          );
+          if (conn.closed || room.failed || !valid.rowCount)
+            throw new ApiError(401, "SESSION_REVOKED", "登录已失效");
+          if (
+            room.lease?.holder !== conn.id ||
+            room.lease.expiresAt <= Date.now()
+          )
+            throw new ApiError(
+              409,
+              "EDIT_LEASE_LOST",
+              "布置占用已过期，请重新取得后导入",
+            );
+          await this.content.validateReferences(
+            room.lock,
+            conn.userId,
+            result.scene,
+          );
+          await this.assets.syncInventory(
+            room.lock,
+            conn.userId,
+            sceneId,
+            room.row.layout,
+            result.scene,
+          );
+          const updated = await room.lock.query(
+            "UPDATE physics_scenes SET layout=$2,layout_revision=layout_revision+1,checkpoint=$3,checkpoint_revision=$4,saved_at=now() WHERE id=$1 AND layout_revision=$5 AND authority_epoch=$6 AND checkpoint_revision=$7 RETURNING layout_revision",
+            [
+              sceneId,
+              JSON.stringify(result.scene),
+              JSON.stringify(result.checkpoint),
+              result.checkpoint.revision,
+              p.expectedRevision,
+              room.epoch,
+              room.checkpointRevision,
+            ],
+          );
+          if (!updated.rowCount)
+            throw new ApiError(409, "STALE_LAYOUT", "布局已变化，请重新同步");
+          const response = {
+            commandId: p.commandId,
+            revision: result.checkpoint.layoutRevision,
+            mapping: resolved.mapping,
+            backupId: p.commandId,
+          };
+          await room.lock.query(
+            "INSERT INTO physics_imports(scene_id,command_id,actor_id,fingerprint,layout_revision,result,backup) VALUES($1,$2,$3,$4,$5,$6,$7)",
+            [
+              sceneId,
+              p.commandId,
+              conn.userId,
+              fingerprint,
+              response.revision,
+              JSON.stringify(response),
+              JSON.stringify(backup),
+            ],
+          );
+          await room.lock.query(
+            "UPDATE physics_imports SET backup=NULL WHERE scene_id=$1 AND backup IS NOT NULL AND command_id NOT IN (SELECT command_id FROM physics_imports WHERE scene_id=$1 ORDER BY created_at DESC,command_id DESC LIMIT 3)",
+            [sceneId],
+          );
+          commitAttempted = true;
+          await room.lock.query("COMMIT");
+          inTransaction = false;
+          room.row.layout = result.scene;
+          room.row.layout_revision = response.revision;
+          room.checkpointRevision = result.checkpoint.revision;
+          room.savedTick = -1;
+          const frame = (await room.worker.request({
+            type: "commitEdit",
+            roomId: sceneId,
+            commandId: p.commandId,
+          })) as PhysicsFrame;
+          this.broadcast(sceneId, {
+            type: "layout",
+            scene: result.scene,
+            frame,
+            checkpointRevision: room.checkpointRevision,
+          });
+          return response;
+        } catch (error) {
+          if (inTransaction) {
+            try {
+              await room.lock.query("ROLLBACK");
+            } catch {
+              room.failed = true;
+            }
+          }
+          if (commitAttempted || room.failed) {
+            room.failed = true;
+            for (const peer of [...this.connections.values()])
+              if (peer.sceneId === sceneId)
+                this.close(peer, 1012, "LAYOUT_RELOAD");
+            await this.release(room);
+          } else if (prepared)
+            await room.worker.request({
+              type: "abortEdit",
+              roomId: sceneId,
+              commandId: p.commandId,
+            });
+          if (commitAttempted || room.failed)
+            throw new ApiError(
+              503,
+              "IMPORT_RESULT_UNKNOWN",
+              "导入结果需要核对，请重连后重试原请求",
+            );
+          if (error instanceof PhysicsWorkerError)
+            throw new ApiError(422, error.code, error.message);
+          throw error;
+        } finally {
+          room.editing = false;
+        }
+      });
+    } finally {
+      this.importing.delete(sceneId);
     }
   }
   async shutdown() {

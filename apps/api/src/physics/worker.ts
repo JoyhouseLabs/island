@@ -28,6 +28,13 @@ async function execute(operation: RoomOperation): Promise<unknown> {
   if (!entry) throw new Error("物理房间不存在");
   const room = entry.room;
   switch (operation.type) {
+    case "prepareReplacement":
+      return room.prepareReplacement(
+        operation.commandId,
+        operation.expectedRevision,
+        operation.scene,
+        operation.checkpoint,
+      );
     case "prepareEdit":
       return room.prepareEdit(
         operation.commandId,
