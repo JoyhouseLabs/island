@@ -484,3 +484,200 @@ for (const mobile of [false, true])
       await context.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`shop purchase and creator table versions enter the shared world (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const { readFileSync, existsSync } = await import("node:fs"),
+      { parseEnv } = await import("node:util"),
+      { default: pg } = await import("pg");
+    const databaseUrl =
+      process.env.TEST_DATABASE_URL ??
+      (existsSync(".env")
+        ? parseEnv(readFileSync(".env", "utf8")).TEST_DATABASE_URL
+        : undefined);
+    if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
+      throw Error("isolated test database required");
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      ...(mobile
+        ? {
+            viewport: { width: 390, height: 844 },
+            hasTouch: true,
+            isMobile: true,
+          }
+        : {}),
+    });
+    const login = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `assets_${randomUUID().slice(0, 12)}` },
+    });
+    expect(login.ok()).toBe(true);
+    const user = await login.json();
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    try {
+      await pool.query(
+        "INSERT INTO credit_wallets(user_id,credits) VALUES($1,1000)",
+        [user.id],
+      );
+    } finally {
+      await pool.end();
+    }
+    const page = await context.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const click = async (name: string) => {
+      const button = page.getByRole("button", { name, exact: true });
+      if (mobile) await button.tap();
+      else await button.click();
+    };
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    async function locate(x: string, z: string) {
+      await page
+        .getByRole("spinbutton", { name: "布置 X", exact: true })
+        .fill(x);
+      await page
+        .getByRole("spinbutton", { name: "布置 Z", exact: true })
+        .fill(z);
+    }
+    try {
+      await page.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      await click("岛屿小铺");
+      const shop = page.getByRole("region", { name: "岛屿小铺" });
+      await expect(
+        shop.getByText("1000 Credit", { exact: true }),
+      ).toBeVisible();
+      await click("购买 橡木茶桌");
+      await expect(shop.getByText("900 Credit", { exact: true })).toBeVisible();
+      await shop.getByText("积分充值与订单记录", { exact: true }).click();
+      await expect(
+        shop.getByText("橡木茶桌 × 1 · −100 Credit", { exact: true }),
+      ).toBeVisible();
+      await click("关闭小铺");
+      await click("布置家园");
+      const selector = page.getByRole("combobox", { name: "新增物品" });
+      await expect(
+        selector.locator("option").filter({ hasText: "家具 · 橡木茶桌" }),
+      ).toHaveCount(1);
+      const purchasedId = await selector
+        .locator("option")
+        .filter({ hasText: "家具 · 橡木茶桌" })
+        .getAttribute("value");
+      await selector.selectOption(purchasedId!);
+      await click("预览新物品");
+      await locate("8", "7");
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(2);
+      await expect(
+        selector.locator(`option[value="${purchasedId}"]`),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "确认布置", exact: true }),
+      ).toHaveCount(0);
+      await click("物品工坊");
+      const workshop = page.getByRole("dialog", { name: "物品工坊" });
+      await page.getByRole("textbox", { name: "作品名称" }).fill("我的承重桌");
+      await page.getByRole("spinbutton", { name: "部件宽度" }).fill("2.5");
+      await click("添加球");
+      await click("删除部件");
+      await page.screenshot({
+        path: `.local/physics-workshop-${mobile ? "mobile" : "desktop"}.png`,
+      });
+      if (!mobile) {
+        let lost = false;
+        await page.route("**/api/physics/creations", async (route) => {
+          const response = await route.fetch();
+          if (!lost && route.request().method() === "POST" && response.ok()) {
+            lost = true;
+            await route.abort("failed");
+          } else await route.fulfill({ response });
+        });
+        await click("保存作品");
+        await expect(
+          page.getByRole("button", { name: "重试原保存请求", exact: true }),
+        ).toBeEnabled();
+        await page.reload();
+        await expect(page.getByTestId("physics-online-status")).toContainText(
+          "在线",
+        );
+        await click("布置家园");
+        await click("物品工坊");
+        await expect(
+          page.getByRole("textbox", { name: "作品名称" }),
+        ).toHaveValue("我的承重桌");
+        await click("重试原保存请求");
+      } else await click("保存作品");
+      await expect(workshop.getByText(/作品已保存 · 版本 1/)).toBeVisible();
+      if (!mobile) await page.unroute("**/api/physics/creations");
+      await click("摆放已保存版本");
+      await locate("-8", "7");
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(3);
+      const current = await state(),
+        created = current.scene.objects.find((o: { definitionId: string }) =>
+          o.definitionId.startsWith("creation:"),
+        );
+      expect(created.definitionVersion).toBe(1);
+      await click("物品工坊");
+      await click("编辑 我的承重桌 · v1");
+      await page.getByRole("textbox", { name: "作品名称" }).fill("我的红桌");
+      await page.getByLabel("部件颜色", { exact: true }).fill("#ff0000");
+      await click("保存作品");
+      await expect(workshop.getByText(/作品已保存 · 版本 2/)).toBeVisible();
+      await click("摆放已保存版本");
+      await locate("-8", "-7");
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(4);
+      await page.reload();
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      const restored = await state(),
+        versions = restored.scene.objects
+          .filter(
+            (o: { definitionId: string }) =>
+              o.definitionId === created.definitionId,
+          )
+          .map((o: { definitionVersion: number }) => o.definitionVersion)
+          .sort();
+      expect(versions).toEqual([1, 2]);
+      expect(
+        restored.scene.objects.some(
+          (o: { id: string }) => o.id === purchasedId,
+        ),
+      ).toBe(true);
+      await click("布置家园");
+      await page
+        .getByRole("combobox", { name: "观察物品" })
+        .selectOption(purchasedId!);
+      await click("收起所选");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(5);
+      await expect(
+        selector.locator(`option[value="${purchasedId}"]`),
+      ).toHaveCount(1);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

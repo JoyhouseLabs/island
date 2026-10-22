@@ -305,6 +305,7 @@ export const shopFurniture = pgTable(
     worldId: uuid("world_id").references(() => worlds.id, {
       onDelete: "set null",
     }),
+    physicsSceneId: uuid("physics_scene_id").references(() => physicsScenes.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -479,3 +480,13 @@ export const physicsLayoutEdits = pgTable(
   },
   (table) => [primaryKey({ columns: [table.sceneId, table.commandId] })],
 );
+
+export const physicsCreations = pgTable("physics_creations", {
+ id: uuid("id").primaryKey(), userId: uuid("user_id").notNull().references(()=>users.id), version:integer("version").notNull(),updatedAt:timestamp("updated_at",{withTimezone:true}).notNull().defaultNow(),
+});
+export const physicsCreationVersions = pgTable("physics_creation_versions", {
+ definitionId:uuid("definition_id").notNull().references(()=>physicsCreations.id),version:integer("version").notNull(),definition:jsonb("definition").notNull(),createdAt:timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+},t=>[primaryKey({columns:[t.definitionId,t.version]})]);
+export const physicsCreationSaves = pgTable("physics_creation_saves", {
+ userId:uuid("user_id").notNull().references(()=>users.id),key:uuid("key").notNull(),fingerprint:text("fingerprint").notNull(),definitionId:uuid("definition_id").notNull(),version:integer("version").notNull(),
+},t=>[primaryKey({columns:[t.userId,t.key]})]);

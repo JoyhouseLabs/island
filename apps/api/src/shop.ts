@@ -39,7 +39,7 @@ export async function syncShopFurniture(
   await lockShop(c, user);
   const rows = (
     await c.query(
-      "SELECT id,item_id,world_id FROM shop_furniture WHERE user_id=$1",
+      "SELECT id,item_id,world_id,physics_scene_id FROM shop_furniture WHERE user_id=$1",
       [user],
     )
   ).rows;
@@ -52,7 +52,7 @@ export async function syncShopFurniture(
         "ITEM_NOT_OWNED",
         "这件家具不在你的背包里，请先到岛屿小铺购买。",
       );
-    if (stock.world_id && stock.world_id !== world)
+    if (stock.physics_scene_id || (stock.world_id && stock.world_id !== world))
       throw new ApiError(
         422,
         "FURNITURE_IN_USE",
@@ -88,7 +88,7 @@ export class ShopService {
     ).rows[0];
     const items = (
       await c.query(
-        'SELECT id,item_id AS "itemId",world_id AS "worldId" FROM shop_furniture WHERE user_id=$1 ORDER BY created_at,id',
+        'SELECT id,item_id AS "itemId",world_id AS "worldId",physics_scene_id AS "physicsSceneId" FROM shop_furniture WHERE user_id=$1 ORDER BY created_at,id',
         [user],
       )
     ).rows;

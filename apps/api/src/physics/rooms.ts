@@ -11,7 +11,7 @@ import {
   type PhysicsLayoutEdit,
   type PhysicsScene,
 } from "@island/contracts";
-import { officialPhysicsObjects } from "@island/physics-core";
+import { PhysicsAssets } from "./assets.js";
 import { AuthService } from "../auth.js";
 import { Database } from "../database.js";
 import { CONFIG, type Config } from "../config.js";
@@ -74,6 +74,7 @@ export class PhysicsRooms {
   private maintenance = new Set<string>();
   constructor(
     @Inject(PhysicsStore) private store: PhysicsStore,
+    @Inject(PhysicsAssets) private assets: PhysicsAssets,
     @Inject(Database) private db: Database,
     @Inject(AuthService) private auth: AuthService,
     @Inject(CONFIG) private config: Config,
@@ -630,7 +631,16 @@ export class PhysicsRooms {
           });
       }
     })
-      .catch((error) =>
+      .catch((error) => {
+        // Inputs already in flight when an edit commits belong to the old baseline.
+        // The reliable layout message (or frame-triggered sync) installs the new geometry.
+        if (
+          parsed.type === "command" &&
+          parsed.command.type === "input" &&
+          error instanceof PhysicsWorkerError &&
+          error.code === "STALE_LAYOUT"
+        )
+          return;
         this.send(conn, {
           type: "error",
           ...this.errorInfo(error),
@@ -639,8 +649,8 @@ export class PhysicsRooms {
             : parsed.type === "edit"
               ? { requestId: parsed.edit.commandId }
               : {}),
-        }),
-      )
+        });
+      })
       .finally(() => {
         conn.queued--;
       });
@@ -691,14 +701,8 @@ export class PhysicsRooms {
     const operation = edit.operation;
     const definition =
       operation.type === "place"
-        ? officialPhysicsObjects().find(
-            (d) =>
-              d.id === operation.object.definitionId &&
-              d.version === operation.object.definitionVersion,
-          )
+        ? await this.assets.resolve(conn.userId, operation.object)
         : undefined;
-    if (edit.operation.type === "place" && !definition)
-      throw new ApiError(400, "INVALID_DEFINITION", "该物品尚不能放置");
     room.editing = true;
     let inTransaction = false,
       commitAttempted = false,
@@ -727,6 +731,13 @@ export class PhysicsRooms {
       );
       if (conn.closed || room.failed || !valid.rowCount)
         throw new ApiError(401, "SESSION_REVOKED", "登录已失效");
+      await this.assets.syncInventory(
+        room.lock,
+        conn.userId,
+        conn.sceneId,
+        room.row.layout,
+        result.scene,
+      );
       const updated = await room.lock.query(
         "UPDATE physics_scenes SET layout=$2,layout_revision=layout_revision+1,checkpoint=$3,checkpoint_revision=$4,saved_at=now() WHERE id=$1 AND layout_revision=$5 AND authority_epoch=$6 AND checkpoint_revision=$7 RETURNING layout_revision",
         [

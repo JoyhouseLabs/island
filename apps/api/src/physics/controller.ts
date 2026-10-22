@@ -8,11 +8,12 @@ import {
   Body,
   Req,
   Inject,
+  HttpCode,
 } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
 import { AuthService } from "../auth.js";
 import { CONFIG, type Config } from "../config.js";
-import { officialPhysicsObjects } from "@island/physics-core";
+import { PhysicsAssets } from "./assets.js";
 import { PhysicsStore } from "./store.js";
 import { PhysicsRooms } from "./rooms.js";
 import { PHYSICS_RULES_VERSION, physicsBudgets } from "@island/contracts";
@@ -21,6 +22,7 @@ import { PHYSICS_RULES_VERSION, physicsBudgets } from "@island/contracts";
 export class PhysicsController {
   constructor(
     @Inject(PhysicsStore) private store: PhysicsStore,
+    @Inject(PhysicsAssets) private assets: PhysicsAssets,
     @Inject(PhysicsRooms) private rooms: PhysicsRooms,
     @Inject(AuthService) private auth: AuthService,
     @Inject(CONFIG) private config: Config,
@@ -38,8 +40,18 @@ export class PhysicsController {
   }
   @Get("catalog") async catalog(@Req() req: FastifyRequest) {
     this.store.enabled();
-    await this.auth.current(req);
-    return { items: officialPhysicsObjects() };
+    return this.assets.catalog((await this.auth.current(req)).id);
+  }
+  @Get("creations") async creations(@Req() req: FastifyRequest) {
+    this.store.enabled();
+    return this.assets.creations((await this.auth.current(req)).id);
+  }
+  @Post("creations") @HttpCode(200) async saveCreation(
+    @Req() req: FastifyRequest,
+    @Body() body: unknown,
+  ) {
+    this.store.enabled();
+    return this.assets.saveCreation((await this.auth.current(req)).id, body);
   }
   @Get("worlds") async list(@Req() req: FastifyRequest) {
     return this.store.list((await this.auth.current(req)).id);

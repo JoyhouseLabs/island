@@ -160,9 +160,16 @@ after(async () => {
 test("new worlds are idempotent, owned and strictly separated from old snapshots", async () => {
   const returnPath = `/physics/online/${randomUUID()}?t=${"a".repeat(32)}`;
   assert.equal(appReturnPath(returnPath), returnPath);
+  assert.equal(
+    appReturnPath(`${returnPath}&creditRecharge=IC${"a".repeat(30)}`),
+    `${returnPath}&creditRecharge=IC${"a".repeat(30)}`,
+  );
   assert.equal(appReturnPath("/physics/online"), "/physics/online");
   for (const path of [
     "/physics/online?url=https://evil.test",
+    "/physics/online\n",
+    `${returnPath}&t=duplicate`,
+    `${returnPath}#fragment`,
     "/physics/online/../admin",
     "//evil.test/physics/online",
     `${returnPath}&redirect=evil`,
@@ -819,4 +826,311 @@ test("lost database COMMIT acknowledgement reloads committed layout and idempote
   );
   again.ws.close();
   await again.closed;
+});
+
+async function fundTestWallet() {
+  const user = ok(await req("GET", "/auth/me"));
+  await pool.query(
+    "INSERT INTO credit_wallets(user_id,credits) VALUES($1,1000) ON CONFLICT(user_id) DO UPDATE SET credits=1000",
+    [user.id],
+  );
+  return user;
+}
+const placeAsset = (
+  definition,
+  id = randomUUID(),
+  position = { x: 8, y: 0, z: 7 },
+  revision = 1,
+) => ({
+  commandId: randomUUID(),
+  expectedRevision: revision,
+  operation: {
+    type: "place",
+    object: {
+      id,
+      definitionId: definition.id,
+      definitionVersion: definition.version,
+      position,
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+    },
+  },
+});
+
+test("purchased inventory has one atomic location, stays owned after collection, and never debits twice", async () => {
+  owner = await login();
+  const user = await fundTestWallet();
+  const request = { itemId: "oak-table", idempotencyKey: randomUUID() };
+  const purchase = ok(await req("POST", "/shop/purchase", request));
+  const replay = ok(await req("POST", "/shop/purchase", request));
+  assert.equal(replay.instanceId, purchase.instanceId);
+  assert.equal(replay.state.credits, 900);
+  const definition = ok(await req("GET", "/physics/catalog")).shop.find(
+    (s) => s.itemId === "oak-table",
+  ).definition;
+  const a = await create(),
+    b = await create(),
+    sa = a.scenes[0].id,
+    sb = b.scenes[0].id;
+  const ca = await connect(sa),
+    cb = await connect(sb);
+  await ca.next("welcome");
+  await cb.next("welcome");
+  await acquire(ca);
+  await acquire(cb);
+  const ea = placeAsset(definition, purchase.instanceId),
+    eb = placeAsset(definition, purchase.instanceId);
+  ca.send({ type: "edit", edit: ea });
+  cb.send({ type: "edit", edit: eb });
+  const outcomes = await Promise.all([
+    Promise.race([
+      ca.next("edited", (e) => e.commandId === ea.commandId).then(() => true),
+      ca
+        .next("error", (e) => e.requestId === ea.commandId)
+        .then((e) => {
+          assert.equal(e.code, "FURNITURE_IN_USE");
+          return false;
+        }),
+    ]),
+    Promise.race([
+      cb.next("edited", (e) => e.commandId === eb.commandId).then(() => true),
+      cb
+        .next("error", (e) => e.requestId === eb.commandId)
+        .then((e) => {
+          assert.equal(e.code, "FURNITURE_IN_USE");
+          return false;
+        }),
+    ]),
+  ]);
+  assert.equal(outcomes.filter(Boolean).length, 1);
+  const winner = outcomes[0] ? ca : cb,
+    loser = outcomes[0] ? cb : ca,
+    scene = outcomes[0] ? sa : sb;
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT physics_scene_id FROM shop_furniture WHERE id=$1",
+        [purchase.instanceId],
+      )
+    ).rows[0].physics_scene_id,
+    scene,
+  );
+  // A copied definition with a fresh instance id is not a purchased object.
+  const fake = placeAsset(definition);
+  loser.send({ type: "edit", edit: fake });
+  assert.equal(
+    (await loser.next("error", (e) => e.requestId === fake.commandId)).code,
+    "ITEM_NOT_OWNED",
+  );
+  const foreignWorld = ok(
+    await req(
+      "POST",
+      "/physics/worlds",
+      { id: randomUUID(), name: "其他账号" },
+      guest,
+    ),
+    201,
+  );
+  const foreign = await connect(foreignWorld.scenes[0].id, guest);
+  await foreign.next("welcome");
+  await acquire(foreign);
+  const steal = placeAsset(definition, purchase.instanceId);
+  foreign.send({ type: "edit", edit: steal });
+  assert.equal(
+    (await foreign.next("error", (e) => e.requestId === steal.commandId)).code,
+    "ITEM_NOT_OWNED",
+  );
+  const remove = {
+    commandId: randomUUID(),
+    expectedRevision: 2,
+    operation: { type: "remove", objectId: purchase.instanceId },
+  };
+  winner.send({ type: "edit", edit: remove });
+  await winner.next("edited", (e) => e.commandId === remove.commandId);
+  const retry = placeAsset(definition, purchase.instanceId);
+  loser.send({ type: "edit", edit: retry });
+  await loser.next("edited", (e) => e.commandId === retry.commandId);
+  const { syncShopFurniture } = await import("../dist/shop.js");
+  const oldWorld = ok(await req("POST", "/worlds", { seed: 42 }), 201);
+  const tx = await pool.connect();
+  try {
+    await tx.query("BEGIN");
+    await assert.rejects(
+      () =>
+        syncShopFurniture(
+          tx,
+          user.id,
+          oldWorld.id,
+          {},
+          { furniture: [{ id: purchase.instanceId, itemId: "oak-table" }] },
+        ),
+      (e) => e.getResponse().error.code === "FURNITURE_IN_USE",
+    );
+  } finally {
+    await tx.query("ROLLBACK");
+    tx.release();
+  }
+  const stock = ok(await req("GET", "/shop"));
+  assert.equal(stock.credits, 900);
+  assert.equal(stock.items.length, 1);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM credit_purchases WHERE user_id=$1",
+        [user.id],
+      )
+    ).rows[0].n,
+    1,
+  );
+  for (const c of [ca, cb, foreign]) {
+    c.ws.close();
+    await c.closed;
+  }
+});
+
+test("layout rollback also rolls back inventory occupancy", async () => {
+  owner = await login();
+  await fundTestWallet();
+  const purchase = ok(
+    await req("POST", "/shop/purchase", {
+      itemId: "oak-table",
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const definition = ok(await req("GET", "/physics/catalog")).shop.find(
+    (s) => s.itemId === "oak-table",
+  ).definition;
+  const world = await create(),
+    scene = world.scenes[0].id,
+    host = await connect(scene);
+  await host.next("welcome");
+  await acquire(host);
+  const trigger = `physics_stock_${scene.replaceAll("-", "")}`;
+  await pool.query(
+    `CREATE FUNCTION ${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id='${scene}'::uuid THEN RAISE EXCEPTION 'intentional inventory rollback'; END IF; RETURN NEW; END $$`,
+  );
+  await pool.query(
+    `CREATE TRIGGER ${trigger} BEFORE UPDATE OF layout ON physics_scenes FOR EACH ROW EXECUTE FUNCTION ${trigger}()`,
+  );
+  const edit = placeAsset(definition, purchase.instanceId);
+  try {
+    host.send({ type: "edit", edit });
+    await host.next("error", (e) => e.requestId === edit.commandId);
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT physics_scene_id FROM shop_furniture WHERE id=$1",
+          [purchase.instanceId],
+        )
+      ).rows[0].physics_scene_id,
+      null,
+    );
+  } finally {
+    await pool.query(`DROP TRIGGER ${trigger} ON physics_scenes`);
+    await pool.query(`DROP FUNCTION ${trigger}()`);
+  }
+  host.send({ type: "edit", edit });
+  await host.next("edited", (e) => e.commandId === edit.commandId);
+  host.ws.close();
+  await host.closed;
+});
+
+test("creator versions are immutable, author-only, idempotent and resolve to the pinned placed geometry", async () => {
+  const { physicsTableTemplate } = await import("@island/contracts");
+  owner = await login();
+  const request = {
+    id: randomUUID(),
+    expectedVersion: 0,
+    idempotencyKey: randomUUID(),
+    blueprint: physicsTableTemplate(),
+  };
+  const first = ok(await req("POST", "/physics/creations", request));
+  assert.equal(ok(await req("POST", "/physics/creations", request)).version, 1);
+  const world = await create(),
+    scene = world.scenes[0].id,
+    host = await connect(scene);
+  await host.next("welcome");
+  await acquire(host);
+  const edit = placeAsset(first.definition);
+  host.send({ type: "edit", edit });
+  await host.next("edited", (e) => e.commandId === edit.commandId);
+  const changed = structuredClone(request);
+  changed.expectedVersion = 1;
+  changed.idempotencyKey = randomUUID();
+  changed.blueprint.parts[0].color = "#ff0000";
+  const second = ok(await req("POST", "/physics/creations", changed));
+  assert.equal(second.version, 2);
+  assert.equal(
+    (
+      await req("POST", "/physics/creations", {
+        ...changed,
+        idempotencyKey: randomUUID(),
+      })
+    ).statusCode,
+    409,
+  );
+  assert.equal(
+    (
+      await req(
+        "POST",
+        "/physics/creations",
+        { ...changed, idempotencyKey: randomUUID(), expectedVersion: 2 },
+        guest,
+      )
+    ).statusCode,
+    403,
+  );
+  const foreign = await create(); // same owner can reuse a saved version in another scene
+  const copy = await connect(foreign.scenes[0].id);
+  await copy.next("welcome");
+  await acquire(copy);
+  const newer = placeAsset(second.definition);
+  copy.send({ type: "edit", edit: newer });
+  await copy.next("edited", (e) => e.commandId === newer.commandId);
+  host.ws.close();
+  await host.closed;
+  const again = await connect(scene),
+    snapshot = await again.next("welcome");
+  const object = snapshot.scene.objects.find(
+    (o) => o.id === edit.operation.object.id,
+  );
+  assert.equal(object.definitionVersion, 1);
+  assert.equal(
+    snapshot.scene.definitions.find((d) => d.id === first.definition.id)
+      .parts[0].color,
+    request.blueprint.parts[0].color,
+  );
+  const malicious = {
+    ...request,
+    id: randomUUID(),
+    idempotencyKey: randomUUID(),
+    blueprint: { ...request.blueprint, source: "official" },
+  };
+  assert.equal(
+    (await req("POST", "/physics/creations", malicious)).statusCode,
+    400,
+  );
+  const otherWorld = ok(
+    await req(
+      "POST",
+      "/physics/worlds",
+      { id: randomUUID(), name: "作者隔离" },
+      guest,
+    ),
+    201,
+  );
+  const other = await connect(otherWorld.scenes[0].id, guest);
+  await other.next("welcome");
+  await acquire(other);
+  const stolen = placeAsset(first.definition);
+  other.send({ type: "edit", edit: stolen });
+  assert.equal(
+    (await other.next("error", (e) => e.requestId === stolen.commandId)).code,
+    "CREATION_NOT_OWNED",
+  );
+  other.ws.close();
+  await other.closed;
+  for (const c of [copy, again]) {
+    c.ws.close();
+    await c.closed;
+  }
 });

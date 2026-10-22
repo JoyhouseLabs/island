@@ -8,7 +8,12 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const cookie = "island_joyhouse_oauth";
 const path = "/api/auth/joyhouse";
 export function appReturnPath(value: unknown): string {
-  if (typeof value === "string" && /^\/physics\/online(?:\/[0-9a-f-]{36}(?:\?t=[A-Za-z0-9_-]{20,64})?)?$/.test(value)) return value;
+  if (typeof value === "string" && /[\x00-\x20\\]/.test(value)) return "/island";
+  if (typeof value === "string" && value.length <= 220 && /^\/physics\/online(?:\/[0-9a-f-]{36})?(?:\?|$)/.test(value)) {
+    const url = new URL(value, "https://internal.invalid");
+    const entries = [...url.searchParams];
+    if (value === url.pathname + url.search && !url.hash && /^\/physics\/online(?:\/[0-9a-f-]{36})?$/.test(url.pathname) && new Set(entries.map(([k]) => k)).size === entries.length && entries.every(([k,v]) => k === "t" ? /^[A-Za-z0-9_-]{20,64}$/.test(v) : k === "creditRecharge" && /^IC[0-9a-f]{30}$/.test(v))) return value;
+  }
   return typeof value === "string" && /^\/learn(?:\/(?:sessions|plans|attempts|reports)\/[0-9a-f-]{36}|\/(?:lessons|programs)\/[a-z0-9-]{2,40}|\/programs)?$/.test(value) ? value : "/island";
 }
 const opaque = (value: unknown, max: number): value is string =>
