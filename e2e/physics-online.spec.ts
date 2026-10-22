@@ -2054,3 +2054,200 @@ for (const mobile of [false, true])
       .toBe("core:island");
     expect(errors).toEqual([]);
   });
+
+for (const mobile of [false, true])
+  test(`physical library reading, movement pause and learning return (${mobile ? "mobile" : "desktop"})`, async ({
+    page,
+  }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const errors: string[] = [],
+      legacyRequests: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname.startsWith("/api/worlds"))
+        legacyRequests.push(r.url());
+    });
+    expect(
+      (
+        await page.request.post("/api/auth/development", {
+          headers: { origin: "http://127.0.0.1:5207" },
+          data: { name: `reader_${randomUUID().slice(0, 12)}` },
+        })
+      ).ok(),
+    ).toBe(true);
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    await page.goto("/physics/online");
+    await page
+      .getByRole("button", { name: "创建物理世界", exact: true })
+      .click();
+    await expect(page.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 1 人",
+    );
+    await page
+      .getByRole("button", { name: "林间书屋 · 开辟", exact: true })
+      .click();
+    await expect
+      .poll(async () => (await state()).scene.template.id)
+      .toBe("core:library");
+    const libraryUrl = page.url(),
+      worldId = new URL(libraryUrl).pathname.split("/").at(-1);
+    await expect
+      .poll(async () => (await state()).predicted.grounded)
+      .toBe(true);
+    const book = (await state()).scene.objects.find(
+      (o: { definitionId: string }) => o.definitionId === "core:reading-book",
+    );
+    await expect
+      .poll(
+        async () =>
+          (await state()).frame.bodies.find(
+            (b: { id: string }) => b.id === book.id,
+          ).position.y,
+      )
+      .toBeLessThan(0.96);
+    await page.getByRole("button", { name: "读书", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "林间书屋的书架" });
+    await expect(dialog).toBeVisible();
+    await dialog.locator(".shelf-book").first().click();
+    await expect(dialog.locator(".reader-page")).toBeVisible();
+    await dialog
+      .getByRole("textbox", { name: "这一页的笔记" })
+      .fill("书页会落在桌面上。");
+    const position = (await state()).predicted.position;
+    await dialog.getByRole("button", { name: "合上书架", exact: true }).focus();
+    await page.keyboard.down("w");
+    await page.waitForTimeout(700); // Several authoritative ticks while the reading modal owns input.
+    await page.keyboard.up("w");
+    expect((await state()).predicted.position.z).toBeCloseTo(position.z, 2);
+    await page.screenshot({
+      path: `.local/physics-library-reading-${mobile ? "mobile" : "desktop"}.png`,
+    });
+    await page.getByRole("button", { name: "合上书架", exact: true }).click();
+    await page.getByRole("button", { name: "小墨老师", exact: true }).click();
+    await expect(dialog.locator(".tutor-pane")).toBeVisible();
+    await expect(
+      dialog.getByRole("textbox", { name: "这一页的笔记" }),
+    ).toHaveValue("书页会落在桌面上。");
+    await page.getByRole("button", { name: "合上书架", exact: true }).click();
+    // Navigating waits for the authoritative save and unloads the world canvas.
+    await page.getByRole("button", { name: "学习中心", exact: true }).click();
+    await expect(page).toHaveURL(/\/learn$/);
+    await expect(page.locator("canvas")).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: "回到小岛 ↗", exact: true }),
+    ).toHaveAttribute("href", `/physics/online/${worldId}?scene=library`);
+    const start = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/learning/lessons/cat-shape-lab/start") &&
+        r.request().method() === "POST",
+    );
+    await page
+      .locator('[data-lesson-id="cat-shape-lab"]')
+      .getByRole("button", { name: "接受任务", exact: true })
+      .click();
+    const started = await (await start).json();
+    expect(started.returnContext).toEqual({
+      destination: "physics",
+      worldId,
+      scene: "library",
+      position: null,
+    });
+    await page.getByRole("link", { name: "继续学习 →", exact: true }).click();
+    await page
+      .getByRole("button", { name: "保存并回到小岛", exact: true })
+      .click();
+    await expect(page).toHaveURL(libraryUrl);
+    await expect(page.getByTestId("physics-save-status")).toContainText(
+      "已恢复保存",
+    );
+    await expect
+      .poll(async () => (await state()).scene.template.id)
+      .toBe("core:library");
+    await page.reload();
+    await expect(page.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 1 人",
+    );
+    await page.getByRole("button", { name: "读书", exact: true }).click();
+    await expect(
+      dialog.getByRole("textbox", { name: "这一页的笔记" }),
+    ).toHaveValue("书页会落在桌面上。");
+    await page.getByRole("button", { name: "合上书架", exact: true }).click();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: `.local/physics-library-${mobile ? "mobile" : "desktop"}.png`,
+    });
+    await page.getByRole("button", { name: "物理游乐场", exact: true }).click();
+    await expect
+      .poll(async () => (await state()).scene.template.id)
+      .toBe("core:playground");
+    await page.getByRole("button", { name: "林间书屋", exact: true }).click();
+    await expect
+      .poll(async () => (await state()).scene.template.id)
+      .toBe("core:library");
+    if (!mobile) {
+      // An already-active lesson must return to the newly visited world, not its original one.
+      await page.getByRole("link", { name: "← 我的世界", exact: true }).click();
+      await page
+        .getByRole("button", { name: "创建物理世界", exact: true })
+        .click();
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await page
+        .getByRole("button", { name: "林间书屋 · 开辟", exact: true })
+        .click();
+      await expect
+        .poll(async () => (await state()).scene.template.id)
+        .toBe("core:library");
+      const secondUrl = page.url();
+      expect(secondUrl).not.toBe(libraryUrl);
+      await page.getByRole("button", { name: "学习中心", exact: true }).click();
+      await page.getByRole("link", { name: "继续学习 →", exact: true }).click();
+      await page
+        .getByRole("button", { name: "保存并回到小岛", exact: true })
+        .click();
+      await expect(page).toHaveURL(secondUrl);
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+    }
+    if (!mobile) {
+      // Same browser, different signed-in reader: personal notes must not leak across accounts.
+      expect(
+        (
+          await page.request.post("/api/auth/development", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: { name: `other_reader_${randomUUID().slice(0, 8)}` },
+          })
+        ).ok(),
+      ).toBe(true);
+      await page.goto("/physics/online");
+      await page
+        .getByRole("button", { name: "创建物理世界", exact: true })
+        .click();
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await page
+        .getByRole("button", { name: "林间书屋 · 开辟", exact: true })
+        .click();
+      await expect
+        .poll(async () => (await state()).scene.template.id)
+        .toBe("core:library");
+      await page.getByRole("button", { name: "读书", exact: true }).click();
+      await dialog.locator(".shelf-book").first().click();
+      await expect(
+        dialog.getByRole("textbox", { name: "这一页的笔记" }),
+      ).toHaveValue("");
+      await page.getByRole("button", { name: "合上书架", exact: true }).click();
+    }
+    expect(errors).toEqual([]);
+    expect(legacyRequests).toEqual([]);
+  });

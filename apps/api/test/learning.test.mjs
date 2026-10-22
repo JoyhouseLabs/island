@@ -44,6 +44,7 @@ before(async () => {
     adminSubjects: [`learn_admin_${suffix}`],
     production: false,
     devAuth: true,
+    physicsEnabled: true,
     host: "127.0.0.1",
     port: 0,
     websiteId: "",
@@ -448,4 +449,77 @@ test("geometry series validates observations, targets, training and unlocks with
     other,
   );
   assert.equal(otherStart.json().error.code, "PREREQUISITE");
+});
+
+test("learning returns to an owned physical scene without creating a legacy world", async () => {
+  const cookie = await login(`learn_phys_${suffix}`);
+  const user = (await request("GET", "/auth/me", undefined, cookie)).json();
+  const created = await request(
+    "POST",
+    "/physics/worlds",
+    { id: randomUUID(), name: "新书屋" },
+    cookie,
+  );
+  assert.equal(created.statusCode, 201, created.body);
+  const id = created.json().id;
+  const returnContext = {
+    destination: "physics",
+    worldId: id,
+    scene: "library",
+    position: null,
+  };
+  const start = (context = returnContext, account = cookie) =>
+    request(
+      "POST",
+      "/learning/lessons/cat-shape-lab/start",
+      { returnContext: context },
+      account,
+    );
+  assert.equal((await start()).statusCode, 404, "unopened scene rejected");
+  const opened = await request(
+    "POST",
+    `/physics/worlds/${id}/scenes/library`,
+    {},
+    cookie,
+  );
+  assert.equal(opened.statusCode, 200, opened.body);
+  const started = await start();
+  assert.equal(started.statusCode, 201, started.body);
+  assert.deepEqual(started.json().returnContext, returnContext);
+  assert.deepEqual(
+    (
+      await request(
+        "GET",
+        `/learning/sessions/${started.json().id}`,
+        undefined,
+        cookie,
+      )
+    ).json().returnContext,
+    returnContext,
+  );
+  assert.equal(
+    (await start(returnContext, other)).statusCode,
+    404,
+    "other owner's world rejected",
+  );
+  assert.equal(
+    (await start({ ...returnContext, worldId: world.id })).statusCode,
+    404,
+    "legacy id cannot masquerade as physics",
+  );
+  assert.equal(
+    (await start({ ...returnContext, worldId: null })).statusCode,
+    400,
+  );
+  assert.equal(
+    (await start({ ...returnContext, position: { x: 1, z: 2, yaw: 0 } }))
+      .statusCode,
+    400,
+    "untrusted teleport rejected",
+  );
+  assert.equal(
+    (await pool.query("SELECT 1 FROM worlds WHERE owner_id=$1", [user.id]))
+      .rowCount,
+    0,
+  );
 });

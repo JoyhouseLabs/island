@@ -134,10 +134,16 @@ export class LearningService {
       ]);
       const context = input.data.returnContext;
       if (context.worldId) {
-        const owned = await c.query(
-          "SELECT 1 FROM worlds WHERE id=$1 AND owner_id=$2 AND NOT EXISTS (SELECT 1 FROM world_scenes WHERE world_id=$1)",
-          [context.worldId, userId],
-        );
+        const owned =
+          context.destination === "physics"
+            ? await c.query(
+                "SELECT 1 FROM physics_worlds w JOIN physics_scenes s ON s.world_id=w.id WHERE w.id=$1 AND w.owner_id=$2 AND s.scene_key=$3",
+                [context.worldId, userId, context.scene],
+              )
+            : await c.query(
+                "SELECT 1 FROM worlds WHERE id=$1 AND owner_id=$2 AND NOT EXISTS (SELECT 1 FROM world_scenes WHERE world_id=$1)",
+                [context.worldId, userId],
+              );
         if (!owned.rowCount)
           throw new ApiError(
             404,
