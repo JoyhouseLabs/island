@@ -21,11 +21,18 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
     .first()
     .click();
   await expect(world).toHaveAttribute("data-discovered", "1");
+  await page.getByRole("button", { name: "关闭观察" }).click();
   await page
     .getByRole("button", { name: /^观察.*已记录/ })
     .first()
     .click();
   await expect(world).toHaveAttribute("data-discovered", "1");
+  const animalNumber = await page.getByTestId("observation-number").innerText();
+  expect(animalNumber).toMatch(/^(RAP|PEA|PTE)-2-/);
+  await expect(page.getByRole("article")).toContainText(
+    "已记录 · 回访编号不变",
+  );
+  await page.screenshot({ path: ".local/wilderness-animal-card.png" });
   await page.getByRole("button", { name: "关闭观察" }).click();
   await page.screenshot({ path: ".local/wilderness-camp.png" });
   await page.keyboard.down("ShiftLeft");
@@ -48,6 +55,11 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
     Math.abs(Number(await world.getAttribute("data-z")) - savedZ),
   ).toBeLessThan(1);
   await expect(world).toHaveAttribute("data-discovered", "1");
+  await page.getByRole("button", { name: /^探索手记/ }).click();
+  await page.getByRole("button").filter({ hasText: animalNumber }).click();
+  await expect(page.getByTestId("observation-number")).toHaveText(animalNumber);
+  await expect(world).toHaveAttribute("data-discovered", "1");
+  await page.getByRole("button", { name: "关闭观察" }).click();
   // Walk all the way back across the same borders; collision and rebase must work both ways.
   await page.keyboard.down("ShiftLeft");
   await page.keyboard.down("KeyS");
@@ -91,6 +103,11 @@ test("mobile controls stop on release and exploration fits the viewport", async 
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  await page.getByRole("button", { name: /^观察/ }).first().click();
+  await expect(page.getByRole("article")).toBeVisible();
+  await expect(page.getByTestId("observation-number")).toBeVisible();
+  await page.screenshot({ path: ".local/wilderness-mobile-card.png" });
+  await page.getByRole("button", { name: "关闭观察" }).click();
   await page.screenshot({ path: ".local/wilderness-mobile.png" });
   await page.getByRole("button", { name: "回到营地", exact: true }).click();
   await expect(world).toHaveAttribute("data-z", "40.0");
