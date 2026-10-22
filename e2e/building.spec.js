@@ -68,6 +68,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
       deviceId,
     );
     await page.goto(origin + "/library?buildingCheck=1&world=" + parent.id);
+    await page.getByRole("button", { name: "布置书屋", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "建造", exact: true }),
     ).toBeVisible();

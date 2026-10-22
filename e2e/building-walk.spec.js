@@ -76,8 +76,8 @@ test("actual avatar enters house, collides with glass/roof, sits on and leaves a
     );
     await p.goto(origin + "/library?buildingCheck=1&world=" + parent.id);
     await expect(
-      p.getByRole("button", { name: "建造", exact: true }),
-    ).toBeVisible();
+      p.getByRole("button", { name: "布置书屋", exact: true }),
+    ).toBeEnabled();
     const pos = () =>
       p.evaluate(
         async () =>
@@ -141,8 +141,8 @@ test("actual avatar enters house, collides with glass/roof, sits on and leaves a
     console.log("PASS actual player doorway/floor/glass/ceiling");
     await p.reload();
     await expect(
-      p.getByRole("button", { name: "建造", exact: true }),
-    ).toBeVisible();
+      p.getByRole("button", { name: "布置书屋", exact: true }),
+    ).toBeEnabled();
     await move(6, 8);
     await move(26, 4);
     await move(26, -5);

@@ -57,7 +57,7 @@ for (const mobile of [false, true]) {
     await expect(page.locator("canvas")).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(/\/island$/);
-    await page.getByRole("button", { name: "导航 · 岛上的小地方" }).click();
+    await page.getByRole("button", { name: "去哪里 · 岛上的小地方" }).click();
     await page
       .getByRole("navigation", { name: "岛屿分区" })
       .getByRole("link", { name: "恐龙公园" })
@@ -71,8 +71,9 @@ for (const mobile of [false, true]) {
 test("cloud park opens for its owner and an authenticated share visitor", async ({
   page,
   browser,
+  baseURL,
 }) => {
-  const origin = "http://127.0.0.1:5193",
+  const origin = baseURL!,
     suffix = Date.now();
   const login = await page.request.post("/api/auth/development", {
     headers: { origin },

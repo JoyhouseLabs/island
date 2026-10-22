@@ -6,7 +6,7 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/dinosaur");
-  await page.getByRole("button", { name: "北部出口 · 探索外围" }).click();
+  await page.getByRole("button", { name: "探索外围" }).click();
   await expect(page).toHaveURL(/\/dinosaur\/explore$/);
   const world = page.getByTestId("wilderness");
   await expect(world).toHaveAttribute("data-loaded", "25");

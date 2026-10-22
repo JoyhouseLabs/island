@@ -57,6 +57,7 @@ test("three-dimensional previews, named materials and actual ground/platform pla
     await page.goto(origin + "/library?buildingCheck=1&world=" + parent.id);
     const panel = page.getByLabel("建造与整理"),
       confirm = panel.getByRole("button", { name: "确认放置", exact: true });
+    await page.getByRole("button", { name: "布置书屋", exact: true }).click();
     await page.getByRole("button", { name: "装置", exact: true }).click();
     await expect(panel.locator(".item-preview canvas")).toBeVisible();
     await panel
