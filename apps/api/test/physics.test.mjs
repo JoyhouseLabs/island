@@ -2771,3 +2771,82 @@ for (const key of ["garden", "nursery"])
     for (const socket of [host, visitor, restored]) socket.ws.close();
     await Promise.all([host.closed, visitor.closed, restored.closed]);
   });
+
+for (const key of [
+  "home",
+  "meadow",
+  "forest",
+  "pond",
+  "lab",
+  "beach",
+  "starlight",
+])
+  test(`${key} template opens an authoritative room and survives same-template world transfer`, async () => {
+    owner = await login();
+    const world = await create();
+    const meta = ok(
+      await req("POST", `/physics/worlds/${world.id}/scenes/${key}`, {}),
+    );
+    const sceneId = meta.scenes.find((s) => s.key === key).id;
+    const host = await connect(sceneId),
+      hello = await host.next("welcome");
+    assert.equal(hello.scene.template.id, `core:${key}`);
+    await host.next("frame", (e) =>
+      e.frame.players.some((p) => p.id === hello.you && p.grounded),
+    );
+    await acquire(host);
+    const pack = ok(
+      await req(
+        "GET",
+        `/physics/scenes/${sceneId}/export?connectionId=${hello.you}`,
+      ),
+    );
+    const copy = await create(),
+      copyMeta = ok(
+        await req("POST", `/physics/worlds/${copy.id}/scenes/${key}`, {}),
+      );
+    const copyId = copyMeta.scenes.find((s) => s.key === key).id;
+    const target = await connect(copyId),
+      targetHello = await target.next("welcome");
+    await acquire(target);
+    const input = {
+      connectionId: targetHello.you,
+      commandId: randomUUID(),
+      expectedRevision: 1,
+      bundle: pack,
+    };
+    const bad = structuredClone(input);
+    bad.bundle.scene.objects.find((o) => o.infrastructureKey).position.x++;
+    assert.equal(
+      (await req("POST", `/physics/scenes/${copyId}/import`, bad)).json().error
+        .code,
+      "INVALID_BUNDLE",
+    );
+    if (key === "beach") {
+      const changed = structuredClone(input);
+      changed.bundle.scene.definitions.find((d) =>
+        d.id.includes("palm"),
+      ).parts[0].color = "#123456";
+      assert.equal(
+        (await req("POST", `/physics/scenes/${copyId}/import`, changed)).json()
+          .error.code,
+        "INVALID_BUNDLE",
+      );
+    }
+    ok(await req("POST", `/physics/scenes/${copyId}/import`, input));
+    target.ws.close();
+    await target.closed;
+    const restored = await connect(copyId),
+      saved = await restored.next("welcome");
+    assert.equal(saved.scene.objects.length, hello.scene.objects.length);
+    assert.deepEqual(saved.scene.terrain, hello.scene.terrain);
+    assert.equal(saved.scene.template.id, `core:${key}`);
+    assert.equal(
+      (await pool.query("SELECT 1 FROM worlds WHERE id=$1", [world.id]))
+        .rowCount,
+      0,
+    );
+    host.ws.close();
+    restored.ws.close();
+    await Promise.all([host.closed, restored.closed]);
+  });

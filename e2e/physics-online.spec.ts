@@ -2440,3 +2440,188 @@ for (const mobile of [false, true])
         await context.close();
       }
     });
+
+for (const mobile of [false, true])
+  test(`seven themed rooms render, jump, save and return (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const page = await context.newPage(),
+      errors: string[] = [],
+      legacy: string[] = [];
+    const welcomes: Array<{
+      scene: { id: string };
+      checkpointRevision: number;
+    }> = [];
+    page.on("websocket", (socket) =>
+      socket.on("framereceived", ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === "welcome") welcomes.push(message);
+      }),
+    );
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (/\/api\/worlds(?:\?|\/|$)/.test(new URL(r.url()).pathname))
+        legacy.push(r.url());
+    });
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const themes = [
+      ["home", "家园小院"],
+      ["meadow", "风眠草地"],
+      ["forest", "狐狸森林"],
+      ["pond", "静水池塘"],
+      ["lab", "自然实验室"],
+      ["beach", "月牙沙滩"],
+      ["starlight", "星光秘境"],
+    ];
+    const savedScenes = new Map<string, { id: string; objects: string[] }>();
+    try {
+      expect(
+        (
+          await context.request.post("/api/auth/development", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: { name: `themes_${randomUUID().slice(0, 12)}` },
+          })
+        ).ok(),
+      ).toBe(true);
+      await page.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      for (const [key, name] of themes) {
+        await click(`${name} · 开辟`);
+        await expect
+          .poll(async () => (await state()).scene.template.id)
+          .toBe(`core:${key}`);
+        await expect
+          .poll(async () => (await state()).predicted.grounded)
+          .toBe(true);
+        await expect
+          .poll(async () => {
+            const s = await state();
+            return (
+              s.frame.players.find((p: { id: string }) => p.id === s.you)
+                ?.ackInput ?? -1
+            );
+          })
+          .toBeGreaterThan(4);
+        const initial = await state();
+        savedScenes.set(key!, {
+          id: initial.scene.id,
+          objects: initial.scene.objects
+            .map((o: { id: string }) => o.id)
+            .sort(),
+        });
+        const jump = page.getByRole("button", { name: "跳跃", exact: true });
+        await jump.scrollIntoViewIfNeeded();
+        const cdp = mobile ? await context.newCDPSession(page) : null;
+        if (cdp) {
+          const box = (await jump.boundingBox())!;
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchStart",
+            touchPoints: [
+              { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+            ],
+          });
+        } else await page.keyboard.down("Space");
+        await expect
+          .poll(async () => (await state()).predicted.position.y, {
+            timeout: 5000,
+            intervals: [20, 40, 60],
+          })
+          .toBeGreaterThan(initial.predicted.position.y + 0.1);
+        if (cdp) {
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+          await cdp.detach();
+        } else await page.keyboard.up("Space");
+        await expect
+          .poll(async () => (await state()).predicted.grounded)
+          .toBe(true);
+        if (key === "lab") {
+          const samples = initial.scene.objects.filter(
+            (o: { definitionId: string }) =>
+              o.definitionId.startsWith("core:sample-bottle-"),
+          );
+          expect(samples).toHaveLength(12);
+          await page
+            .getByRole("combobox", { name: "观察物品" })
+            .selectOption(samples[0].id);
+          await expect(
+            page.getByRole("button", { name: "拿起", exact: true }),
+          ).toBeVisible();
+        }
+        await click("保存世界");
+        await expect(page.getByTestId("physics-save-status")).toContainText(
+          "已保存",
+        );
+        const receivedBeforeReload = welcomes.length;
+        await page.reload();
+        await expect
+          .poll(() => welcomes.length)
+          .toBeGreaterThan(receivedBeforeReload);
+        expect(welcomes.at(-1)!.scene.id).toBe(initial.scene.id);
+        expect(welcomes.at(-1)!.checkpointRevision).toBeGreaterThan(0);
+        await expect(page.getByTestId("physics-save-status")).toContainText(
+          /已(?:恢复)?保存/,
+        );
+        await expect
+          .poll(async () => {
+            const s = await state();
+            return (
+              s.frame.players.find((p: { id: string }) => p.id === s.you)
+                ?.ackInput ?? -1
+            );
+          })
+          .toBeGreaterThan(4);
+        expect((await state()).scene.template.id).toBe(`core:${key}`);
+        expect((await state()).scene.objects.length).toBe(
+          initial.scene.objects.length,
+        );
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBe(true);
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.screenshot({
+          path: `.local/physics-theme-${key}-${mobile ? "touch" : "desktop"}.png`,
+        });
+      }
+      for (const [key, name] of [...themes].reverse()) {
+        if ((await state()).scene.template.id !== `core:${key}`)
+          await click(name!);
+        // Periodic checkpoints may replace the welcome text with a fresh saved timestamp.
+        // Assert the exact room and retained instances instead of that transient label.
+        const saved = savedScenes.get(key!)!;
+        await expect.poll(async () => (await state()).scene.id).toBe(saved.id);
+        expect(
+          (await state()).scene.objects.map((o: { id: string }) => o.id).sort(),
+        ).toEqual(saved.objects);
+        await expect(page.getByTestId("physics-online-status")).toHaveText(
+          "在线 · 1 人",
+        );
+      }
+      expect(errors).toEqual([]);
+      expect(legacy).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

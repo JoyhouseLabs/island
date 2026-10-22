@@ -177,7 +177,12 @@ export class PhysicsBundles {
         const trusted = canonical.find(
           (v) => v.id === d.id && v.version === d.version,
         );
-        if (!trusted || !isDeepStrictEqual(trusted, d))
+        // Compare schema-canonical JSON values: the wire and jsonb normalize -0 to 0.
+        if (
+          !trusted ||
+          JSON.stringify(objectDefinitionSchema.parse(trusted)) !==
+            JSON.stringify(objectDefinitionSchema.parse(d))
+        )
           fail("官方或购买物品定义被更改，无法导入");
         continue;
       }
