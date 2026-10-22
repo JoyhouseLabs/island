@@ -1,0 +1,18 @@
+[Unit]
+Description=Reconcile pending Island WeChat Credit orders
+After=network-online.target postgresql@16-main.service
+
+[Service]
+Type=oneshot
+User=island
+Group=island
+WorkingDirectory=/opt/island/current
+EnvironmentFile=/etc/island/island.env
+ExecStart=/opt/island/runtime/node-v22.23.3-linux-x64/bin/node scripts/reconcile-credits.mjs
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/island
+UMask=0027

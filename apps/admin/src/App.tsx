@@ -1,3 +1,4 @@
+import Credits from "./pages/Credits";
 import {
   createContext,
   useCallback,
@@ -195,6 +196,7 @@ function Shell() {
           <Link to="/places">场景</Link>
           <Link to="/cards">图鉴卡片</Link>
           <Link to="/assets">素材库</Link>
+          <Link to="/credits">积分与交易</Link>
           <Link to="/islands">岛屿配置</Link>
         </nav>
         <footer>
@@ -223,6 +225,7 @@ function Shell() {
           <Route path="/cards" element={<Cards />} />
           <Route path="/cards/:id" element={<Cards />} />
           <Route path="/assets" element={<Assets />} />
+          <Route path="/credits" element={<Credits />} />
           <Route path="/islands" element={<Islands />} />
         </Routes>
       </div>

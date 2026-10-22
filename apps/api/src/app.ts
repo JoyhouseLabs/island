@@ -1,3 +1,6 @@
+import { CreditsService, CreditsController, AdminCreditsController } from "./credits.js";
+import { WechatPay } from "./wechat-pay.js";
+import { ShopService, ShopController } from "./shop.js";
 import "reflect-metadata";
 import { ExplorationController, ExplorationService } from "./exploration.js";
 import { LearningController, LearningService } from "./learning.js";
@@ -20,7 +23,7 @@ import {
 import cookie from "@fastify/cookie";
 import multipart from "@fastify/multipart";
 import websocket from "@fastify/websocket";
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { readFile, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -134,6 +137,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ReadingController,
       StudioController,
       InventoryController,
+      ShopController, CreditsController, AdminCreditsController,
     ],
     providers: [
       SceneContentService,
@@ -152,6 +156,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ReadingService,
       StudioService,
       InventoryService,
+      ShopService, CreditsService, WechatPay,
     ],
   })
   class AppModule {}
@@ -165,6 +170,7 @@ export async function createApplication(config: Config = loadConfig()) {
     AppModule,
     adapter,
     {
+      rawBody: true,
       logger: config.production ? ["error", "warn"] : ["error", "warn", "log"],
     },
   );
@@ -175,13 +181,14 @@ export async function createApplication(config: Config = loadConfig()) {
   app.setGlobalPrefix("api");
   app.useGlobalFilters(new ErrorFilter());
   const fastify = app.getHttpAdapter().getInstance();
+  fastify.addContentTypeParser(["text/xml", "application/xml"], { parseAs: "string", bodyLimit: 65536 }, (_req: FastifyRequest, body: string, done: (error: Error | null, value?: string) => void) => done(null, body));
   fastify.addHook(
     "onRequest",
     async (req: import("fastify").FastifyRequest, reply: FastifyReply) => {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning"))
+      if (req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&

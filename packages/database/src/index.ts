@@ -276,3 +276,130 @@ export const roomTransfers = pgTable("room_transfers", {
     .defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
+
+// Credit balances and immutable transaction records are independent of growth journals.
+export const creditWallets = pgTable(
+  "credit_wallets",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id),
+    credits: integer().notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    check("credit_wallet_balance", sql`${t.credits} BETWEEN 0 AND 100000000`),
+  ],
+);
+export const shopFurniture = pgTable(
+  "shop_furniture",
+  {
+    id: uuid().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    itemId: text("item_id").notNull(),
+    worldId: uuid("world_id").references(() => worlds.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("shop_furniture_owner").on(t.userId),
+    index("shop_furniture_world").on(t.worldId),
+  ],
+);
+export const creditPurchases = pgTable(
+  "credit_purchases",
+  {
+    id: uuid().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    key: uuid().notNull(),
+    itemId: text("item_id").notNull(),
+    itemName: text("item_name").notNull(),
+    instanceId: uuid("instance_id")
+      .notNull()
+      .references(() => shopFurniture.id),
+    price: integer().notNull(),
+    balanceAfter: integer("balance_after").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    unique().on(t.userId, t.key),
+    check("credit_purchase_price", sql`${t.price}>0`),
+    check("credit_purchase_balance", sql`${t.balanceAfter}>=0`),
+  ],
+);
+export const creditRecharges = pgTable(
+  "credit_recharges",
+  {
+    id: text().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    key: uuid().notNull(),
+    packId: text("pack_id").notNull(),
+    credits: integer().notNull(),
+    amountFen: integer("amount_fen").notNull(),
+    channel: text().notNull(),
+    status: text().notNull().default("PENDING"),
+    appid: text().notNull(),
+    mchid: text().notNull(),
+    clientIp: text("client_ip").notNull(),
+    payUrl: text("pay_url"),
+    apiVersion: text("api_version").notNull().default("v3"),
+    payUrlExpiresAt: timestamp("pay_url_expires_at", { withTimezone: true }),
+    transactionId: text("transaction_id").unique(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique().on(t.userId, t.key),
+    index("credit_recharges_owner").on(t.userId, t.createdAt),
+    check("credit_recharge_amount", sql`${t.credits}>0 AND ${t.amountFen}>0`),
+  ],
+);
+export const creditLedger = pgTable(
+  "credit_ledger",
+  {
+    id: uuid().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    kind: text().notNull(),
+    reference: text().notNull(),
+    delta: integer().notNull(),
+    balanceAfter: integer("balance_after").notNull(),
+    description: text().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    unique().on(t.kind, t.reference),
+    index("credit_ledger_owner").on(t.userId, t.createdAt, t.id),
+    check("credit_ledger_amount", sql`${t.delta}<>0 AND ${t.balanceAfter}>=0`),
+  ],
+);
+export const wechatPaymentEvents = pgTable("wechat_payment_events", {
+  id: text().primaryKey(),
+  rechargeId: text("recharge_id")
+    .notNull()
+    .references(() => creditRecharges.id),
+  transactionId: text("transaction_id").notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

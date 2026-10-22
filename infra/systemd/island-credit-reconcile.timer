@@ -1,0 +1,11 @@
+[Unit]
+Description=Check pending Island Credit payments every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=15s
+Persistent=true
+Unit=island-credit-reconcile.service
+
+[Install]
+WantedBy=timers.target
