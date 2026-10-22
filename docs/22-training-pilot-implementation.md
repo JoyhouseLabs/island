@@ -1,6 +1,6 @@
 # 系统化训练首版：两个示范包
 
-2026-10-22。本地实现，尚未部署生产。设计基线见 [系统设计](20-adaptive-learning-training-system.md) 与 [内容规格](21-training-pilot-packages.md)。本次交付可运行的小型闭环；不表示整个长期方案、正式年级课程体系或临床训练服务已经完成。
+2026-10-22 首版实现记录。已于 2026-10-23 上线，生产范围与验收见 [上线记录](27-training-production-release.md)。下文保留首版开发和本地验证边界。设计基线见 [系统设计](20-adaptive-learning-training-system.md) 与 [内容规格](21-training-pilot-packages.md)。本次交付可运行的小型闭环；不表示整个长期方案、正式年级课程体系或临床训练服务已经完成。
 
 ## 可以体验
 

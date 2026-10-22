@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**岛屿小铺 + Credit 与微信扫码充值 + 主岛与独立场景 + 学习中心与语音**（`20261022-credit-shop-v2`，见 [小铺与支付上线记录](docs/22-credit-shop-production-release.md)）。客户端使用 React + R3F，服务端使用 NestJS + Fastify 与 PostgreSQL。生产入口为 https://app.joyhouse.chat ，统一微信授权接入 auth.joyhouse.chat；真实新订单扫码付款、跨设备与手机真机验收仍需用户完成。
+当前生产版本：**训练中心 + 装置编辑修复 + 小铺与既有学习/语音**（API、Web、管理台均为 `20261023-training-v1`，见 [训练中心上线记录](docs/27-training-production-release.md)）。保留 [同日装置修复](docs/25-device-editor-production-release.md) 和既有 Credit/微信支付；物品工坊尚未上线。客户端使用 React + R3F，服务端使用 NestJS + Fastify 与 PostgreSQL。生产入口为 https://app.joyhouse.chat ，统一微信授权接入 auth.joyhouse.chat；真实登录后的首次学习和手机真机体验仍需用户确认。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
@@ -126,7 +126,7 @@ Credit 初始为零，与成长星星独立。支持微信 Native 扫码充值�
 
 生产已应用迁移 `0021_shop.sql`，支付配置见 `.env.example`。隔离浏览器验证：`pnpm test:e2e:shop`；待确认充值核查命令：`pnpm credits:reconcile`。功能、事务约束、服务器只读检查与验证范围见 [岛屿小铺、Credit 与微信充值](docs/20-shop-credit-payments.md)。
 
-## 系统化学习与训练（本地实现，未发布）
+## 系统化学习与训练（已上线）
 
 学习中心新增 `/learn/programs` 训练入口，首批包含学生“空间几何与模型小工坊”和成人“情绪觉察与回应练习”，各六项活动。支持个人计划、多次独立尝试、提示记录、规则评估、补练变式、可调整日期的延后回顾和阶段报告。完成、跳过、使用提示与独立任务证据分别记录，不生成虚假的总能力分数。
 
@@ -134,7 +134,7 @@ Credit 初始为零，与成长星星独立。支持微信 Native 扫码充值�
 
 学生复用 R3F 三维模型，增加平面示意、参数约束和预设塔顶/支撑组合；成人使用低强度虚构案例，可以跳过或暂停，不收集私人日记。AI 首版只从服务端固定引导中选择提示，不可用时自动保留固定提示，不由模型直接决定进度。文字解释质量、开放 AI 角色扮演、动态训练包管理台、全学段课程及真实训练效果仍待后续开发和试用。
 
-需要迁移 `0022_training.sql` 并同时开启 `LEARNING_ENABLED=true`、`ADAPTIVE_LEARNING_ENABLED=true`。旧课程和学习记录保留。详情见 [首版实现与验证边界](docs/22-training-pilot-implementation.md)、[长期系统设计](docs/20-adaptive-learning-training-system.md) 和 [两个示范包内容规格](docs/21-training-pilot-packages.md)。浏览器专项命令为 `pnpm test:e2e:training`。本地类型检查、132 项单元测试、67 项隔离数据库集成测试与构建通过；桌面/手机学生完整流程、成人补练/暂停、跨设备草稿冲突恢复与偏好推荐共 5 项浏览器测试通过（手机为视口模拟）。
+生产已应用 `0022_training.sql` 并开启 `LEARNING_ENABLED=true`、`ADAPTIVE_LEARNING_ENABLED=true`，可访问 [线上训练中心](https://app.joyhouse.chat/learn/programs)。旧课程和学习记录保留；备份、固定发布范围与线上检查见 [上线记录](docs/27-training-production-release.md)。详情见 [首版实现与验证边界](docs/22-training-pilot-implementation.md)、[长期系统设计](docs/20-adaptive-learning-training-system.md) 和 [两个示范包内容规格](docs/21-training-pilot-packages.md)。浏览器专项命令为 `pnpm test:e2e:training`。本地类型检查、132 项单元测试、67 项隔离数据库集成测试与构建通过；桌面/手机学生完整流程、成人补练/暂停、跨设备草稿冲突恢复与偏好推荐共 5 项浏览器测试通过（手机为视口模拟）。
 
 ## 微信接入状态
 
@@ -176,6 +176,8 @@ pnpm build
 接入公网前还需补齐生产限流、会话/授权记录清理、监控、数据库备份、CDN 内容版本与部署配置。当前不宣称生产就绪。
 
 ## 设计文档
+
+- [训练中心上线记录](docs/27-training-production-release.md)：两个示范包、实际发行基底、备份迁移、配置保留与线上验证。
 
 - [造物交互](docs/24-creation-interactions.md)：部件碰撞、坐站、灯光、模板和兼容保护（本地实现，未发布）。
 
