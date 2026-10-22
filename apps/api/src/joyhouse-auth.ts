@@ -1,3 +1,4 @@
+import { physicsSceneKeySchema } from "@island/contracts";
 import { Controller, Get, Inject, Req, Res } from "@nestjs/common";
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -12,7 +13,7 @@ export function appReturnPath(value: unknown): string {
   if (typeof value === "string" && value.length <= 220 && /^\/physics\/online(?:\/[0-9a-f-]{36})?(?:\?|$)/.test(value)) {
     const url = new URL(value, "https://internal.invalid");
     const entries = [...url.searchParams];
-    if (value === url.pathname + url.search && !url.hash && /^\/physics\/online(?:\/[0-9a-f-]{36})?$/.test(url.pathname) && new Set(entries.map(([k]) => k)).size === entries.length && entries.every(([k,v]) => k === "t" ? /^[A-Za-z0-9_-]{20,64}$/.test(v) : k === "creditRecharge" && /^IC[0-9a-f]{30}$/.test(v))) return value;
+    if (value === url.pathname + url.search && !url.hash && /^\/physics\/online(?:\/[0-9a-f-]{36})?$/.test(url.pathname) && new Set(entries.map(([k]) => k)).size === entries.length && entries.every(([k,v]) => k === "t" ? /^[A-Za-z0-9_-]{20,64}$/.test(v) : k === "scene" ? physicsSceneKeySchema.safeParse(v).success : k === "creditRecharge" && /^IC[0-9a-f]{30}$/.test(v))) return value;
   }
   return typeof value === "string" && /^\/learn(?:\/(?:sessions|plans|attempts|reports)\/[0-9a-f-]{36}|\/(?:lessons|programs)\/[a-z0-9-]{2,40}|\/programs)?$/.test(value) ? value : "/island";
 }

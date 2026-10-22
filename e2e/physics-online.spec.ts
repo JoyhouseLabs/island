@@ -1547,3 +1547,175 @@ for (const mobile of [false, true])
       await visitor.close();
     }
   });
+
+for (const mobile of [false, true]) {
+  test(`versioned scenes save before switching and retain separate layouts ${mobile ? "touch" : "desktop"}`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      ...(mobile
+        ? {
+            viewport: { width: 390, height: 844 },
+            isMobile: true,
+            hasTouch: true,
+          }
+        : {}),
+    });
+    const visitorContext = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+    });
+    for (const c of [context, visitorContext])
+      expect(
+        (
+          await c.request.post("/api/auth/development", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: { name: `scene_${randomUUID().slice(0, 12)}` },
+          })
+        ).ok(),
+      ).toBe(true);
+    const page = await context.newPage(),
+      visitor = await visitorContext.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    visitor.on("pageerror", (e) => errors.push(e.message));
+    let saveMode: "reject" | "drop" | "allow" = "reject";
+    await page.routeWebSocket("**/api/physics/scenes/*/socket*", (route) => {
+      const server = route.connectToServer();
+      route.onMessage((raw) => {
+        const message = JSON.parse(String(raw));
+        if (message.type === "save" && saveMode === "reject") {
+          route.send(
+            JSON.stringify({
+              type: "error",
+              requestId: message.requestId,
+              code: "SAVE_FAILED",
+              message: "测试：保存暂不可用",
+            }),
+          );
+        } else server.send(raw);
+      });
+      server.onMessage((raw) => {
+        if (saveMode === "drop" && JSON.parse(String(raw)).type === "saved")
+          return;
+        route.send(raw);
+      });
+    });
+    const state = async (p = page) =>
+      JSON.parse((await p.getByTestId("physics-online-state").textContent())!);
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    try {
+      await page.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const first = (await state()).scene;
+      await click("建造庭院 · 开辟");
+      await expect(page.getByRole("alert")).toHaveText("测试：保存暂不可用");
+      expect((await state()).scene.id).toBe(first.id);
+      expect(new URL(page.url()).searchParams.get("scene")).toBeNull();
+      saveMode = "drop";
+      await click("建造庭院 · 开辟");
+      await expect(page.getByTestId("physics-save-status")).toHaveText(
+        "正在保存…",
+      );
+      await expect(page.locator(".physics-controls")).toHaveAttribute(
+        "inert",
+        "",
+      );
+      await expect(page.getByTestId("physics-save-status")).toHaveText(
+        "保存结果未确认，请重试",
+        { timeout: 15000 },
+      );
+      expect((await state()).scene.id).toBe(first.id);
+      expect(new URL(page.url()).searchParams.get("scene")).toBeNull();
+      saveMode = "allow";
+      await click("建造庭院 · 开辟");
+      await expect(page).toHaveURL(/scene=building-yard/);
+      await expect
+        .poll(async () => (await state()).scene.template.id)
+        .toBe("core:building-yard");
+      const yard = (await state()).scene.id;
+      expect((await state()).scene.objects).toHaveLength(1);
+      await click("布置家园");
+      await expect(
+        page.getByRole("button", { name: "完成布置", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "物理游乐场", exact: true }),
+      ).toBeDisabled();
+      await page
+        .getByRole("combobox", { name: "新增物品" })
+        .selectOption("core:block");
+      await click("预览新物品");
+      for (const [axis, value] of [
+        ["X", "18"],
+        ["Y", "0.5"],
+        ["Z", "7"],
+      ])
+        await page
+          .getByRole("spinbutton", { name: `布置 ${axis}`, exact: true })
+          .fill(value!);
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).scene.objects.length)
+        .toBe(2);
+      await click("完成布置");
+      await click("物理游乐场");
+      await expect.poll(async () => (await state()).scene.id).toBe(first.id);
+      expect((await state()).scene.objects).toHaveLength(first.objects.length);
+      await click("建造庭院");
+      await expect.poll(async () => (await state()).scene.id).toBe(yard);
+      await page.reload();
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      expect((await state()).scene.objects).toHaveLength(2);
+      await page.getByText("分享与互动", { exact: true }).click();
+      await page
+        .getByRole("checkbox", { name: "开放参观", exact: true })
+        .check();
+      const link = await page
+        .getByRole("textbox", { name: "参观链接" })
+        .inputValue();
+      expect(new URL(link).searchParams.get("scene")).toBe("building-yard");
+      await visitor.goto(link);
+      await expect(visitor.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 2 人",
+      );
+      expect((await state(visitor)).scene.id).toBe(yard);
+      await visitor
+        .getByRole("button", { name: "物理游乐场", exact: true })
+        .click();
+      await expect
+        .poll(async () => (await state(visitor)).scene.id)
+        .toBe(first.id);
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await page.getByText("分享与互动", { exact: true }).click();
+      await page.screenshot({
+        path: `.local/physics-scenes-${mobile ? "touch" : "desktop"}.png`,
+      });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth,
+        ),
+      ).toBe(false);
+      expect(
+        await page
+          .locator("canvas")
+          .evaluate((el) => el.getBoundingClientRect().height),
+      ).toBeGreaterThan(200);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+      await visitorContext.close();
+    }
+  });
+}

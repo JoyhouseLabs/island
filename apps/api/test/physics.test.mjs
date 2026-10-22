@@ -165,6 +165,15 @@ test("new worlds are idempotent, owned and strictly separated from old snapshots
     `${returnPath}&creditRecharge=IC${"a".repeat(30)}`,
   );
   assert.equal(appReturnPath("/physics/online"), "/physics/online");
+  assert.equal(
+    appReturnPath(`${returnPath}&scene=building-yard`),
+    `${returnPath}&scene=building-yard`,
+  );
+  assert.equal(appReturnPath(`${returnPath}&scene=unknown`), "/island");
+  assert.equal(
+    appReturnPath(`${returnPath}&scene=playground&scene=building-yard`),
+    "/island",
+  );
   for (const path of [
     "/physics/online?url=https://evil.test",
     "/physics/online\n",
@@ -868,9 +877,11 @@ test("purchased inventory has one atomic location, stays owned after collection,
     (s) => s.itemId === "oak-table",
   ).definition;
   const a = await create(),
-    b = await create(),
+    b = ok(
+      await req("POST", `/physics/worlds/${a.id}/scenes/building-yard`, {}),
+    ),
     sa = a.scenes[0].id,
-    sb = b.scenes[0].id;
+    sb = b.scenes.find((s) => s.key === "building-yard").id;
   const ca = await connect(sa),
     cb = await connect(sb);
   await ca.next("welcome");
@@ -2088,4 +2099,248 @@ test("rate-limited layout writes identify the rejected command so editors can re
   assert.equal(rejected.code, "RATE_LIMIT");
   host.ws.close();
   await host.closed;
+});
+
+test("registered scenes open idempotently and isolate leases, layouts, checkpoints and shared access", async () => {
+  owner = await login();
+  const world = await create(),
+    playground = world.scenes[0].id;
+  assert.equal(world.scenes[0].key, "playground");
+  const path = `/physics/worlds/${world.id}/scenes/building-yard`;
+  assert.equal((await req("POST", path, {}, guest)).statusCode, 404);
+  assert.equal((await req("POST", path, {}, "")).statusCode, 401);
+  assert.equal(
+    (await req("POST", `/physics/worlds/${world.id}/scenes/island`, {}))
+      .statusCode,
+    404,
+  );
+  const results = await Promise.all([
+    req("POST", path, {}),
+    req("POST", path, {}),
+  ]);
+  const a = ok(results[0]),
+    b = ok(results[1]);
+  assert.equal(a.scenes.length, 2);
+  assert.deepEqual(
+    a.scenes.map((s) => s.id),
+    b.scenes.map((s) => s.id),
+  );
+  const yard = a.scenes.find((s) => s.key === "building-yard").id;
+  const host = await connect(playground),
+    builder = await connect(yard);
+  const ph = await host.next("welcome"),
+    yh = await builder.next("welcome");
+  assert.equal(yh.scene.template.id, "core:building-yard");
+  assert.equal(yh.scene.objects.length, 1);
+  await acquire(host);
+  await acquire(builder);
+  const edit = placeBlock();
+  edit.operation.object.position.x = 18;
+  builder.send({ type: "edit", edit });
+  await builder.next("edited", (e) => e.commandId === edit.commandId);
+  const rows = (
+    await pool.query(
+      "SELECT id,layout_revision,checkpoint_revision,layout FROM physics_scenes WHERE world_id=$1 ORDER BY scene_key",
+      [world.id],
+    )
+  ).rows;
+  assert.equal(rows.find((r) => r.id === playground).layout_revision, 1);
+  assert.equal(rows.find((r) => r.id === yard).layout_revision, 2);
+  assert.equal(rows.find((r) => r.id === playground).checkpoint_revision, 0);
+  assert.equal(rows.find((r) => r.id === yard).checkpoint_revision, 1);
+  const pack = ok(
+    await req("GET", `/physics/scenes/${yard}/export?connectionId=${yh.you}`),
+  );
+  const rejected = await req("POST", `/physics/scenes/${playground}/import`, {
+    connectionId: ph.you,
+    commandId: randomUUID(),
+    expectedRevision: 1,
+    bundle: pack,
+  });
+  assert.equal(rejected.json().error.code, "INVALID_BUNDLE", rejected.body);
+  const targetWorld = await create();
+  const targetMeta = ok(
+    await req(
+      "POST",
+      `/physics/worlds/${targetWorld.id}/scenes/building-yard`,
+      {},
+    ),
+  );
+  const targetId = targetMeta.scenes.find((s) => s.key === "building-yard").id;
+  const target = await connect(targetId),
+    th = await target.next("welcome");
+  await acquire(target);
+  const bad = structuredClone(pack);
+  bad.scene.objects[0].position.y = -4;
+  assert.equal(
+    (
+      await req("POST", `/physics/scenes/${targetId}/import`, {
+        connectionId: th.you,
+        commandId: randomUUID(),
+        expectedRevision: 1,
+        bundle: bad,
+      })
+    ).json().error.code,
+    "INVALID_BUNDLE",
+  );
+  ok(
+    await req("POST", `/physics/scenes/${targetId}/import`, {
+      connectionId: th.you,
+      commandId: randomUUID(),
+      expectedRevision: 1,
+      bundle: pack,
+    }),
+  );
+  const imported = (
+    await pool.query("SELECT layout FROM physics_scenes WHERE id=$1", [
+      targetId,
+    ])
+  ).rows[0].layout;
+  assert.equal(
+    imported.objects.find((o) => o.infrastructureKey === "ground").id,
+    th.scene.objects[0].id,
+  );
+  assert.equal(imported.objects.length, 2);
+  assert.notEqual(
+    imported.objects.find((o) => !o.infrastructureKey).id,
+    edit.operation.object.id,
+  );
+  const shared = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: false,
+    }),
+  );
+  const visitorMeta = ok(
+    await req(
+      "GET",
+      `/physics/worlds/${world.id}?t=${shared.shareToken}`,
+      undefined,
+      guest,
+    ),
+  );
+  assert.equal(visitorMeta.scenes.length, 2);
+  const visitor = await connect(yard, guest, shared.shareToken);
+  const vh = await visitor.next("welcome");
+  assert.equal(vh.scene.objects.length, 2);
+  assert.equal(vh.scene.id, yard);
+  ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 2,
+      sharing: "private",
+      interactive: false,
+    }),
+  );
+  assert.equal((await visitor.closed).code, 4403);
+  for (const socket of [host, builder, target]) {
+    socket.ws.close();
+    await socket.closed;
+  }
+  const rejoin = await connect(yard),
+    rh = await rejoin.next("welcome");
+  assert.equal(
+    rh.scene.objects.find((o) => o.id === edit.operation.object.id).position.x,
+    18,
+  );
+  rejoin.ws.close();
+  await rejoin.closed;
+});
+
+test("pre-release scene reset returns paid inventory while retaining accounts, balances and authored assets", async () => {
+  owner = await login();
+  const user = await fundTestWallet();
+  const purchase = ok(
+    await req("POST", "/shop/purchase", {
+      itemId: "oak-table",
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const current = await create(),
+    oldId = randomUUID(),
+    sceneId = randomUUID();
+  const document = ok(
+    await req("POST", "/physics/texts", {
+      id: randomUUID(),
+      expectedVersion: 0,
+      idempotencyKey: randomUUID(),
+      document: { title: "保留正文", text: "不属于世界重置范围" },
+    }),
+  );
+  const { readFile } = await import("node:fs/promises");
+  const migration = await readFile(
+    new URL(
+      "../../../packages/database/migrations/0029_physics_scene_templates.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query(
+      "ALTER TABLE physics_scenes DROP CONSTRAINT physics_scene_template_identity",
+    );
+    await c.query(
+      "INSERT INTO physics_worlds(id,owner_id,name) VALUES($1,$2,'旧试验场')",
+      [oldId, user.id],
+    );
+    await c.query(
+      "INSERT INTO physics_scenes(id,world_id,scene_key,layout) SELECT $1,$2,'island',layout-'template' FROM physics_scenes WHERE id=$3",
+      [sceneId, oldId, current.scenes[0].id],
+    );
+    await c.query("UPDATE shop_furniture SET physics_scene_id=$1 WHERE id=$2", [
+      sceneId,
+      purchase.instanceId,
+    ]);
+    await c.query(migration);
+    assert.equal(
+      (await c.query("SELECT 1 FROM physics_worlds WHERE id=$1", [oldId]))
+        .rowCount,
+      0,
+    );
+    assert.equal(
+      (await c.query("SELECT 1 FROM physics_scenes WHERE id=$1", [sceneId]))
+        .rowCount,
+      0,
+    );
+    assert.equal(
+      (await c.query("SELECT 1 FROM physics_worlds WHERE id=$1", [current.id]))
+        .rowCount,
+      1,
+    );
+    assert.equal(
+      (
+        await c.query(
+          "SELECT physics_scene_id FROM shop_furniture WHERE id=$1",
+          [purchase.instanceId],
+        )
+      ).rows[0].physics_scene_id,
+      null,
+    );
+    assert.equal(
+      (
+        await c.query("SELECT credits FROM credit_wallets WHERE user_id=$1", [
+          user.id,
+        ])
+      ).rows[0].credits,
+      900,
+    );
+    assert.equal(
+      (
+        await c.query(
+          "SELECT 1 FROM physics_text_versions WHERE document_id=$1",
+          [document.id],
+        )
+      ).rowCount,
+      1,
+    );
+    assert.equal(
+      (await c.query("SELECT 1 FROM users WHERE id=$1", [user.id])).rowCount,
+      1,
+    );
+  } finally {
+    await c.query("ROLLBACK");
+    c.release();
+  }
 });

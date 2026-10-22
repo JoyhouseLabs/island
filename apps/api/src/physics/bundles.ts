@@ -13,7 +13,7 @@ import {
   type PhysicsScene,
 } from "@island/contracts";
 import {
-  createPlayground,
+  assertSceneTemplate,
   officialPhysicsObjects,
   shopPhysicsDefinition,
 } from "@island/physics-core";
@@ -128,13 +128,17 @@ export class PhysicsBundles {
     target: PhysicsScene,
     input: PhysicsBundle,
   ) {
-    const bundle = structuredClone(input),
-      template = createPlayground();
-    if (
-      !isDeepStrictEqual(bundle.scene.bounds, template.bounds) ||
-      !isDeepStrictEqual(bundle.scene.spawn, template.spawn)
-    )
+    const bundle = structuredClone(input);
+    if (!isDeepStrictEqual(bundle.scene.template, target.template))
       fail("该包不属于当前场景模板");
+    let template: PhysicsScene;
+    try {
+      template = assertSceneTemplate(bundle.scene);
+      assertSceneTemplate(target);
+    } catch (e) {
+      fail((e as Error).message);
+    }
+
     const source = new Map(
       bundle.scene.definitions.map((d) => [`${d.id}@${d.version}`, d]),
     );
@@ -146,8 +150,13 @@ export class PhysicsBundles {
     if (source.size !== used.size) fail("包中含有未使用的物品定义");
     const canonical = [
       ...officialPhysicsObjects(),
-      ...template.definitions.filter((d) =>
-        ["core:floor", "core:platform"].includes(d.id),
+      ...template!.definitions.filter((d) =>
+        template!.objects.some(
+          (o) =>
+            o.infrastructureKey &&
+            o.definitionId === d.id &&
+            o.definitionVersion === d.version,
+        ),
       ),
       ...furnitureCatalog.map((d) => shopPhysicsDefinition(d.id)),
     ];
@@ -284,22 +293,10 @@ export class PhysicsBundles {
         );
     }
     const states = new Map(bundle.checkpoint.states.map((s) => [s.id, s]));
-    for (const locked of ["core:floor", "core:platform"]) {
-      const objects = bundle.scene.objects.filter(
-          (o) => o.definitionId === locked,
-        ),
-        base = template.objects.find((o) => o.definitionId === locked)!;
-      if (objects.length !== 1) fail("场景地面和升降台必须各保留一个");
-      const { id: _, ...expected } = base,
-        { id: __, ...provided } = objects[0]!;
-      if (!isDeepStrictEqual(expected, provided))
-        fail("场景基础设施不能被导入文件修改");
-    }
     for (const o of bundle.scene.objects) {
       const d = source.get(`${o.definitionId}@${o.definitionVersion}`)!,
         state = states.get(o.id)!;
-      if (o.motion && o.definitionId !== "core:platform")
-        fail("只能保留场景自带的运动平台");
+
       if (d.bodyType !== "dynamic") {
         let position = o.position;
         if (o.motion) {
@@ -323,14 +320,14 @@ export class PhysicsBundles {
         o.rotation = { ...state.rotation };
       }
       const original = o.id;
-      const infrastructure = ["core:floor", "core:platform"].includes(
-        o.definitionId,
-      );
+      const infrastructure = !!o.infrastructureKey;
       o.id =
         d.source === "shop"
           ? o.id
           : infrastructure
-            ? target.objects.find((v) => v.definitionId === o.definitionId)!.id
+            ? target.objects.find(
+                (v) => v.infrastructureKey === o.infrastructureKey,
+              )!.id
             : randomUUID();
       instances[original] = o.id;
       state.id = o.id;

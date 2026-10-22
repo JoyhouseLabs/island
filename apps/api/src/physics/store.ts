@@ -7,7 +7,12 @@ import {
   type User,
   type PhysicsScene,
 } from "@island/contracts";
-import { createPlayground } from "@island/physics-core";
+import {
+  createPhysicsScene,
+  sceneDefinition,
+  physicsSceneDefinitions,
+  assertSceneTemplate,
+} from "@island/physics-core";
 import { Database } from "../database.js";
 import { ApiError, uuid } from "../errors.js";
 import { CONFIG, type Config } from "../config.js";
@@ -71,20 +76,44 @@ export class PhysicsStore {
         "INSERT INTO physics_worlds(id,owner_id,name) VALUES($1,$2,$3)",
         [id, user.id, name],
       );
-      const sceneId = randomUUID(),
-        layout = createPlayground();
-      layout.id = sceneId;
-      layout.name = name;
-      layout.objects = layout.objects.map((object) => ({
-        ...object,
-        id: randomUUID(),
-      }));
+      const layout = createPhysicsScene("playground", randomUUID);
       await c.query(
-        "INSERT INTO physics_scenes(id,world_id,scene_key,layout) VALUES($1,$2,'island',$3)",
-        [sceneId, id, JSON.stringify(layout)],
+        "INSERT INTO physics_scenes(id,world_id,scene_key,layout) VALUES($1,$2,$3,$4)",
+        [layout.id, id, "playground", JSON.stringify(layout)],
       );
     });
     return this.world(id, user.id);
+  }
+  async openScene(worldId: string, user: string, key: string) {
+    this.enabled();
+    uuid(worldId);
+    if (!physicsSceneDefinitions.some((d) => d.key === key))
+      throw new ApiError(404, "SCENE_UNAVAILABLE", "这个场景尚未开放");
+    await this.db.transaction(async (c) => {
+      const world = (
+        await c.query(
+          "SELECT id FROM physics_worlds WHERE id=$1 AND owner_id=$2 FOR UPDATE",
+          [worldId, user],
+        )
+      ).rows[0];
+      if (!world)
+        throw new ApiError(404, "WORLD_NOT_FOUND", "只有岛主可以开辟场景");
+      if (
+        (
+          await c.query(
+            "SELECT 1 FROM physics_scenes WHERE world_id=$1 AND scene_key=$2",
+            [worldId, key],
+          )
+        ).rowCount
+      )
+        return;
+      const layout = createPhysicsScene(key, randomUUID);
+      await c.query(
+        "INSERT INTO physics_scenes(id,world_id,scene_key,layout) VALUES($1,$2,$3,$4)",
+        [layout.id, worldId, key, JSON.stringify(layout)],
+      );
+    });
+    return this.world(worldId, user);
   }
   async list(user: string) {
     this.enabled();
@@ -116,7 +145,7 @@ export class PhysicsStore {
       shareToken: owner ? row.share_token : undefined,
       scenes: (
         await this.db.pool.query(
-          "SELECT id,scene_key AS key,layout_revision AS revision,checkpoint_revision,saved_at FROM physics_scenes WHERE world_id=$1",
+          "SELECT id,scene_key AS key,layout->>'name' AS name,layout->'template' AS template,layout_revision AS revision,checkpoint_revision,saved_at FROM physics_scenes WHERE world_id=$1 ORDER BY CASE WHEN scene_key='playground' THEN 0 ELSE 1 END,scene_key",
           [id],
         )
       ).rows,
@@ -148,7 +177,18 @@ export class PhysicsStore {
     ).rows[0];
     if (!row) throw new ApiError(404, "SCENE_NOT_FOUND", "找不到这个场景");
     this.access(row, user, token);
-    row.layout = physicsSceneSchema.parse(row.layout);
+    try {
+      row.layout = physicsSceneSchema.parse(row.layout);
+      assertSceneTemplate(row.layout);
+      if (sceneDefinition(row.layout.template).key !== row.scene_key)
+        throw new Error("场景身份不匹配");
+    } catch {
+      throw new ApiError(
+        409,
+        "SCENE_TEMPLATE_INVALID",
+        "场景模板不匹配，请更新客户端或重新创建世界",
+      );
+    }
     return row;
   }
   async sharing(id: string, user: string, input: unknown) {

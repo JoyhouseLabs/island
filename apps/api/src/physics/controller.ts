@@ -1,3 +1,4 @@
+import { physicsSceneDefinitions } from "@island/physics-core";
 import { PhysicsBundles } from "./bundles.js";
 import { PhysicsContent } from "./content.js";
 import {
@@ -37,7 +38,17 @@ export class PhysicsController {
       schemaVersion: 4,
       physicsVersion: PHYSICS_RULES_VERSION,
       budgets: physicsBudgets,
-      scenes: ["island"],
+      scenes: this.config.physicsEnabled
+        ? physicsSceneDefinitions.map(
+            ({ key, id, version, name, description }) => ({
+              key,
+              id,
+              version,
+              name,
+              description,
+            }),
+          )
+        : [],
       dynamicInteractions: !!this.config.physicsEnabled,
       behaviors: false,
     };
@@ -129,6 +140,13 @@ export class PhysicsController {
     @Body() body: unknown,
   ) {
     return this.store.create(await this.auth.current(req), body);
+  }
+  @Post("worlds/:id/scenes/:key") @HttpCode(200) async openScene(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Param("key") key: string,
+  ) {
+    return this.store.openScene(id, (await this.auth.current(req)).id, key);
   }
   @Get("worlds/:id") async world(
     @Req() req: FastifyRequest,
