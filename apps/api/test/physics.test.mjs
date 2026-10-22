@@ -2781,6 +2781,7 @@ for (const key of [
   "beach",
   "starlight",
   "mountain",
+  "dinosaur",
 ])
   test(`${key} template opens an authoritative room and survives same-template world transfer`, async () => {
     owner = await login();

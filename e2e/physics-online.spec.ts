@@ -2488,6 +2488,7 @@ for (const mobile of [false, true])
       ["beach", "月牙沙滩"],
       ["starlight", "星光秘境"],
       ["mountain", "听风山"],
+      ["dinosaur", "恐龙公园"],
     ];
     const savedScenes = new Map<string, { id: string; objects: string[] }>();
     try {
@@ -2556,6 +2557,54 @@ for (const mobile of [false, true])
         await expect
           .poll(async () => (await state()).predicted.grounded)
           .toBe(true);
+        if (key === "dinosaur") {
+          const before = (await state()).predicted.position;
+          await click("公园导览 · 四处发现");
+          const guide = page.getByRole("dialog", { name: "恐龙公园导览" });
+          await expect(guide).toBeVisible();
+          for (const [area, title] of [
+            ["翼龙岩崖", "翼龙 · 乘风的邻居"],
+            ["迅猛龙林地", "迅猛龙 · 有羽毛的恐龙"],
+            ["蛋巢观察区", "蛋巢 · 安静观察"],
+            ["孔雀湿地", "现代孔雀 · 羽屏里的眼睛"],
+          ]) {
+            await click(area!);
+            await expect(
+              guide.getByRole("heading", { name: title }),
+            ).toBeVisible();
+            await expect(
+              guide.getByRole("button", { name: area, exact: true }),
+            ).toHaveAttribute("aria-pressed", "true");
+            if (area === "蛋巢观察区" || area === "翼龙岩崖") {
+              await page.screenshot({
+                animations: "disabled",
+                path: `.local/physics-dinosaur-${area === "蛋巢观察区" ? "nests" : "cliffs"}-${mobile ? "touch" : "desktop"}.png`,
+              });
+            }
+          }
+          await page.keyboard.down("w");
+          await page.waitForTimeout(400);
+          await page.keyboard.up("w");
+          const after = (await state()).predicted.position;
+          expect(
+            Math.hypot(after.x - before.x, after.z - before.z),
+          ).toBeLessThan(0.1);
+          await guide.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+          await expect(
+            guide.getByRole("button", { name: "继续探索" }),
+          ).toBeInViewport();
+          await click("迅猛龙林地");
+          await page.screenshot({
+            animations: "disabled",
+            path: `.local/physics-dinosaur-guide-${mobile ? "touch" : "desktop"}.png`,
+          });
+          if (mobile) await click("继续探索");
+          else await page.keyboard.press("Escape");
+          await expect(guide).toHaveCount(0);
+          expect((await state()).scene.id).toBe(initial.scene.id);
+        }
         if (key === "lab") {
           const samples = initial.scene.objects.filter(
             (o: { definitionId: string }) =>
