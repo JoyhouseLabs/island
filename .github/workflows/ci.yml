@@ -20,6 +20,32 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm build
+      - run: pnpm --filter @island/admin build
+
+  physics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chrome
+      - run: pnpm test:e2e:physics
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: physics-browser-results
+          path: |
+            .local/physics-test-results
+            .local/physics-e2e-results.json
+          include-hidden-files: true
 
   integration:
     runs-on: ubuntu-latest
@@ -76,6 +102,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://island_dev:island_local_only@localhost:5432/island
+      TEST_DATABASE_URL: postgresql://island_dev:island_local_only@localhost:5432/island_test
       PUBLIC_ORIGIN: http://localhost:5178
       DEV_AUTH_ENABLED: "true"
     steps:
@@ -90,6 +117,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:shared
       - run: pnpm --filter @island/api build
+      - name: 创建独立浏览器测试库
+        run: node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm assets:prepare
       - run: pnpm db:migrate
       - run: pnpm exec playwright install --with-deps chrome
