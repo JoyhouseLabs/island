@@ -22,6 +22,7 @@ import { AuthService } from "./auth.js";
 import { Database } from "./database.js";
 import { ContentService } from "./content.js";
 import { WorldsService } from "./worlds.js";
+import { CONFIG, type Config } from "./config.js";
 import { requireFeature } from "./features.js";
 import { LlmService, SlidingWindow, type ChatMessage } from "./llm.js";
 import { ApiError } from "./errors.js";
@@ -109,12 +110,14 @@ export class NpcService {
     @Inject(ContentService) private content: ContentService,
     @Inject(WorldsService) private worlds: WorldsService,
     @Inject(LlmService) private llm: LlmService,
+    @Inject(CONFIG) private config: Config,
   ) {}
   status(): IntelligenceStatus {
     return {
       tutor: this.llm.available,
       npc: this.llm.available,
       speech: this.llm.available,
+      asr: !!this.config.asr,
       model: this.llm.model,
     };
   }
@@ -282,6 +285,7 @@ export class NpcService {
     await this.llm.streamChat(req, reply, {
       temperature: 0.8,
       maxTokens: 400,
+      model: profile.persona.model,
       messages,
       onFinish: (text) => {
         if (!user || !text) return;

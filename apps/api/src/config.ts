@@ -6,8 +6,17 @@ export interface TutorConfig {
   model: string;
   ttsModel: string;
   ttsVoice: string | null;
+  /** Which upstream shape /audio/speech requests use. */
+  ttsProvider: "openai" | "dashscope";
   ttsBaseUrl?: string;
   ttsApiKey?: string;
+}
+/** Alibaba DashScope speech recognition for voice dialogue. Null when
+ *  ASR_API_KEY is unset — the client then hides the mic button. */
+export interface AsrConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
 }
 export interface Config {
   databaseUrl: string;
@@ -25,6 +34,8 @@ export interface Config {
   h5Secret: string;
   platformId: string;
   llm: TutorConfig | null;
+  /** Alibaba DashScope speech recognition; null when no key is set. */
+  asr: AsrConfig | null;
   /** AI 工坊 (aiai.ac) generation provider; null when no key is set. */
   aiai: {
     baseUrl: string;
@@ -119,9 +130,21 @@ export function loadConfig(): Config {
           ttsVoice: process.env.TTS_VOICE || null,
           /** Read-aloud may live on a different provider than chat (e.g.
            *  DeepSeek for chat + a dedicated TTS endpoint). Falls back to
-           *  the chat credentials when unset. */
+           *  the chat credentials when unset. "dashscope" switches to
+           *  Alibaba's native SpeechSynthesizer (cosyvoice). */
+          ttsProvider:
+            process.env.TTS_PROVIDER === "dashscope" ? "dashscope" : "openai",
           ttsBaseUrl: process.env.TTS_BASE_URL,
           ttsApiKey: process.env.TTS_API_KEY,
+        }
+      : null,
+    asr: process.env.ASR_API_KEY
+      ? {
+          baseUrl:
+            process.env.ASR_BASE_URL ||
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          apiKey: process.env.ASR_API_KEY,
+          model: process.env.ASR_MODEL || "qwen3-asr-flash",
         }
       : null,
     /** AI 工坊 (aiai.ac) generation provider; null when no key is set. */

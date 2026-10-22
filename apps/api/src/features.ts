@@ -8,6 +8,7 @@ import { ApiError } from "./errors.js";
  */
 export function featuresEnabled() {
   return {
+    learning: process.env.LEARNING_ENABLED === "true",
     cards: process.env.KNOWLEDGE_CARDS_ENABLED === "true",
     speakingEntities: process.env.SPEAKING_ENTITIES_ENABLED === "true",
     ecology: process.env.ECOLOGY_ENABLED === "true",

@@ -16,6 +16,8 @@ export async function migrateTestDatabase(pool) {
     await client.query("SELECT pg_advisory_xact_lock(18470001)");
     for (const name of files) {
       if (name === "0004_scene_keys.sql" && files.includes("0012_scene_registry.sql")) continue;
+      // Older content whitelists reject persistent lessons/cards on replay.
+      if (["0004_place.sql", "0017_card.sql"].includes(name) && files.includes("0018_learning.sql")) continue;
       await client.query(await readFile(new URL(name, dir), "utf8"));
     }
     await client.query("COMMIT");

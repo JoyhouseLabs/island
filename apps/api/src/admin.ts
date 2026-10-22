@@ -17,10 +17,12 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join, extname } from "node:path";
 import {
+  lessonSchema,
   animalConfigSchema,
   bookSchema,
   knowledgeCardSchema,
   placeSchema,
+  type Lesson,
   type AnimalConfig,
   type AssetInfo,
   type Book,
@@ -33,9 +35,10 @@ import { ApiError, uuid } from "./errors.js";
 import { requireFeature } from "./features.js";
 import { assetStoreDir, ensureAssetStore } from "./content.js";
 
-type ContentKind = "book" | "animal" | "place" | "card";
+type ContentKind = "book" | "animal" | "place" | "card" | "lesson";
 const itemIdPattern = /^[a-z0-9-]{2,40}$/;
 const schemas = {
+  lesson: lessonSchema,
   book: bookSchema,
   animal: animalConfigSchema,
   place: placeSchema,
@@ -173,9 +176,10 @@ export class AdminService {
     const { rowCount } = await this.db.pool.query(
       `INSERT INTO content_items(id,kind,status,latest_version,definition,updated_at)
        VALUES($1,$2,'draft',0,$3,now())
-       ON CONFLICT(id) DO UPDATE SET definition=$3, updated_at=now()`,
+       ON CONFLICT(id) DO UPDATE SET definition=$3, updated_at=now() WHERE content_items.kind=EXCLUDED.kind`,
       [id, kind, JSON.stringify(parsed.data)],
     );
+    if (!rowCount) throw new ApiError(409, "CONTENT_KIND_CONFLICT", "这个编号已被其他类型的内容使用。");
     return { ok: true, rowCount };
   }
   /** Freezes the current draft as a new immutable published version. */
@@ -295,7 +299,7 @@ export class AdminService {
 /** Content asset references must point at uploaded objects that still exist. */
 async function checkAsset(
   db: Database,
-  data: Book | AnimalConfig | PlaceConfig | KnowledgeCard,
+  data: Book | AnimalConfig | PlaceConfig | KnowledgeCard | Lesson,
 ) {
   if ("species" in data && data.species === "custom" && data.assetId) {
     const { rowCount } = await db.pool.query(
@@ -342,6 +346,19 @@ export class AdminController {
       }),
     );
     return Object.assign({}, ...counts);
+  }
+  @Get("lessons") async lessons(@Req() req: FastifyRequest) {
+    await this.admin.requireAdmin(req);
+    return this.admin.list("lesson");
+  }
+  @Put("lessons/:id") saveLesson(@Req() req: FastifyRequest, @Param("id") id: string, @Body() body: unknown) {
+    return this.admin.save(req, "lesson", id, body);
+  }
+  @Post("lessons/:id/publish") publishLesson(@Req() req: FastifyRequest, @Param("id") id: string) {
+    return this.admin.publish(req, "lesson", id);
+  }
+  @Post("lessons/:id/retire") retireLesson(@Req() req: FastifyRequest, @Param("id") id: string) {
+    return this.admin.retire(req, "lesson", id);
   }
   @Get("books") async books(@Req() req: FastifyRequest) {
     await this.admin.requireAdmin(req);

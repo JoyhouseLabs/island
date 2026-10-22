@@ -32,6 +32,9 @@ export type ChatOptions = {
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
+  /** Per-speaker model on the same provider; blank falls back to the
+   *  global LLM_MODEL. */
+  model?: string;
   /** Receives the full assembled answer just before the done event. */
   onFinish?: (text: string, finish: string) => void;
 };
@@ -71,7 +74,7 @@ export class LlmService {
     const upstreamAbort = new AbortController();
     req.raw.on("close", () => upstreamAbort.abort());
     const payload: Record<string, unknown> = {
-      model: llm.model,
+      model: options.model || llm.model,
       stream: true,
       temperature: options.temperature ?? 0.7,
       max_tokens: options.maxTokens ?? 600,

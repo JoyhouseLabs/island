@@ -120,6 +120,11 @@ function AnimalEditor({ id }: { id: string }) {
     setAnimal((a) => ({ ...a, ...patch }));
   const setPlacement = (patch: Partial<AnimalConfig["placement"]>) =>
     setAnimal((a) => ({ ...a, placement: { ...a.placement, ...patch } }));
+  const setPersona = (patch: Partial<NonNullable<AnimalConfig["persona"]>>) =>
+    setAnimal((a) => ({
+      ...a,
+      persona: { temperament: "", speechStyle: "", likes: "", ...a.persona, ...patch },
+    }));
   const save = async () => {
     setBusy(true);
     setError("");
@@ -281,15 +286,7 @@ function AnimalEditor({ id }: { id: string }) {
           <textarea
             rows={2}
             value={animal.persona?.temperament ?? ""}
-            onChange={(e) =>
-              set({
-                persona: {
-                  temperament: e.target.value,
-                  speechStyle: animal.persona?.speechStyle ?? "",
-                  likes: animal.persona?.likes ?? "",
-                },
-              })
-            }
+            onChange={(e) => setPersona({ temperament: e.target.value })}
             placeholder="如：慢性子，爱打瞌睡，什么都想尝一口"
           />
         </label>
@@ -298,15 +295,7 @@ function AnimalEditor({ id }: { id: string }) {
           <textarea
             rows={2}
             value={animal.persona?.speechStyle ?? ""}
-            onChange={(e) =>
-              set({
-                persona: {
-                  temperament: animal.persona?.temperament ?? "",
-                  speechStyle: e.target.value,
-                  likes: animal.persona?.likes ?? "",
-                },
-              })
-            }
+            onChange={(e) => setPersona({ speechStyle: e.target.value })}
             placeholder="如：句子短短的，喜欢用叠词，爱提小问题"
           />
         </label>
@@ -315,16 +304,16 @@ function AnimalEditor({ id }: { id: string }) {
           <textarea
             rows={2}
             value={animal.persona?.likes ?? ""}
-            onChange={(e) =>
-              set({
-                persona: {
-                  temperament: animal.persona?.temperament ?? "",
-                  speechStyle: animal.persona?.speechStyle ?? "",
-                  likes: e.target.value,
-                },
-              })
-            }
+            onChange={(e) => setPersona({ likes: e.target.value })}
             placeholder="如：新雨后的泥巴味、听孩子读书"
+          />
+        </label>
+        <label>
+          对话模型
+          <input
+            value={animal.persona?.model ?? ""}
+            onChange={(e) => setPersona({ model: e.target.value || undefined })}
+            placeholder="留空用全局默认模型"
           />
         </label>
       </div>

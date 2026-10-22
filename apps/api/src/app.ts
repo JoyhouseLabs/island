@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { ExplorationController, ExplorationService } from "./exploration.js";
+import { LearningController, LearningService } from "./learning.js";
 import {
   Module,
   Controller,
@@ -120,6 +121,7 @@ export async function createApplication(config: Config = loadConfig()) {
     controllers: [
       CapabilitiesController, SceneContentController,
       AuthController,
+      LearningController,
       JoyhouseAuthController,
       WorldsController,
       ExplorationController,
@@ -139,6 +141,7 @@ export async function createApplication(config: Config = loadConfig()) {
       PresenceHub,
       Database,
       AuthService,
+      LearningService,
       WorldsService,
       ExplorationService,
       TutorService,
@@ -178,7 +181,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/auth"))
+      if (req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&

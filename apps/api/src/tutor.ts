@@ -17,7 +17,12 @@ import {
   type TutorChatRequest,
   type TutorStatus,
 } from "@island/contracts";
-import { CONFIG, type Config } from "./config.js";
+import {
+  CONFIG,
+  type AsrConfig,
+  type Config,
+  type TutorConfig,
+} from "./config.js";
 import { AuthService } from "./auth.js";
 import { ContentService } from "./content.js";
 import { LlmService, SlidingWindow } from "./llm.js";
@@ -25,6 +30,24 @@ import { ApiError } from "./errors.js";
 
 const CHAT_LIMIT = { count: 20, windowMs: 60_000 };
 const SPEECH_LIMIT = { count: 40, windowMs: 30_000 };
+const ASR_LIMIT = { count: 20, windowMs: 60_000 };
+/** Upload cap for one recording; ~100KB per 30s of opus, so this is ample. */
+const ASR_MAX_BYTES = 2 * 1024 * 1024;
+/** What MediaRecorder produces across browsers, normalized to the labels
+ *  DashScope's ASR accepts (webm on desktop, mp4 on iOS Safari). */
+const ASR_MIMES: Record<string, string> = {
+  "audio/webm": "audio/webm",
+  "video/webm": "audio/webm",
+  "audio/mp4": "audio/mp4",
+  "audio/x-m4a": "audio/mp4",
+  "audio/wav": "audio/wav",
+  "audio/mpeg": "audio/mpeg",
+  "audio/ogg": "audio/ogg",
+};
+function normalizeAsrMime(raw: string | undefined): string | null {
+  const clean = (raw ?? "").split(";")[0]!.trim().toLowerCase();
+  return ASR_MIMES[clean] ?? null;
+}
 
 function tutorSystemPrompt(
   req: TutorChatRequest,
@@ -65,6 +88,7 @@ export class TutorService {
     return {
       chat: this.llm.available,
       speech: this.llm.available,
+      asr: !!this.config.asr,
       model: this.config.llm?.model ?? null,
     };
   }
@@ -77,6 +101,15 @@ export class TutorService {
       );
     return this.config.llm;
   }
+  private requireAsr(): AsrConfig {
+    if (!this.config.asr)
+      throw new ApiError(
+        503,
+        "ASR_NOT_CONFIGURED",
+        "老师暂时听不清你说话。（服务端未配置 ASR_API_KEY）",
+      );
+    return this.config.asr;
+  }
   /** Logged-in users rate-limit per account; guests fall back to per-IP. */
   private async subject(req: FastifyRequest): Promise<string> {
     try {
@@ -86,10 +119,10 @@ export class TutorService {
       return `guest:${req.ip}`;
     }
   }
-  private async guard(req: FastifyRequest, kind: "chat" | "speech") {
+  private async guard(req: FastifyRequest, kind: "chat" | "speech" | "asr") {
     const subject = await this.subject(req);
-    const { count, windowMs } = kind === "chat" ? CHAT_LIMIT : SPEECH_LIMIT;
-    if (!this.limits.allow(`${kind}:${subject}`, count, windowMs))
+    const limit = kind === "chat" ? CHAT_LIMIT : kind === "speech" ? SPEECH_LIMIT : ASR_LIMIT;
+    if (!this.limits.allow(`${kind}:${subject}`, limit.count, limit.windowMs))
       throw new ApiError(429, "TUTOR_BUSY", "小歇一下，稍后再问问老师吧。");
   }
   /** Streams the lesson-grounded answer; SSE relay lives in LlmService. */
@@ -145,6 +178,27 @@ export class TutorService {
     const llm = this.requireLlm();
     await this.guard(req, "speech");
     const voice = parsed.data.voice ?? llm.ttsVoice;
+    const bytes =
+      llm.ttsProvider === "dashscope"
+        ? await this.ttsViaDashscope(llm, parsed.data.text, voice)
+        : await this.ttsViaOpenAi(llm, parsed.data.text, voice);
+    if (!bytes.length)
+      throw new ApiError(
+        502,
+        "TTS_UPSTREAM",
+        "朗读声一时没有出来，稍后再试。",
+      );
+    reply
+      .header("Cache-Control", "no-store")
+      .header("Content-Length", String(bytes.length))
+      .type("audio/wav");
+    reply.send(bytes);
+  }
+  private async ttsViaOpenAi(
+    llm: TutorConfig,
+    text: string,
+    voice: string | null,
+  ): Promise<Buffer> {
     let upstream: Response;
     try {
       upstream = await fetch(`${llm.ttsBaseUrl ?? llm.baseUrl}/audio/speech`, {
@@ -155,7 +209,7 @@ export class TutorService {
         },
         body: JSON.stringify({
           model: llm.ttsModel,
-          input: parsed.data.text,
+          input: text,
           response_format: "wav",
           ...(voice ? { voice } : {}),
         }),
@@ -173,18 +227,150 @@ export class TutorService {
         "TTS_UPSTREAM",
         "朗读声一时没有出来，稍后再试。",
       );
-    const bytes = Buffer.from(await upstream.arrayBuffer());
-    if (!bytes.length)
+    return Buffer.from(await upstream.arrayBuffer());
+  }
+  /** DashScope has no OpenAI-compatible /audio/speech; its native
+   *  SpeechSynthesizer answers with a JSON holding a download URL for the
+   *  wav, fetched in a second hop. */
+  private async ttsViaDashscope(
+    llm: TutorConfig,
+    text: string,
+    voice: string | null,
+  ): Promise<Buffer> {
+    let upstream: Response;
+    try {
+      upstream = await fetch(
+        `${llm.ttsBaseUrl ?? "https://dashscope.aliyuncs.com"}/api/v1/services/audio/tts/SpeechSynthesizer`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${llm.ttsApiKey ?? llm.apiKey}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            model: llm.ttsModel,
+            input: {
+              text,
+              voice: voice || "longanyang",
+              format: "wav",
+              sample_rate: 24000,
+            },
+          }),
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+    } catch {
       throw new ApiError(
         502,
         "TTS_UPSTREAM",
         "朗读声一时没有出来，稍后再试。",
       );
-    reply
-      .header("Cache-Control", "no-store")
-      .header("Content-Length", String(bytes.length))
-      .type("audio/wav");
-    reply.send(bytes);
+    }
+    if (!upstream.ok)
+      throw new ApiError(
+        502,
+        "TTS_UPSTREAM",
+        "朗读声一时没有出来，稍后再试。",
+      );
+    const body = (await upstream.json().catch(() => null)) as {
+      output?: { audio?: { url?: string } };
+    } | null;
+    const url = body?.output?.audio?.url;
+    if (!url)
+      throw new ApiError(
+        502,
+        "TTS_UPSTREAM",
+        "朗读声一时没有出来，稍后再试。",
+      );
+    let audio: Response;
+    try {
+      audio = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    } catch {
+      throw new ApiError(
+        502,
+        "TTS_UPSTREAM",
+        "朗读声一时没有出来，稍后再试。",
+      );
+    }
+    if (!audio.ok)
+      throw new ApiError(
+        502,
+        "TTS_UPSTREAM",
+        "朗读声一时没有出来，稍后再试。",
+      );
+    return Buffer.from(await audio.arrayBuffer());
+  }
+  /** Voice dialogue input: browsers post a MediaRecorder blob, which we
+   *  relay to DashScope's ASR (an OpenAI-compatible chat endpoint that
+   *  takes base64 audio) and hand back the recognized text. */
+  async asr(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+    const asr = this.requireAsr();
+    await this.guard(req, "asr");
+    const file = await req.file();
+    if (!file)
+      throw new ApiError(
+        400,
+        "INVALID_ASR_REQUEST",
+        "没有收到声音，再按一次麦克风试试。",
+      );
+    const mime = normalizeAsrMime(file.mimetype);
+    if (!mime)
+      throw new ApiError(
+        415,
+        "UNSUPPORTED_AUDIO",
+        "这段声音的格式没法识别，换 Chrome 或 Safari 试试。",
+      );
+    const bytes = await file.toBuffer();
+    if (!bytes.length)
+      throw new ApiError(
+        400,
+        "INVALID_ASR_REQUEST",
+        "没有收到声音，再按一次麦克风试试。",
+      );
+    if (bytes.length > ASR_MAX_BYTES)
+      throw new ApiError(413, "AUDIO_TOO_LONG", "这段声音有点长，说短一点试试。");
+    let upstream: Response;
+    try {
+      upstream = await fetch(`${asr.baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${asr.apiKey}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          model: asr.model,
+          stream: false,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "input_audio",
+                  input_audio: {
+                    data: `data:${mime};base64,${bytes.toString("base64")}`,
+                  },
+                },
+              ],
+            },
+          ],
+          asr_options: { language: "zh", enable_itn: true },
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch {
+      throw new ApiError(502, "ASR_UPSTREAM", "没听清，再说一次试试。");
+    }
+    if (!upstream.ok)
+      throw new ApiError(502, "ASR_UPSTREAM", "没听清，再说一次试试。");
+    const body = (await upstream.json().catch(() => null)) as {
+      choices?: Array<{ message?: { content?: unknown } }>;
+    } | null;
+    const text = body?.choices?.[0]?.message?.content;
+    if (typeof text !== "string")
+      throw new ApiError(502, "ASR_UPSTREAM", "没听清，再说一次试试。");
+    reply.header("Cache-Control", "no-store");
+    reply.status(200);
+    reply.send({ text });
   }
 }
 @Controller("tutor")
@@ -206,5 +392,11 @@ export class TutorController {
     @Body() body: unknown,
   ) {
     await this.tutor.speech(req, reply, body);
+  }
+  @Post("asr") async asr(
+    @Req() req: FastifyRequest,
+    @Res() reply: FastifyReply,
+  ) {
+    await this.tutor.asr(req, reply);
   }
 }

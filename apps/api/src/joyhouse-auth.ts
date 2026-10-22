@@ -7,6 +7,9 @@ import { ApiError } from "./errors.js";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const cookie = "island_joyhouse_oauth";
 const path = "/api/auth/joyhouse";
+export function learningReturnPath(value: unknown): string {
+  return typeof value === "string" && /^\/learn(?:\/sessions\/[0-9a-f-]{36}|\/lessons\/[a-z0-9-]{2,40})?$/.test(value) ? value : "/island";
+}
 const opaque = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.length >= 20 && value.length <= max && /^[A-Za-z0-9._~-]+$/.test(value);
 
@@ -18,6 +21,7 @@ export class JoyhouseAuthController {
   @Get("start") async start(@Req() req: FastifyRequest, @Res() reply: FastifyReply) {
     const c = this.auth.config;
     if (!c.joyhouseOAuth) throw new ApiError(503, "AUTH_NOT_CONFIGURED", "统一登录尚未配置。");
+    const returnPath = learningReturnPath((req.query as Record<string, unknown>).returnTo);
     const requested = (req.query as Record<string, unknown>).mode;
     if (requested !== undefined && requested !== "scan" && requested !== "h5")
       throw new ApiError(400, "INVALID_AUTH_MODE", "请选择微信扫码或微信内授权。");
@@ -27,8 +31,8 @@ export class JoyhouseAuthController {
     const verifier = randomBytes(48).toString("base64url");
     await this.auth.db.pool.query("DELETE FROM joyhouse_oauth_attempts WHERE expires_at <= now()");
     await this.auth.db.pool.query(
-      "INSERT INTO joyhouse_oauth_attempts(state_hash,browser_hash,verifier,expires_at) VALUES($1,$2,$3,now()+interval '10 minutes')",
-      [hash(state), hash(browser), verifier],
+      "INSERT INTO joyhouse_oauth_attempts(state_hash,browser_hash,verifier,return_path,expires_at) VALUES($1,$2,$3,$4,now()+interval '10 minutes')",
+      [hash(state), hash(browser), verifier, returnPath],
     );
     reply.setCookie(cookie, browser, {
       httpOnly: true, secure: c.production, sameSite: "lax", path, maxAge: 600,
@@ -79,8 +83,8 @@ export class JoyhouseAuthController {
     if (!opaque(query.state, 128) || !opaque(browser, 128))
       return fail(400, "登录状态无效或已过期，请从这台设备重新发起登录。");
     // Consume only the matching browser's attempt; a forged callback cannot consume another browser's attempt.
-    const consumed = await this.auth.db.pool.query<{ verifier: string }>(
-      "DELETE FROM joyhouse_oauth_attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>now() RETURNING verifier",
+    const consumed = await this.auth.db.pool.query<{ verifier: string; return_path: string }>(
+      "DELETE FROM joyhouse_oauth_attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>now() RETURNING verifier, return_path",
       [hash(query.state), hash(browser)],
     );
     const attempt = consumed.rows[0];
@@ -109,6 +113,6 @@ export class JoyhouseAuthController {
     // Trust only the immutable central subject. Ignore email, claimed role and all frontend identity fields.
     const user = await this.auth.resolve("joyhouse", c.joyhouseOAuth.origin, account.user_id, undefined, name);
     await this.auth.issue(user, reply, req.cookies.island_session);
-    return reply.redirect(`${c.origin}/island`, 302);
+    return reply.redirect(`${c.origin}${learningReturnPath(attempt.return_path)}`, 302);
   }
 }

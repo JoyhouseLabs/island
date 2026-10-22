@@ -26,7 +26,7 @@ export async function api<T>(
     ...options,
     credentials: "same-origin",
     headers: {
-      ...(options.body instanceof FormData
+      ...(options.body === undefined || options.body instanceof FormData
         ? {}
         : { "Content-Type": "application/json" }),
       ...options.headers,

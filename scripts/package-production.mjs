@@ -11,10 +11,11 @@ run('pnpm',['--filter','@island/api','deploy','--legacy','--prod',join(root,'app
 await mkdir(join(root,'scripts'),{recursive:true});
 await mkdir(join(root,'packages/database'),{recursive:true});
 await cp('packages/database/migrations',join(root,'packages/database/migrations'),{recursive:true});
-for(const name of ['migrate.mjs','grant-admin.mjs','activate-production.sh'])await cp(`scripts/${name}`,join(root,'scripts',name));
+for(const name of ['migrate.mjs','grant-admin.mjs','activate-production.sh','activate-full-production.sh'])await cp(`scripts/${name}`,join(root,'scripts',name));
 await mkdir(join(root,'infra/nginx'),{recursive:true});
 await cp('infra/nginx/app.joyhouse.chat.conf',join(root,'infra/nginx/app.joyhouse.chat.conf'));
 await cp('open/apps/web/dist',join(root,'web'),{recursive:true});
+await cp('apps/admin/dist',join(root,'admin'),{recursive:true});
 await cp('data/core-assets',join(root,'core-assets'),{recursive:true});
 await symlink('apps/api/node_modules',join(root,'node_modules'));
 const nodeModules=join(root,'apps/api/node_modules');
