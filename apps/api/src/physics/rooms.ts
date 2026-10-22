@@ -1,3 +1,4 @@
+import { PhysicsContent } from "./content.js";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { randomUUID, createHash } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -75,6 +76,7 @@ export class PhysicsRooms {
   constructor(
     @Inject(PhysicsStore) private store: PhysicsStore,
     @Inject(PhysicsAssets) private assets: PhysicsAssets,
+    @Inject(PhysicsContent) private content: PhysicsContent,
     @Inject(Database) private db: Database,
     @Inject(AuthService) private auth: AuthService,
     @Inject(CONFIG) private config: Config,
@@ -731,6 +733,11 @@ export class PhysicsRooms {
       );
       if (conn.closed || room.failed || !valid.rowCount)
         throw new ApiError(401, "SESSION_REVOKED", "登录已失效");
+      await this.content.validateReferences(
+        room.lock,
+        conn.userId,
+        result.scene,
+      );
       await this.assets.syncInventory(
         room.lock,
         conn.userId,

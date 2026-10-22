@@ -1134,3 +1134,247 @@ test("creator versions are immutable, author-only, idempotent and resolve to the
     await c.closed;
   }
 });
+
+test("content references preserve immutable text, authorize displayed reads and revoke after collect/unshare", async () => {
+  owner = await login();
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const host = await connect(scene);
+  await host.next("welcome");
+  await acquire(host);
+  const request = {
+    id: randomUUID(),
+    expectedVersion: 0,
+    idempotencyKey: randomUUID(),
+    document: {
+      title: "岛上的故事",
+      text: "第一版 <script>alert(1)</script>\n保留换行",
+    },
+  };
+  const first = ok(await req("POST", "/physics/texts", request));
+  assert.deepEqual(ok(await req("POST", "/physics/texts", request)), first);
+  assert.equal(
+    (
+      await req("POST", "/physics/texts", {
+        ...request,
+        document: { title: "不同", text: "" },
+      })
+    ).statusCode,
+    409,
+  );
+  const second = ok(
+    await req("POST", "/physics/texts", {
+      ...request,
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      document: { title: "第二版", text: "不覆盖展出版本" },
+    }),
+  );
+  assert.equal(second.version, 2);
+  assert.equal(
+    (
+      await req("POST", "/physics/texts", {
+        ...request,
+        idempotencyKey: randomUUID(),
+      })
+    ).statusCode,
+    409,
+  );
+  assert.equal(
+    (
+      await req(
+        "GET",
+        `/physics/texts/${first.id}/versions/1`,
+        undefined,
+        guest,
+      )
+    ).statusCode,
+    404,
+  );
+  assert.equal(
+    (
+      await req(
+        "POST",
+        "/physics/texts",
+        { ...request, expectedVersion: 2, idempotencyKey: randomUUID() },
+        guest,
+      )
+    ).statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await req("POST", "/physics/texts", {
+        ...request,
+        id: randomUUID(),
+        idempotencyKey: randomUUID(),
+        document: { title: "", text: "x" },
+      })
+    ).statusCode,
+    400,
+  );
+  const edit = placeBlock();
+  edit.operation.object.definitionId = "core:sign";
+  edit.operation.object.position.y = 0;
+  edit.operation.object.contentRef = { id: first.id, version: 1 };
+  host.send({ type: "edit", edit });
+  await host.next("edited", (e) => e.commandId === edit.commandId);
+  const read = `/physics/scenes/${scene}/objects/${edit.operation.object.id}/content`;
+  assert.equal(ok(await req("GET", read)).text, first.text);
+  const shared = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: false,
+    }),
+  );
+  assert.equal((await req("GET", read, undefined, guest)).statusCode, 403);
+  assert.deepEqual(
+    ok(await req("GET", `${read}?t=${shared.shareToken}`, undefined, guest)),
+    first,
+  );
+  const changed = {
+    commandId: randomUUID(),
+    expectedRevision: 2,
+    operation: {
+      type: "content",
+      objectId: edit.operation.object.id,
+      contentRef: { id: first.id, version: 2 },
+    },
+  };
+  host.send({ type: "edit", edit: changed });
+  await host.next("edited", (e) => e.commandId === changed.commandId);
+  assert.equal(
+    ok(await req("GET", `${read}?t=${shared.shareToken}`, undefined, guest))
+      .text,
+    second.text,
+  );
+  // Replaying a successful older reference update cannot restore it after removal.
+  const remove = {
+    commandId: randomUUID(),
+    expectedRevision: 3,
+    operation: { type: "remove", objectId: edit.operation.object.id },
+  };
+  host.send({ type: "edit", edit: remove });
+  await host.next("edited", (e) => e.commandId === remove.commandId);
+  host.send({ type: "edit", edit: changed });
+  await host.next("edited", (e) => e.commandId === changed.commandId);
+  assert.equal(
+    (await req("GET", `${read}?t=${shared.shareToken}`, undefined, guest))
+      .statusCode,
+    404,
+  );
+  assert.deepEqual(
+    ok(await req("GET", `/physics/texts/${first.id}/versions/1`)),
+    first,
+  );
+  const restored = structuredClone(edit);
+  restored.commandId = randomUUID();
+  restored.expectedRevision = 4;
+  host.send({ type: "edit", edit: restored });
+  await host.next("edited", (e) => e.commandId === restored.commandId);
+  assert.equal(
+    ok(await req("GET", `${read}?t=${shared.shareToken}`, undefined, guest))
+      .version,
+    1,
+  );
+  await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+    expectedRevision: 2,
+    sharing: "private",
+    interactive: false,
+  });
+  assert.equal(
+    (await req("GET", `${read}?t=${shared.shareToken}`, undefined, guest))
+      .statusCode,
+    403,
+  );
+  host.ws.close();
+  await host.closed;
+  const resumed = await connect(scene);
+  const welcome = await resumed.next("welcome");
+  assert.deepEqual(
+    welcome.scene.objects.find((o) => o.id === edit.operation.object.id)
+      .contentRef,
+    { id: first.id, version: 1 },
+  );
+  resumed.ws.close();
+  await resumed.closed;
+});
+
+test("content layout transactions reject foreign or absent references without changing geometry or revision", async () => {
+  owner = await login();
+  const world = await create(),
+    scene = world.scenes[0].id,
+    host = await connect(scene);
+  await host.next("welcome");
+  await acquire(host);
+  const foreign = ok(
+    await req(
+      "POST",
+      "/physics/texts",
+      {
+        id: randomUUID(),
+        expectedVersion: 0,
+        idempotencyKey: randomUUID(),
+        document: { title: "私密", text: "不能泄露" },
+      },
+      guest,
+    ),
+  );
+  const edit = placeBlock();
+  edit.operation.object.definitionId = "core:bookshelf";
+  edit.operation.object.position.y = 0;
+  edit.operation.object.contentRef = { id: foreign.id, version: 1 };
+  for (const ref of [
+    { id: foreign.id, version: 1 },
+    { id: randomUUID(), version: 1 },
+  ]) {
+    edit.commandId = randomUUID();
+    edit.operation.object.contentRef = ref;
+    host.send({ type: "edit", edit });
+    assert.equal(
+      (await host.next("error", (e) => e.requestId === edit.commandId)).code,
+      "CONTENT_NOT_OWNED",
+    );
+  }
+  const row = (
+    await pool.query(
+      "SELECT layout_revision,layout FROM physics_scenes WHERE id=$1",
+      [scene],
+    )
+  ).rows[0];
+  assert.equal(row.layout_revision, 1);
+  assert.ok(!row.layout.objects.some((o) => o.id === edit.operation.object.id));
+  delete edit.operation.object.contentRef;
+  edit.commandId = randomUUID();
+  host.send({ type: "edit", edit });
+  await host.next("edited", (e) => e.commandId === edit.commandId);
+  const bad = {
+    commandId: randomUUID(),
+    expectedRevision: 2,
+    operation: {
+      type: "content",
+      objectId: edit.operation.object.id,
+      contentRef: { id: foreign.id, version: 1 },
+    },
+  };
+  host.send({ type: "edit", edit: bad });
+  assert.equal(
+    (await host.next("error", (e) => e.requestId === bad.commandId)).code,
+    "CONTENT_NOT_OWNED",
+  );
+  const latest = (
+    await pool.query(
+      "SELECT layout_revision,layout FROM physics_scenes WHERE id=$1",
+      [scene],
+    )
+  ).rows[0];
+  assert.equal(latest.layout_revision, 2);
+  assert.equal(
+    latest.layout.objects.find((o) => o.id === edit.operation.object.id)
+      .contentRef,
+    undefined,
+  );
+  host.ws.close();
+  await host.closed;
+});

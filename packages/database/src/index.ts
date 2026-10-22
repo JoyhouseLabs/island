@@ -490,3 +490,13 @@ export const physicsCreationVersions = pgTable("physics_creation_versions", {
 export const physicsCreationSaves = pgTable("physics_creation_saves", {
  userId:uuid("user_id").notNull().references(()=>users.id),key:uuid("key").notNull(),fingerprint:text("fingerprint").notNull(),definitionId:uuid("definition_id").notNull(),version:integer("version").notNull(),
 },t=>[primaryKey({columns:[t.userId,t.key]})]);
+
+export const physicsTexts = pgTable("physics_texts", {
+ id:uuid("id").primaryKey(),userId:uuid("user_id").notNull().references(()=>users.id),version:integer("version").notNull(),updatedAt:timestamp("updated_at",{withTimezone:true}).notNull().defaultNow(),
+});
+export const physicsTextVersions = pgTable("physics_text_versions", {
+ documentId:uuid("document_id").notNull().references(()=>physicsTexts.id),version:integer("version").notNull(),title:text("title").notNull(),text:text("text").notNull(),createdAt:timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+},t=>[primaryKey({columns:[t.documentId,t.version]})]);
+export const physicsTextSaves = pgTable("physics_text_saves", {
+ userId:uuid("user_id").notNull().references(()=>users.id),key:uuid("key").notNull(),fingerprint:text("fingerprint").notNull(),documentId:uuid("document_id").notNull(),version:integer("version").notNull(),
+},t=>[primaryKey({columns:[t.userId,t.key]}),foreignKey({columns:[t.documentId,t.version],foreignColumns:[physicsTextVersions.documentId,physicsTextVersions.version]})]);

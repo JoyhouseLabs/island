@@ -1,3 +1,4 @@
+import { PhysicsContent } from "./content.js";
 import {
   Controller,
   Get,
@@ -23,6 +24,7 @@ export class PhysicsController {
   constructor(
     @Inject(PhysicsStore) private store: PhysicsStore,
     @Inject(PhysicsAssets) private assets: PhysicsAssets,
+    @Inject(PhysicsContent) private content: PhysicsContent,
     @Inject(PhysicsRooms) private rooms: PhysicsRooms,
     @Inject(AuthService) private auth: AuthService,
     @Inject(CONFIG) private config: Config,
@@ -37,6 +39,38 @@ export class PhysicsController {
       dynamicInteractions: !!this.config.physicsEnabled,
       behaviors: false,
     };
+  }
+  @Get("texts") async texts(@Req() req: FastifyRequest) {
+    this.store.enabled();
+    return this.content.list((await this.auth.current(req)).id);
+  }
+  @Post("texts") @HttpCode(200) async saveText(
+    @Req() req: FastifyRequest,
+    @Body() body: unknown,
+  ) {
+    this.store.enabled();
+    return this.content.save((await this.auth.current(req)).id, body);
+  }
+  @Get("texts/:id/versions/:version") async text(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Param("version") version: string,
+  ) {
+    this.store.enabled();
+    return this.content.read((await this.auth.current(req)).id, id, version);
+  }
+  @Get("scenes/:id/objects/:objectId/content") async displayed(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Param("objectId") objectId: string,
+    @Query("t") token?: string,
+  ) {
+    return this.content.displayed(
+      id,
+      objectId,
+      (await this.auth.current(req)).id,
+      token,
+    );
   }
   @Get("catalog") async catalog(@Req() req: FastifyRequest) {
     this.store.enabled();

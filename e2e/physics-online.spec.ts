@@ -681,3 +681,193 @@ for (const mobile of [false, true])
       await context.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`content device keeps exact text versions and visitor reads (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      ...(mobile
+        ? {
+            viewport: { width: 390, height: 844 },
+            hasTouch: true,
+            isMobile: true,
+          }
+        : {}),
+    });
+    const visitor = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+    });
+    const errors: string[] = [];
+    for (const ctx of [context, visitor]) {
+      expect(
+        (
+          await ctx.request.post("/api/auth/development", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: { name: `text_${randomUUID().slice(0, 12)}` },
+          })
+        ).ok(),
+      ).toBe(true);
+    }
+    const page = await context.newPage(),
+      guest = await visitor.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    guest.on("pageerror", (e) => errors.push(e.message));
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    try {
+      await page.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      await click("布置家园");
+      await page
+        .getByRole("combobox", { name: "新增物品" })
+        .selectOption("core:sign");
+      await click("预览新物品");
+      await page
+        .getByRole("spinbutton", { name: "布置 X", exact: true })
+        .fill("8");
+      await page
+        .getByRole("spinbutton", { name: "布置 Z", exact: true })
+        .fill("7");
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(2);
+      const sign = (await state()).scene.objects.find(
+        (o: any) => o.definitionId === "core:sign",
+      );
+      await page
+        .getByRole("combobox", { name: "观察物品" })
+        .selectOption(sign.id);
+      await click("正文库");
+      await page
+        .getByRole("textbox", { name: "正文标题", exact: true })
+        .fill("我的岛屿日记");
+      const text = "欢迎来到我的岛！\n<script>alert('plain text')</script>";
+      await page
+        .getByRole("textbox", { name: "正文文字", exact: true })
+        .fill(text);
+      if (!mobile) {
+        let lost = false;
+        await page.route("**/api/physics/texts", async (route) => {
+          const response = await route.fetch();
+          if (!lost && route.request().method() === "POST" && response.ok()) {
+            lost = true;
+            await route.abort("failed");
+          } else await route.fulfill({ response });
+        });
+        await click("保存正文");
+        await expect(
+          page.getByRole("button", { name: "重试正文保存", exact: true }),
+        ).toBeEnabled();
+        await page.reload();
+        await expect(page.getByTestId("physics-online-status")).toContainText(
+          "在线",
+        );
+        await click("布置家园");
+        await page
+          .getByRole("combobox", { name: "观察物品" })
+          .selectOption(sign.id);
+        await click("正文库");
+        await expect(
+          page.getByRole("textbox", { name: "正文文字", exact: true }),
+        ).toHaveValue(text);
+        await click("重试正文保存");
+      } else await click("保存正文");
+      const library = page.getByRole("dialog", { name: "正文库", exact: true });
+      await expect(library.getByRole("status")).toContainText(
+        "正文已保存 · 版本 1",
+      );
+      if (!mobile) await page.unroute("**/api/physics/texts");
+      await click("在所选装置展示此版本");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(3);
+      await page.screenshot({
+        path: `.local/physics-content-${mobile ? "mobile" : "desktop"}.png`,
+      });
+      await page
+        .getByRole("textbox", { name: "正文文字", exact: true })
+        .fill("这是第二版");
+      await click("保存正文");
+      await expect(library.getByRole("status")).toContainText(
+        "正文已保存 · 版本 2",
+      );
+      await click("关闭正文库");
+      await click("完成布置");
+      await click("阅读所选正文");
+      const reader = page.getByRole("dialog", {
+        name: "装置正文",
+        exact: true,
+      });
+      await expect(reader.getByText(text, { exact: true })).toBeVisible();
+      await click("关闭阅读");
+      await page.getByText("分享与互动", { exact: true }).click();
+      await page
+        .getByRole("checkbox", { name: "开放参观", exact: true })
+        .check();
+      await guest.goto(
+        await page.getByRole("textbox", { name: "参观链接" }).inputValue(),
+      );
+      await expect(guest.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      await guest
+        .getByRole("combobox", { name: "观察物品" })
+        .selectOption(sign.id);
+      await guest
+        .getByRole("button", { name: "阅读所选正文", exact: true })
+        .click();
+      const guestReader = guest.getByRole("dialog", {
+        name: "装置正文",
+        exact: true,
+      });
+      await expect(guestReader.getByText(text, { exact: true })).toBeVisible();
+      await page.bringToFront();
+      await click("布置家园");
+      await click("正文库");
+      await click("我的岛屿日记 · v2");
+      await click("在所选装置展示此版本");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(4);
+      await expect(
+        guestReader.getByText("这是第二版", { exact: true }),
+      ).toBeVisible();
+      await click("关闭正文库");
+      await click("收起所选");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(5);
+      await expect(guestReader.getByRole("status")).toContainText("装置已收起");
+      await expect(
+        guestReader.getByText("这是第二版", { exact: true }),
+      ).toHaveCount(0);
+      await click("正文库");
+      await click("我的岛屿日记 · v2");
+      await expect(
+        library.getByText("这是第二版", { exact: true }),
+      ).toBeVisible();
+      await click("关闭正文库");
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+      await visitor.close();
+    }
+  });

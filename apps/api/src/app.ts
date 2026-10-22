@@ -1,3 +1,4 @@
+import { PhysicsContent } from "./physics/content.js";
 import { PhysicsAssets } from "./physics/assets.js";
 import { PhysicsController } from "./physics/controller.js";
 import { PhysicsStore } from "./physics/store.js";
@@ -149,7 +150,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ShopController, CreditsController, AdminCreditsController,
     ],
     providers: [
-      PhysicsStore, PhysicsRooms, PhysicsAssets,
+      PhysicsStore, PhysicsRooms, PhysicsAssets, PhysicsContent,
       SceneContentService,
       { provide: CONFIG, useValue: config },
       PresenceHub,
