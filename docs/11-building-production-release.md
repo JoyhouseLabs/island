@@ -2,6 +2,18 @@
 
 2026-10-21，用户明确要求“上线”后发布。入口：[app.joyhouse.chat](https://app.joyhouse.chat)。登录后进入林间书屋使用建造、装置、铲子与作品入口；已经打开的页面需要刷新加载新版。
 
+## 版本更新：20261022-entities-v1（实体交互三期 + 开源子模块重构）
+
+2026-10-22（北京时间），发布实体交互三期与客户端开源子模块后的首个整体版本。
+
+- API + Web + 管理台：`/opt/island/current` 与游戏 Web `/var/www/island-web/current` 均指向 `/opt/island/releases/20261022-entities-v1`；管理台前端新发行目录 `/var/www/island-admin/releases/20261022-entities-admin-v1`，后台 `island-admin-api.service` 的 WorkingDirectory 同步指向新 release（原固定 `20261021-building-v1`），`daemon-reload` 后重启。
+- 数据库：仅新增迁移 `0017_card.sql`（content kind 加 `card`，超集放宽）。激活由 `activate-production.sh` 完成：先备份后迁移，备份在 `/var/backups/island/pre-20261022-entities-v1-20261022T032719Z`（database.dump/list、前后 release 指针、env、nginx 配置）。
+- 功能开关：`/etc/island/island.env` 与 `/etc/island/island-admin.env` 开启 `KNOWLEDGE_CARDS_ENABLED=true`、`SPEAKING_ENTITIES_ENABLED=true`、`ECOLOGY_ENABLED=true`；`/api/capabilities` 线上确认 `features:{cards:true, speakingEntities:true, ecology:true}`。任一期故障可单独关闭对应开关独立回滚（各接口 403，客户端优雅降级），不回滚数据库。
+- 新功能：知识卡片（点采集物/背包开卡+朗读）、对话实体（内置动物深聊 + 告示牌以牌文为记忆聊天，LLM+TTS+按账号记忆）、有界动物生态（(种子,墙钟) 纯函数，新朋友搬来/去旅行/计划相遇）。设计见 [docs/13](13-interactive-entities-plan.md)。
+- 发布前验证：typecheck + 89 单测 + 36 集成 + joyhouse-auth 4 项专项 + admin/web 生产构建 + building e2e 4 项全过；发布包 `package-production.mjs` 打包（74M）。
+- 线上检查：`check-production.mjs` 全过（SPA 路由、health、开发登录关闭、匿名存档 401、素材 sha256、WS 匿名拒绝）；新接口匿名 `/api/content/cards` 401、`/api/npc/chat` 400；管理台域名 200 且新构建含「图鉴卡片」页；线上 index bundle 哈希与发布包一致；客户端源码归档（2.7MB）可下载。未向生产存档写测试数据，未伪造账号或管理员会话。
+- 管理台回退：`/var/www/island-admin/current` 原子切回 `20261021T155902Z-admin-v1`；admin API systemd 原文件备份在 `/var/backups/island/island-admin-api.service.pre-entities-v1`。游戏站回退沿用下方既有流程（关开关 → 必要时兼容代码保留）。
+
 ## 最新前端更新：20261021T143951Z-double-place-v4
 
 2026-10-21 22:41（北京时间），按用户新要求改为双击放置，移除建造和装置面板的“确认放置”按钮。
