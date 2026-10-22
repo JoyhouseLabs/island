@@ -1973,6 +1973,16 @@ for (const mobile of [false, true])
   }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
     const errors: string[] = [];
+    const welcomes: Array<{
+      scene: { id: string };
+      checkpointRevision: number;
+    }> = [];
+    page.on("websocket", (socket) =>
+      socket.on("framereceived", ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === "welcome") welcomes.push(message);
+      }),
+    );
     page.on("pageerror", (error) => errors.push(error.message));
     expect(
       (
@@ -2028,13 +2038,19 @@ for (const mobile of [false, true])
     await expect(page.getByTestId("physics-save-status")).toContainText(
       "已保存",
     );
+    const savedScene = (await state()).scene;
+    welcomes.length = 0;
     await page.reload();
-    await expect(page.getByTestId("physics-save-status")).toContainText(
-      "已恢复保存",
-    );
+    // The periodic save can replace the recovery label before rendering finishes.
+    // Verify the server's restored checkpoint and the exact retained layout instead.
+    await expect
+      .poll(() => welcomes.at(-1)?.checkpointRevision ?? 0)
+      .toBeGreaterThan(0);
+    expect(welcomes.at(-1)?.scene.id).toBe(savedScene.id);
     await expect
       .poll(async () => (await state()).scene.template.id)
       .toBe("core:island");
+    expect((await state()).scene).toEqual(savedScene);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -2692,5 +2708,163 @@ for (const mobile of [false, true])
       expect(legacy).toEqual([]);
     } finally {
       await context.close();
+    }
+  });
+
+for (const mobile of [false, true])
+  test(`account avatar dressing persists and reaches visitors (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const visitorContext = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+    });
+    const host = await context.newPage(),
+      visitor = await visitorContext.newPage(),
+      errors: string[] = [];
+    for (const page of [host, visitor])
+      page.on("pageerror", (e) => errors.push(e.message));
+    const state = async (page = host) =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    const me = async (page = host) => {
+      const s = await state(page);
+      return s.frame.players.find((p: { id: string }) => p.id === s.you);
+    };
+    const click = async (name: string) => {
+      const b = host.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    try {
+      for (const c of [context, visitorContext])
+        expect(
+          (
+            await c.request.post("/api/auth/development", {
+              headers: { origin: "http://127.0.0.1:5207" },
+              data: { name: `avatar_${randomUUID().slice(0, 10)}` },
+            })
+          ).ok(),
+        ).toBe(true);
+      await host.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(host.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await host.getByText("分享与互动", { exact: true }).click();
+      await host
+        .getByRole("checkbox", { name: "开放参观", exact: true })
+        .check();
+      const link = host.getByRole("textbox", { name: "参观链接" });
+      await expect(link).toBeVisible();
+      await visitor.goto(await link.inputValue());
+      await expect(visitor.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 2 人",
+      );
+      await host.bringToFront();
+      await click("我的形象");
+      const dialog = host.getByRole("dialog", { name: "我的形象" });
+      await expect(dialog).toBeVisible();
+      for (const form of ["熊猫仔", "小岛民", "兔宝", "猫灵", "小狐灵"]) {
+        await click(form);
+        await expect(
+          dialog.getByRole("button", { name: form, exact: true }),
+        ).toHaveAttribute("aria-pressed", "true");
+      }
+      await click("猫灵");
+      await click("主题色 #6f9fc4");
+      await click("贝雷帽");
+      const before = (await me()).position;
+      await host.keyboard.down("w");
+      await host.waitForTimeout(350);
+      await host.keyboard.up("w");
+      const after = (await me()).position;
+      expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeLessThan(
+        0.1,
+      );
+      await click("保存形象");
+      await expect(dialog.getByRole("status")).toHaveText("形象已保存到账号");
+      await expect(dialog.getByRole("status")).toBeVisible();
+      await expect
+        .poll(async () => (await me()).appearance.avatar.form)
+        .toBe("catbot");
+      const self = (await state()).you;
+      await expect
+        .poll(
+          async () =>
+            (await state(visitor)).frame.players.find(
+              (p: { id: string }) => p.id === self,
+            )?.appearance.avatar.hat,
+        )
+        .toBe("beret");
+      expect((await me(visitor)).appearance.avatar.form).toBe("foxbot");
+      await dialog.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await host.screenshot({
+        path: `.local/physics-avatar-dressing-${mobile ? "touch" : "desktop"}.png`,
+        animations: "disabled",
+      });
+      await click("星星冠 · 3★兑换");
+      await expect(dialog.getByRole("alert")).toContainText("还差");
+      await expect(dialog.getByRole("alert")).toBeVisible();
+      await click("关闭装扮");
+      await expect(dialog).toHaveCount(0);
+      await visitorContext.close();
+      await expect(host.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await host.reload();
+      await expect
+        .poll(async () => (await me()).appearance.avatar)
+        .toEqual({ form: "catbot", accent: "#6f9fc4", hat: "beret" });
+      await click("听风山 · 开辟");
+      await expect
+        .poll(async () => (await state()).scene.template.id)
+        .toBe("core:mountain");
+      await expect
+        .poll(async () => (await me()).appearance.avatar.form)
+        .toBe("catbot");
+      await expect.poll(async () => (await me()).ackInput).toBeGreaterThan(5);
+      await host.evaluate(() => scrollTo(0, 0));
+      await host.screenshot({
+        path: `.local/physics-avatar-world-${mobile ? "touch" : "desktop"}.png`,
+        animations: "disabled",
+      });
+      await click("我的形象");
+      await click("熊猫仔");
+      const profile = await (
+        await context.request.get("/api/physics/avatar")
+      ).json();
+      expect(
+        (
+          await context.request.put("/api/physics/avatar", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: {
+              expectedRevision: profile.revision,
+              avatar: { form: "bunnybot", accent: "#5fa382", hat: "straw" },
+            },
+          })
+        ).ok(),
+      ).toBe(true);
+      await click("保存形象");
+      await expect(dialog.getByRole("alert")).toContainText("另一台设备");
+      await expect(dialog.getByRole("alert")).toBeVisible();
+      await click("重新载入形象");
+      await expect(
+        dialog.getByRole("button", { name: "兔宝", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await click("关闭装扮");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+      await visitorContext.close();
     }
   });

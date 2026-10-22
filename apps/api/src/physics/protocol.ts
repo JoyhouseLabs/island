@@ -1,4 +1,5 @@
 import type {
+  PlayerAppearance,
   PhysicsScene,
   PhysicsFrame,
   PhysicsLayoutOperation,
@@ -34,7 +35,19 @@ export type RoomOperation =
       layoutRevision: number;
       checkpoint?: unknown;
     }
-  | { type: "join"; roomId: string; playerId: string; canInteract: boolean }
+  | {
+      type: "join";
+      roomId: string;
+      playerId: string;
+      canInteract: boolean;
+      appearance?: PlayerAppearance;
+    }
+  | {
+      type: "appearance";
+      roomId: string;
+      playerId: string;
+      appearance: PlayerAppearance;
+    }
   | { type: "leave"; roomId: string; playerId: string }
   | {
       type: "permission";

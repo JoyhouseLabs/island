@@ -1,3 +1,4 @@
+import { PhysicsAvatars } from "./avatars.js";
 import { physicsSceneDefinitions } from "@island/physics-core";
 import { PhysicsBundles } from "./bundles.js";
 import { PhysicsContent } from "./content.js";
@@ -25,6 +26,7 @@ import { PHYSICS_RULES_VERSION, physicsBudgets } from "@island/contracts";
 export class PhysicsController {
   constructor(
     @Inject(PhysicsStore) private store: PhysicsStore,
+    @Inject(PhysicsAvatars) private avatars: PhysicsAvatars,
     @Inject(PhysicsAssets) private assets: PhysicsAssets,
     @Inject(PhysicsContent) private content: PhysicsContent,
     @Inject(PhysicsBundles) private bundles: PhysicsBundles,
@@ -32,6 +34,17 @@ export class PhysicsController {
     @Inject(AuthService) private auth: AuthService,
     @Inject(CONFIG) private config: Config,
   ) {}
+  @Get("avatar") async avatar(@Req() req: FastifyRequest) {
+    this.store.enabled();
+    return this.avatars.read((await this.auth.current(req)).id);
+  }
+  @Put("avatar") async saveAvatar(
+    @Req() req: FastifyRequest,
+    @Body() body: unknown,
+  ) {
+    this.store.enabled();
+    return this.avatars.save((await this.auth.current(req)).id, body);
+  }
   @Get("config") configStatus() {
     return {
       enabled: !!this.config.physicsEnabled,

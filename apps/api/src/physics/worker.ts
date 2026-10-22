@@ -48,8 +48,15 @@ async function execute(operation: RoomOperation): Promise<unknown> {
       room.abortEdit(operation.commandId);
       return null;
     case "join":
-      room.join(operation.playerId, operation.canInteract);
+      room.join(
+        operation.playerId,
+        operation.canInteract,
+        operation.appearance,
+      );
       return room.frame(true);
+    case "appearance":
+      room.setAppearance(operation.playerId, operation.appearance);
+      return null;
     case "leave":
       room.leave(operation.playerId);
       return null;

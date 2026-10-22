@@ -1,3 +1,4 @@
+import { PhysicsAvatars } from "./avatars.js";
 import { PhysicsBundles } from "./bundles.js";
 import { PhysicsContent } from "./content.js";
 import { Inject, Injectable, Logger } from "@nestjs/common";
@@ -28,6 +29,7 @@ interface Connection {
   sceneId: string;
   worldId: string;
   userId: string;
+  name: string;
   tokenHash: string;
   expiresAt: number;
   token?: string;
@@ -78,6 +80,7 @@ export class PhysicsRooms {
   private maintenance = new Set<string>();
   constructor(
     @Inject(PhysicsStore) private store: PhysicsStore,
+    @Inject(PhysicsAvatars) private avatars: PhysicsAvatars,
     @Inject(PhysicsAssets) private assets: PhysicsAssets,
     @Inject(PhysicsContent) private content: PhysicsContent,
     @Inject(PhysicsBundles) private bundles: PhysicsBundles,
@@ -104,6 +107,7 @@ export class PhysicsRooms {
       await Promise.allSettled(affected.map((c) => this.queues.get(c.sceneId)));
     });
     this.offAccess = db.onAccessChange((event) => {
+      if (event.kind === "avatar") void this.refreshAvatars(event.id);
       if (event.kind === "physics")
         void this.revokeWorld(event.id, event.revision);
       if (event.kind === "unavailable")
@@ -434,6 +438,7 @@ export class PhysicsRooms {
           sceneId: String((req.params as { id: string }).id),
           worldId: "",
           userId: "",
+          name: "旅人",
           tokenHash: "",
           expiresAt: 0,
           token: query.t,
@@ -481,13 +486,16 @@ export class PhysicsRooms {
           // cannot slip a stale grant through the welcome handshake.
           await this.auth.sessionInfo(req);
           row = await this.store.scene(conn.sceneId, conn.userId, conn.token);
+          const appearance = await this.avatars.identity(session.user);
           if (conn.closed) return;
+          conn.name = appearance.name;
           conn.accessRevision = row.access_revision;
           const frame = (await room.worker.request({
             type: "join",
             roomId: conn.sceneId,
             playerId: conn.id,
             canInteract: conn.owner || row.interactive,
+            appearance,
           })) as PhysicsFrame;
           room.players.add(conn.id);
           conn.joined = true;
@@ -527,6 +535,46 @@ export class PhysicsRooms {
           );
         });
       },
+    );
+  }
+  private async refreshAvatars(userId: string) {
+    // Include handshakes already assigned to this user; queue behind their join to avoid a missed update.
+    const scenes = new Set(
+      [...this.connections.values()]
+        .filter((c) => c.userId === userId && !c.closed)
+        .map((c) => c.sceneId),
+    );
+    await Promise.allSettled(
+      [...scenes].map((sceneId) =>
+        this.run(sceneId, async () => {
+          const room = this.rooms.get(sceneId);
+          if (!room || room.failed) return;
+          const profile = await this.avatars.read(userId);
+          for (const conn of this.connections.values()) {
+            if (
+              conn.userId !== userId ||
+              conn.sceneId !== sceneId ||
+              !conn.joined ||
+              conn.closed
+            )
+              continue;
+            await room.worker.request({
+              type: "appearance",
+              roomId: sceneId,
+              playerId: conn.id,
+              appearance: {
+                name: conn.name,
+                avatar: profile.avatar,
+                revision: profile.revision,
+              },
+            });
+          }
+        }).catch(() => {
+          for (const conn of this.connections.values())
+            if (conn.userId === userId && conn.sceneId === sceneId)
+              this.close(conn, 1012, "AVATAR_REFRESH_FAILED");
+        }),
+      ),
     );
   }
   private errorInfo(error: unknown): { code: string; message: string } {

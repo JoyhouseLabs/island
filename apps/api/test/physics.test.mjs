@@ -2852,3 +2852,170 @@ for (const key of [
     restored.ws.close();
     await Promise.all([host.closed, restored.closed]);
   });
+
+test("account avatar updates reach multiple rooms across API instances and survive rejoin", async () => {
+  owner = await login();
+  const account = ok(await req("GET", "/auth/me"));
+  const initial = ok(await req("GET", "/physics/avatar"));
+  assert.equal(initial.revision, 0);
+  const world = await create(),
+    otherWorld = await create();
+  const first = await connect(world.scenes[0].id),
+    second = await connect(otherWorld.scenes[0].id);
+  const h1 = await first.next("welcome"),
+    h2 = await second.next("welcome");
+  assert.equal(h1.frame.players[0].appearance.name, account.name);
+  const share = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: false,
+    }),
+  );
+  const guestCookie = await login(),
+    visitor = await connect(world.scenes[0].id, guestCookie, share.shareToken);
+  const vh = await visitor.next("welcome");
+  const other = await createApplication(config);
+  const avatar = { form: "catbot", accent: "#6F9FC4", hat: "beret" };
+  try {
+    const response = await other
+      .getHttpAdapter()
+      .getInstance()
+      .inject({
+        method: "PUT",
+        url: "/api/physics/avatar",
+        headers: { origin, cookie: owner },
+        payload: { avatar, expectedRevision: 0 },
+      });
+    const saved = ok(response);
+    assert.equal(saved.revision, 1);
+    for (const [socket, id] of [
+      [first, h1.you],
+      [second, h2.you],
+      [visitor, h1.you],
+    ]) {
+      const frame = await socket.next("frame", (e) =>
+        e.frame.players.some((p) => p.id === id && p.appearance.revision === 1),
+      );
+      assert.equal(
+        frame.frame.players.find((p) => p.id === id).appearance.avatar.form,
+        "catbot",
+      );
+    }
+    const ownVisitor = (
+      await visitor.next("frame", (e) =>
+        e.frame.players.some((p) => p.id === vh.you),
+      )
+    ).frame.players.find((p) => p.id === vh.you);
+    assert.equal(ownVisitor.appearance.revision, 0);
+    assert.equal(
+      ok(await req("GET", "/physics/avatar", undefined, guestCookie)).avatar
+        .form,
+      "foxbot",
+    );
+    assert.equal(
+      (await req("PUT", "/physics/avatar", { avatar, expectedRevision: 0 }))
+        .statusCode,
+      409,
+    );
+    assert.equal(
+      (
+        await req("PUT", "/physics/avatar", {
+          avatar: { ...avatar, hat: "copter" },
+          expectedRevision: 1,
+        })
+      ).statusCode,
+      403,
+    );
+    assert.equal(
+      (
+        await req("PUT", "/physics/avatar", {
+          avatar: { ...avatar, scale: 0 },
+          expectedRevision: 1,
+        })
+      ).statusCode,
+      400,
+    );
+    assert.equal(
+      (
+        await req(
+          "PUT",
+          "/physics/avatar",
+          { avatar, expectedRevision: 1, userId: account.id },
+          guestCookie,
+        )
+      ).statusCode,
+      400,
+    );
+    assert.equal(
+      (await req("GET", "/physics/avatar", undefined, "")).statusCode,
+      401,
+    );
+    first.ws.close();
+    await first.closed;
+    const reconnect = await connect(world.scenes[0].id),
+      hello = await reconnect.next("welcome");
+    assert.deepEqual(
+      hello.frame.players.find((p) => p.id === hello.you).appearance.avatar,
+      saved.avatar,
+    );
+    reconnect.ws.close();
+    await reconnect.closed;
+  } finally {
+    await other.close();
+    for (const socket of [first, second, visitor]) socket.ws.close();
+    await Promise.all([first.closed, second.closed, visitor.closed]);
+  }
+});
+
+test("avatar hats require account inventory and simultaneous saves cannot overwrite one another", async () => {
+  owner = await login();
+  const account = ok(await req("GET", "/auth/me"));
+  await pool.query(
+    "INSERT INTO growth_journals(user_id,stars,counts,done,deeds) VALUES($1,5,'{}','{}','[]')",
+    [account.id],
+  );
+  const outfit = { form: "pandabot", accent: "#c989b4", hat: "starcrown" };
+  assert.equal(
+    (
+      await req("PUT", "/physics/avatar", {
+        avatar: outfit,
+        expectedRevision: 0,
+      })
+    ).statusCode,
+    403,
+  );
+  const key = randomUUID();
+  const bought = ok(
+    await req("POST", "/inventory/act", {
+      idempotencyKey: key,
+      action: { op: "buy", itemId: "hat-starcrown" },
+    }),
+  );
+  assert.equal(bought.stars, 2);
+  const responses = await Promise.all([
+    req("PUT", "/physics/avatar", { avatar: outfit, expectedRevision: 0 }),
+    req("PUT", "/physics/avatar", {
+      avatar: { ...outfit, form: "catbot" },
+      expectedRevision: 0,
+    }),
+  ]);
+  assert.deepEqual(responses.map((r) => r.statusCode).sort(), [200, 409]);
+  assert.equal(ok(await req("GET", "/physics/avatar")).revision, 1);
+  const replay = ok(
+    await req("POST", "/inventory/act", {
+      idempotencyKey: key,
+      action: { op: "buy", itemId: "hat-starcrown" },
+    }),
+  );
+  assert.equal(replay.stars, 2);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*) AS n FROM inventory_items WHERE user_id=$1 AND item_id='hat-starcrown'",
+        [account.id],
+      )
+    ).rows[0].n,
+    "1",
+  );
+});

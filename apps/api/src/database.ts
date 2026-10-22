@@ -5,6 +5,7 @@ export type AccessChange =
   | { kind: "session"; id: string; expiresAt?: string | null }
   | { kind: "physics"; id: string; revision: number }
   | { kind: "world"; id: string; token: string | null }
+  | { kind: "avatar"; id: string }
   | { kind: "unavailable" };
 @Injectable()
 export class Database implements OnModuleDestroy {
@@ -46,7 +47,7 @@ export class Database implements OnModuleDestroy {
         return;
       }
       if (
-        !["session", "physics", "world"].includes(event.kind) ||
+        !["session", "physics", "world", "avatar"].includes(event.kind) ||
         !("id" in event) ||
         typeof event.id !== "string"
       )
