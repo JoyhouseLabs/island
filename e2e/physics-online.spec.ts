@@ -1966,3 +1966,91 @@ for (const mobile of [false, true]) {
     }
   });
 }
+
+for (const mobile of [false, true])
+  test(`main island shared terrain, jump, save and scene round-trip (${mobile ? "mobile" : "desktop"})`, async ({
+    page,
+  }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    expect(
+      (
+        await page.request.post("/api/auth/development", {
+          headers: { origin: "http://127.0.0.1:5207" },
+          data: { name: `island_${randomUUID().slice(0, 12)}` },
+        })
+      ).ok(),
+    ).toBe(true);
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    await page.goto("/physics/online");
+    await page
+      .getByRole("button", { name: "创建物理世界", exact: true })
+      .click();
+    await expect(page.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 1 人",
+    );
+    await page
+      .getByRole("button", { name: "主岛 · 开辟", exact: true })
+      .click();
+    await expect(page).toHaveURL(/scene=island/);
+    await expect(page.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 1 人",
+    );
+    await expect
+      .poll(async () => (await state()).scene.template.id)
+      .toBe("core:island");
+    await expect
+      .poll(async () => (await state()).predicted.grounded)
+      .toBe(true);
+    const before = (await state()).predicted.position;
+    if (mobile) {
+      const jump = page.getByRole("button", { name: "跳跃", exact: true });
+      await jump.dispatchEvent("pointerdown", { pointerId: 1 });
+      await expect
+        .poll(async () => (await state()).predicted.position.y)
+        .toBeGreaterThan(before.y + 0.6);
+      await jump.dispatchEvent("pointerup", { pointerId: 1 });
+    } else {
+      await page.keyboard.down("Space");
+      await expect
+        .poll(async () => (await state()).predicted.position.y)
+        .toBeGreaterThan(before.y + 0.6);
+      await page.keyboard.up("Space");
+    }
+    await expect
+      .poll(async () => (await state()).predicted.grounded)
+      .toBe(true);
+    await page.getByRole("button", { name: "保存世界", exact: true }).click();
+    await expect(page.getByTestId("physics-save-status")).toContainText(
+      "已保存",
+    );
+    await page.reload();
+    await expect(page.getByTestId("physics-save-status")).toContainText(
+      "已恢复保存",
+    );
+    await expect
+      .poll(async () => (await state()).scene.template.id)
+      .toBe("core:island");
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: `.local/physics-main-island-${mobile ? "mobile" : "desktop"}.png`,
+    });
+    await page.getByRole("button", { name: "物理游乐场", exact: true }).click();
+    await expect(page).toHaveURL(/scene=playground/);
+    await expect
+      .poll(async () => (await state()).scene.template.id)
+      .toBe("core:playground");
+    await page.getByRole("button", { name: "主岛", exact: true }).click();
+    await expect
+      .poll(async () => (await state()).scene.template.id)
+      .toBe("core:island");
+    expect(errors).toEqual([]);
+  });

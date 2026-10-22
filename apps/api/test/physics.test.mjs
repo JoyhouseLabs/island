@@ -2110,7 +2110,7 @@ test("registered scenes open idempotently and isolate leases, layouts, checkpoin
   assert.equal((await req("POST", path, {}, guest)).statusCode, 404);
   assert.equal((await req("POST", path, {}, "")).statusCode, 401);
   assert.equal(
-    (await req("POST", `/physics/worlds/${world.id}/scenes/island`, {}))
+    (await req("POST", `/physics/worlds/${world.id}/scenes/not-registered`, {}))
       .statusCode,
     404,
   );
@@ -2568,4 +2568,93 @@ test("terrain template reset removes only obsolete yards and returns paid invent
     await c.query("ROLLBACK");
     c.release();
   }
+});
+
+test("main island template runs in the authority, saves construction and restores through a same-template bundle", async () => {
+  owner = await login();
+  const world = await create();
+  const opened = ok(
+    await req("POST", `/physics/worlds/${world.id}/scenes/island`, {}),
+  );
+  const sceneId = opened.scenes.find((s) => s.key === "island").id;
+  const host = await connect(sceneId),
+    hello = await host.next("welcome");
+  assert.equal(hello.scene.template.id, "core:island");
+  assert.equal(hello.scene.template.version, 1);
+  assert.equal(hello.scene.terrain.length, 16);
+  assert.equal(
+    hello.scene.objects.filter((o) => o.infrastructureKey?.startsWith("house-"))
+      .length,
+    5,
+  );
+  await host.next("frame", (e) =>
+    e.frame.players.some((p) => p.id === hello.you && p.grounded),
+  );
+  await acquire(host);
+  const edit = placeBlock();
+  edit.operation.object.position = { x: -20, y: 6.3, z: 34 };
+  host.send({ type: "edit", edit });
+  await host.next("edited", (e) => e.commandId === edit.commandId);
+  const requestId = randomUUID();
+  host.send({ type: "save", requestId });
+  await host.next("saved", (e) => e.requestId === requestId);
+  const pack = ok(
+    await req(
+      "GET",
+      `/physics/scenes/${sceneId}/export?connectionId=${hello.you}`,
+    ),
+  );
+  assert.equal(
+    pack.scene.objects.some((o) => o.id === edit.operation.object.id),
+    true,
+  );
+  const targetWorld = await create();
+  const targetMeta = ok(
+    await req("POST", `/physics/worlds/${targetWorld.id}/scenes/island`, {}),
+  );
+  const targetId = targetMeta.scenes.find((s) => s.key === "island").id;
+  const target = await connect(targetId),
+    targetHello = await target.next("welcome");
+  await acquire(target);
+  const invalid = structuredClone(pack);
+  invalid.scene.definitions[0].parts[0].position.x++;
+  assert.equal(
+    (
+      await req("POST", `/physics/scenes/${targetId}/import`, {
+        connectionId: targetHello.you,
+        commandId: randomUUID(),
+        expectedRevision: 1,
+        bundle: invalid,
+      })
+    ).json().error.code,
+    "INVALID_BUNDLE",
+  );
+  ok(
+    await req("POST", `/physics/scenes/${targetId}/import`, {
+      connectionId: targetHello.you,
+      commandId: randomUUID(),
+      expectedRevision: 1,
+      bundle: pack,
+    }),
+  );
+  target.ws.close();
+  await target.closed;
+  const restored = await connect(targetId),
+    saved = await restored.next("welcome");
+  assert.deepEqual(saved.scene.terrain, hello.scene.terrain);
+  assert.equal(
+    saved.scene.objects.filter((o) => !o.infrastructureKey).length,
+    1,
+  );
+  assert.equal(
+    saved.scene.objects.filter((o) => o.infrastructureKey).length,
+    hello.scene.objects.length,
+  );
+  assert.equal(
+    (await pool.query("SELECT 1 FROM worlds WHERE id=$1", [world.id])).rowCount,
+    0,
+  );
+  restored.ws.close();
+  host.ws.close();
+  await Promise.all([restored.closed, host.closed]);
 });

@@ -191,6 +191,9 @@ importers:
       '@island/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@island/world-core':
+        specifier: workspace:*
+        version: link:../world-core
 
   open/packages/world-core:
     dependencies:
