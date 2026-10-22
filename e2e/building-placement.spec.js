@@ -1,8 +1,10 @@
 import { test, chromium, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
-test("three-dimensional previews, named materials and actual ground/platform placement", async () => {
-  const origin = "http://127.0.0.1:5193";
+test("three-dimensional previews, named materials and actual ground/platform placement", async ({
+  baseURL,
+}) => {
+  const origin = baseURL;
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
@@ -56,9 +58,10 @@ test("three-dimensional previews, named materials and actual ground/platform pla
     );
     await page.goto(origin + "/library?buildingCheck=1&world=" + parent.id);
     const panel = page.getByLabel("建造与整理"),
-      confirm = panel.getByRole("button", { name: "确认放置", exact: true });
+      confirm = panel.getByRole("button", { name: "放置", exact: true });
     await page.getByRole("button", { name: "布置书屋", exact: true }).click();
     await page.getByRole("button", { name: "装置", exact: true }).click();
+    await panel.getByRole("button", { name: "展开物件与说明" }).click();
     await expect(panel.locator(".item-preview canvas")).toBeVisible();
     await panel
       .getByRole("group", { name: "摆什么" })
@@ -67,6 +70,10 @@ test("three-dimensional previews, named materials and actual ground/platform pla
     await expect(panel.getByLabel("所选物件说明")).toContainText(
       "带支架的立体小牌",
     );
+    await page.keyboard.press("r");
+    await expect(
+      panel.getByRole("button", { name: "旋转，当前朝向 90 度" }),
+    ).toBeVisible();
     await page.screenshot({ path: ".local/placement-3d-panel.png" });
     await expect
       .poll(() =>
@@ -85,9 +92,11 @@ test("three-dimensional previews, named materials and actual ground/platform pla
           ).buildingDiagnostics.project(x, y, z),
         [x, y, z],
       );
-      await page
-        .locator(".scene canvas")
-        [double ? "dblclick" : "click"]({ position });
+      if (double) await page.locator(".scene canvas").click({ position });
+      else {
+        const box = await page.locator(".scene canvas").boundingBox();
+        await page.mouse.move(box.x + position.x, box.y + position.y);
+      }
     };
     await panel.getByRole("button", { name: "定位绿色建造区" }).click();
     await expect(
@@ -96,7 +105,7 @@ test("three-dimensional previews, named materials and actual ground/platform pla
     await page.waitForTimeout(200);
     await pick(8.5, 0.08, -20.5);
     await expect(panel.getByRole("status")).toContainText("不在绿色建造区内");
-    await expect(confirm).toHaveCount(0);
+    await expect(confirm).toBeDisabled();
     await pick(8.5, 0.08, -20.5, true);
     expect(
       (await api("GET", `/worlds/${room.id}`)).snapshot.devices ?? [],
@@ -120,6 +129,7 @@ test("three-dimensional previews, named materials and actual ground/platform pla
       x: 24.5,
       y: 0,
       z: -15.5,
+      rotation: 1,
       support: { type: "ground" },
     });
     await panel.getByRole("button", { name: "展开物件与说明" }).click();
@@ -143,7 +153,9 @@ test("three-dimensional previews, named materials and actual ground/platform pla
     expect(saved.placement.y).toBe(1);
     expect(saved.placement.support.type).toBe("blockTop");
     await page.reload();
+    await page.getByRole("button", { name: "布置书屋", exact: true }).click();
     await page.getByRole("button", { name: "建造", exact: true }).click();
+    await panel.getByRole("button", { name: "展开物件与说明" }).click();
     for (const [name, description] of [
       ["石块", "不透明的实心石块"],
       ["木块", "带木纹的实心方块"],
@@ -171,8 +183,7 @@ test("three-dimensional previews, named materials and actual ground/platform pla
     );
     const canvasBox = await page.locator(".scene canvas").boundingBox();
     await page.touchscreen.tap(canvasBox.x + tap.x, canvasBox.y + tap.y);
-    await page.waitForTimeout(90);
-    await page.touchscreen.tap(canvasBox.x + tap.x, canvasBox.y + tap.y);
+    await confirm.click();
     await expect
       .poll(async () =>
         (

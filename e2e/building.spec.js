@@ -5,8 +5,10 @@ import {
 import { test, chromium, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-test("build placement, seven-entry notebook, lost response, conflict merge and local recovery", async () => {
-  const origin = "http://127.0.0.1:5193";
+test("build placement, seven-entry notebook, lost response, conflict merge and local recovery", async ({
+  baseURL,
+}) => {
+  const origin = baseURL;
   const b = await chromium.launch({ channel: "chrome", headless: true });
   const context = await b.newContext({
       viewport: { width: 1440, height: 1000 },
@@ -88,9 +90,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
         .buildingDiagnostics;
       return p.project(24.5, 0.08, -15.5);
     });
-    await page
-      .locator(".scene canvas")
-      .dblclick({ position: spot, force: true });
+    await page.locator(".scene canvas").click({ position: spot, force: true });
     await expect
       .poll(
         async () => {
@@ -120,9 +120,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
         { timeout: 10000 },
       )
       .toBe(0);
-    await page
-      .locator(".scene canvas")
-      .dblclick({ position: spot, force: true });
+    await page.locator(".scene canvas").click({ position: spot, force: true });
     await expect
       .poll(
         async () => {
@@ -154,9 +152,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
           ).buildingDiagnostics.project(x, 0.08, -15.5),
         x,
       );
-      await page
-        .locator(".scene canvas")
-        .dblclick({ position: pos, force: true });
+      await page.locator(".scene canvas").click({ position: pos, force: true });
     };
     await placeCell(25.5);
     await expect(page.locator(".sync-pill")).toContainText("离线草稿", {
@@ -203,7 +199,8 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
       remote.revision,
     );
     await page.screenshot({ path: ".local/building-overview.png" });
-    await page.getByRole("button", { name: "作品", exact: true }).click();
+    await page.getByRole("button", { name: "完成布置", exact: true }).click();
+    await page.getByRole("button", { name: "我的作品", exact: true }).click();
     await expect(page.getByLabel("新作品标题")).toBeVisible();
     await page.getByLabel("新作品标题").fill("我的小屋笔记本");
     await page.getByRole("button", { name: "新建", exact: true }).click();
@@ -235,7 +232,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
     if (entries.items.length !== 7) throw Error("entries not saved");
     await page.getByLabel("作品正文").fill("离线未提交草稿");
     await page.reload();
-    await page.getByRole("button", { name: "作品", exact: true }).click();
+    await page.getByRole("button", { name: "我的作品", exact: true }).click();
     await page.getByRole("button", { name: /我的小屋笔记本.*已上架/ }).click();
     await expect(page.getByLabel("作品正文")).toHaveValue("离线未提交草稿");
     // A committed response is deliberately lost; retry must not append twice.
@@ -254,7 +251,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
       "离线或网络中断",
     );
     await page.reload();
-    await page.getByRole("button", { name: "作品", exact: true }).click();
+    await page.getByRole("button", { name: "我的作品", exact: true }).click();
     await page.getByRole("button", { name: /我的小屋笔记本.*已上架/ }).click();
     await expect
       .poll(async () => {

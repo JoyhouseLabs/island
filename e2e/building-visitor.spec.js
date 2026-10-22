@@ -1,9 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-const origin = "http://127.0.0.1:5193";
 test("four device labels open; visitors see published text only; revoked links stop content reads", async ({
   browser,
+  baseURL,
 }) => {
+  const origin = baseURL;
   const host = await browser.newContext({
       baseURL: origin,
       viewport: { width: 1440, height: 1000 },
