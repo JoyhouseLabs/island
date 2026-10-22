@@ -1217,3 +1217,148 @@ for (const mobile of [false, true])
       await context.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`creator lighting keeps versioned emitters and night preview (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      ...(mobile
+        ? {
+            viewport: { width: 390, height: 844 },
+            hasTouch: true,
+            isMobile: true,
+          }
+        : {}),
+    });
+    const login = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `lights_${randomUUID().slice(0, 12)}` },
+    });
+    expect(login.ok()).toBe(true);
+    const page = await context.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const click = async (name: string) => {
+      const button = page.getByRole("button", { name, exact: true });
+      if (mobile) await button.tap();
+      else await button.click();
+    };
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    const locate = async (x: string, z: string) => {
+      await page
+        .getByRole("spinbutton", { name: "布置 X", exact: true })
+        .fill(x);
+      await page
+        .getByRole("spinbutton", { name: "布置 Z", exact: true })
+        .fill(z);
+    };
+    try {
+      await page.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      await click("布置家园");
+      await click("物品工坊");
+      await click("新建灯");
+      const workshop = page.getByRole("dialog", { name: "物品工坊" });
+      await expect(
+        workshop.getByLabel("让作品发光", { exact: true }),
+      ).toBeChecked();
+      await expect(
+        workshop.getByLabel("夜晚预览", { exact: true }),
+      ).toBeChecked();
+      await workshop
+        .getByRole("spinbutton", { name: "灯光亮度", exact: true })
+        .fill("31");
+      await expect(
+        workshop.getByRole("button", { name: "保存作品", exact: true }),
+      ).toBeDisabled();
+      await workshop
+        .getByRole("spinbutton", { name: "灯光亮度", exact: true })
+        .fill("24");
+      await workshop.getByLabel("光色", { exact: true }).fill("#ffc76b");
+      await page.screenshot({
+        path: `.local/physics-lamp-workshop-${mobile ? "mobile" : "desktop"}.png`,
+      });
+      await click("保存作品");
+      await expect(workshop.getByText(/作品已保存 · 版本 1/)).toBeVisible();
+      await click("摆放已保存版本");
+      await locate("8", "7");
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(2);
+      await click("物品工坊");
+      await click("编辑 我的暖光灯 · v1");
+      await expect(workshop.getByLabel("光色", { exact: true })).toHaveValue(
+        "#ffc76b",
+      );
+      await click("删除部件"); // Opening a saved lamp selects its base, leaving bulb intact.
+      // Restore by explicitly reopening the saved version; deleting the emitter clears its light.
+      await click("编辑 我的暖光灯 · v1");
+      await workshop
+        .getByRole("combobox", { name: "选中部件", exact: true })
+        .selectOption("bulb");
+      await click("删除部件");
+      await expect(
+        workshop.getByLabel("让作品发光", { exact: true }),
+      ).not.toBeChecked();
+      await click("编辑 我的暖光灯 · v1");
+      await workshop.getByLabel("光色", { exact: true }).fill("#71bfff");
+      await workshop
+        .getByRole("spinbutton", { name: "灯光范围", exact: true })
+        .fill("8");
+      await click("保存作品");
+      await expect(workshop.getByText(/作品已保存 · 版本 2/)).toBeVisible();
+      await click("摆放已保存版本");
+      await locate("-8", "7");
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(3);
+      await click("完成布置");
+      await page.getByLabel("夜晚预览（仅自己）", { exact: true }).check();
+      await page.screenshot({
+        path: `.local/physics-lamp-world-${mobile ? "mobile" : "desktop"}.png`,
+      });
+      const before = await state();
+      const defs = before.scene.definitions
+        .filter((d: { light?: unknown }) => d.light)
+        .sort(
+          (a: { version: number }, b: { version: number }) =>
+            a.version - b.version,
+        );
+      expect(
+        defs.map((d: { light: { color: string } }) => d.light.color),
+      ).toEqual(["#ffc76b", "#71bfff"]);
+      await page.reload();
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      const after = await state();
+      expect(
+        after.scene.definitions.filter((d: { light?: unknown }) => d.light),
+      ).toEqual(
+        before.scene.definitions.filter((d: { light?: unknown }) => d.light),
+      );
+      expect(
+        after.scene.objects.filter(
+          (o: { definitionId: string }) => o.definitionId === defs[0].id,
+        ),
+      ).toHaveLength(2);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import {
   furnitureCatalog,
+  physicsCreationAbilities,
   objectDefinitionSchema,
   savePhysicsCreationSchema,
   type ObjectDefinition,
@@ -118,7 +119,7 @@ export class PhysicsAssets {
         version,
         source: "creation",
         ...p.blueprint,
-        abilities: p.blueprint.bodyType === "dynamic" ? ["grabbable"] : [],
+        abilities: physicsCreationAbilities(p.blueprint),
       });
       const row = (
         await c.query(

@@ -1529,13 +1529,13 @@ test("portable bundles copy authored definitions and text atomically but cannot 
   owner = await login();
   const sourceOwner = owner;
   await fundTestWallet();
-  const { physicsTableTemplate } = await import("@island/contracts");
+  const { physicsLampTemplate } = await import("@island/contracts");
   const creation = ok(
     await req("POST", "/physics/creations", {
       id: randomUUID(),
       expectedVersion: 0,
       idempotencyKey: randomUUID(),
-      blueprint: physicsTableTemplate(),
+      blueprint: physicsLampTemplate(),
     }),
   );
   const text = ok(
@@ -1643,6 +1643,10 @@ test("portable bundles copy authored definitions and text atomically but cannot 
     "包内正文",
   );
   assert.equal(ok(await req("GET", "/physics/creations")).items.length, 1);
+  assert.deepEqual(
+    ok(await req("GET", "/physics/creations")).items[0].definition.light,
+    creation.definition.light,
+  );
   assert.equal(ok(await req("GET", "/physics/texts")).items.length, 1);
   const denied = await req("POST", `/physics/scenes/${targetId}/import`, {
     connectionId: targetHello.you,
@@ -1781,4 +1785,132 @@ test("bundle database rollback and uncertain COMMIT retain one whole recoverable
   );
   again.ws.close();
   await again.closed;
+});
+
+test("light configuration is immutable and shared room budget survives reload and removal", async () => {
+  const { physicsLampTemplate } = await import("@island/contracts");
+  owner = await login();
+  const request = {
+    id: randomUUID(),
+    expectedVersion: 0,
+    idempotencyKey: randomUUID(),
+    blueprint: physicsLampTemplate(),
+  };
+  for (const patch of [
+    { partId: "missing" },
+    { intensity: 31 },
+    { distance: 13 },
+  ]) {
+    const bad = structuredClone(request);
+    Object.assign(bad.blueprint.light, patch);
+    assert.equal(
+      (await req("POST", "/physics/creations", bad)).statusCode,
+      400,
+    );
+  }
+  const first = ok(await req("POST", "/physics/creations", request));
+  assert.deepEqual(first.definition.abilities, ["light"]);
+  assert.deepEqual(ok(await req("POST", "/physics/creations", request)), first);
+  await fundTestWallet();
+  const purchase = ok(
+    await req("POST", "/shop/purchase", {
+      itemId: "garden-lamp",
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const purchased = ok(await req("GET", "/physics/catalog")).shop.find(
+    (s) => s.itemId === "garden-lamp",
+  ).definition;
+  assert.deepEqual(purchased.abilities, ["light"]);
+  const world = await create(),
+    scene = world.scenes[0].id,
+    host = await connect(scene);
+  await host.next("welcome");
+  await acquire(host);
+  const positions = [
+    { x: 8, y: 0, z: 7 },
+    { x: -8, y: 0, z: 7 },
+    { x: 8, y: 0, z: -7 },
+    { x: -8, y: 0, z: -7 },
+  ];
+  const edits = [];
+  for (let i = 0; i < 4; i++) {
+    const edit = placeAsset(
+      i === 3 ? purchased : first.definition,
+      i === 3 ? purchase.instanceId : randomUUID(),
+      positions[i],
+      i + 1,
+    );
+    edits.push(edit);
+    host.send({ type: "edit", edit });
+    await host.next("edited", (e) => e.commandId === edit.commandId);
+  }
+  const fifth = placeAsset(
+    first.definition,
+    randomUUID(),
+    { x: 11, y: 0, z: 0 },
+    5,
+  );
+  host.send({ type: "edit", edit: fifth });
+  const rejected = await host.next(
+    "error",
+    (e) => e.requestId === fifth.commandId,
+  );
+  assert.match(rejected.message, /光源/);
+  const next = structuredClone(request);
+  next.expectedVersion = 1;
+  next.idempotencyKey = randomUUID();
+  next.blueprint.light.color = "#7acbff";
+  const second = ok(await req("POST", "/physics/creations", next));
+  assert.equal(second.version, 2);
+  host.ws.close();
+  await host.closed;
+  const peer = await connect(scene),
+    hello = await peer.next("welcome");
+  assert.deepEqual(
+    hello.scene.definitions.find((d) => d.id === first.definition.id).light,
+    first.definition.light,
+  );
+  assert.equal(
+    hello.scene.objects.filter((o) => o.definitionId === first.definition.id)
+      .length,
+    3,
+  );
+  assert.ok(hello.scene.objects.some((o) => o.id === purchase.instanceId));
+  await acquire(peer);
+  const remove = {
+    commandId: randomUUID(),
+    expectedRevision: 5,
+    operation: { type: "remove", objectId: edits[0].operation.object.id },
+  };
+  peer.send({ type: "edit", edit: remove });
+  await peer.next("edited", (e) => e.commandId === remove.commandId);
+  const replacement = placeAsset(
+    second.definition,
+    randomUUID(),
+    positions[0],
+    6,
+  );
+  peer.send({ type: "edit", edit: replacement });
+  await peer.next("edited", (e) => e.commandId === replacement.commandId);
+  const bundle = ok(
+    await req(
+      "GET",
+      `/physics/scenes/${scene}/export?connectionId=${hello.you}`,
+    ),
+  );
+  assert.deepEqual(
+    bundle.scene.definitions.find(
+      (d) => d.id === second.definition.id && d.version === 2,
+    ).light,
+    second.definition.light,
+  );
+  assert.deepEqual(
+    bundle.scene.definitions.find(
+      (d) => d.id === first.definition.id && d.version === 1,
+    ).light,
+    first.definition.light,
+  );
+  peer.ws.close();
+  await peer.closed;
 });

@@ -5,6 +5,7 @@ import {
   physicsBundleSchema,
   physicsSceneSchema,
   physicsCreationBlueprintSchema,
+  physicsCreationAbilities,
   objectDefinitionSchema,
   furnitureCatalog,
   PHYSICS_BUNDLE_BYTES,
@@ -178,12 +179,13 @@ export class PhysicsBundles {
         material: d.material,
         bodyType: d.bodyType,
         parts: d.parts,
+        ...(d.light ? { light: d.light } : {}),
       });
       if (
         !blueprint.success ||
         !isDeepStrictEqual(
           d.abilities,
-          d.bodyType === "dynamic" ? ["grabbable"] : [],
+          physicsCreationAbilities(blueprint.data),
         )
       )
         fail("导入作品不符合工坊几何规则");
