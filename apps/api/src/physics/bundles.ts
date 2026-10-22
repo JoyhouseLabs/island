@@ -164,7 +164,8 @@ export class PhysicsBundles {
       textMap = new Map<string, string>();
     const instances: Record<string, string> = {},
       definitions: Record<string, string> = {},
-      documents: Record<string, string> = {};
+      documents: Record<string, string> = {},
+      links: Record<string, string> = {};
     await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,106))", [
       user,
     ]);
@@ -310,6 +311,14 @@ export class PhysicsBundles {
             z: o.position.z + o.motion.offset.z * factor,
           };
         }
+        if (d.behavior?.kind === "door") {
+          if (
+            state.position.y < o.position.y - 1e-5 ||
+            state.position.y > o.position.y + d.behavior.travel + 1e-5
+          )
+            fail("门的保存姿态不在合法行程内");
+          position = { ...position, y: state.position.y };
+        }
         if (
           !near(state.position, position) ||
           !near(state.rotation, o.rotation)
@@ -339,12 +348,22 @@ export class PhysicsBundles {
       ...d,
       id: definitions[d.id] ?? d.id,
     }));
+    bundle.scene.links = bundle.scene.links.map((l) => ({
+      ...l,
+      id: (links[l.id] = randomUUID()),
+      from: { ...l.from, objectId: instances[l.from.objectId]! },
+      to: { ...l.to, objectId: instances[l.to.objectId]! },
+    }));
+    bundle.checkpoint.switches = bundle.checkpoint.switches.map((s) => ({
+      ...s,
+      id: instances[s.id]!,
+    }));
     bundle.scene.id = target.id;
     bundle.scene.name = target.name;
     return {
       scene: physicsSceneSchema.parse(bundle.scene),
       checkpoint: bundle.checkpoint,
-      mapping: { instances, definitions, documents },
+      mapping: { instances, definitions, documents, links },
     };
   }
 }

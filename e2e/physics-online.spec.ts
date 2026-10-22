@@ -1719,3 +1719,222 @@ for (const mobile of [false, true]) {
     }
   });
 }
+
+for (const mobile of [false, true]) {
+  test(`connected mechanisms persist signals and control doors and lights ${mobile ? "touch" : "desktop"}`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      ...(mobile
+        ? {
+            viewport: { width: 390, height: 844 },
+            isMobile: true,
+            hasTouch: true,
+          }
+        : {}),
+    });
+    const visitorContext = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+    });
+    for (const c of [context, visitorContext])
+      expect(
+        (
+          await c.request.post("/api/auth/development", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: { name: `wiring_${randomUUID().slice(0, 12)}` },
+          })
+        ).ok(),
+      ).toBe(true);
+    const { physicsLampTemplate } =
+      await import("../open/packages/contracts/dist/index.js");
+    const created = await context.request.post("/api/physics/creations", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: {
+        id: randomUUID(),
+        expectedVersion: 0,
+        idempotencyKey: randomUUID(),
+        blueprint: physicsLampTemplate(),
+      },
+    });
+    expect(created.ok()).toBe(true);
+    const lamp = await created.json();
+    const page = await context.newPage(),
+      visitor = await visitorContext.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    visitor.on("pageerror", (e) => errors.push(e.message));
+    const state = async (p = page) =>
+      JSON.parse((await p.getByTestId("physics-online-state").textContent())!);
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const settle = () => page.waitForTimeout(250);
+    const objectId = async (def: string) =>
+      (await state()).scene.objects.find(
+        (o: { definitionId: string }) => o.definitionId === def,
+      ).id;
+    const active = async (id: string, p = page) =>
+      (await state(p)).frame.behaviors.find((s: { id: string }) => s.id === id)
+        ?.active;
+    try {
+      await page.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await click("建造庭院 · 开辟");
+      await expect
+        .poll(async () => (await state()).scene.template.id)
+        .toBe("core:building-yard");
+      await click("布置家园");
+      await expect(
+        page.getByRole("button", { name: "完成布置", exact: true }),
+      ).toBeVisible();
+      let count = 1;
+      for (const [key, x, y, z] of [
+        ["core:switch", "0", "0", "5"],
+        ["core:door", "4", "0", "4"],
+        ["core:pressure", "-4", "0", "4"],
+        ["core:ball", "-4", "1.5", "4"],
+        [`${lamp.definition.id}@1`, "6", "0", "7"],
+      ]) {
+        await page
+          .getByRole("combobox", { name: "新增物品" })
+          .selectOption(key!);
+        await click("预览新物品");
+        for (const [axis, value] of [
+          ["X", x],
+          ["Y", y],
+          ["Z", z],
+        ])
+          await page
+            .getByRole("spinbutton", { name: `布置 ${axis}`, exact: true })
+            .fill(value!);
+        await click("确认布置");
+        await expect
+          .poll(async () => (await state()).scene.objects.length)
+          .toBe(++count);
+        await settle();
+      }
+      const sw = await objectId("core:switch"),
+        door = await objectId("core:door"),
+        plate = await objectId("core:pressure"),
+        ball = await objectId("core:ball"),
+        light = await objectId(lamp.definition.id);
+      await page.getByText("机关连接 · 0 条", { exact: true }).click();
+      let links = 0;
+      for (const [from, to] of [
+        [sw, door],
+        [plate, door],
+        [plate, light],
+      ]) {
+        if (links === 0) {
+          await page.getByRole("combobox",{name:"观察物品"}).selectOption(from);
+          await page.getByRole("combobox",{name:"观察物品"}).selectOption(to);
+          await expect(page.getByRole("combobox",{name:"机关信号来源"})).toHaveValue(from);
+          await expect(page.getByRole("combobox",{name:"机关控制目标"})).toHaveValue(to);
+        }
+        await page
+          .getByRole("combobox", { name: "机关信号来源" })
+          .selectOption(from);
+        await page
+          .getByRole("combobox", { name: "机关控制目标" })
+          .selectOption(to);
+        await click("连接机关");
+        await expect
+          .poll(async () => (await state()).scene.links.length)
+          .toBe(++links);
+        await settle();
+      }
+      await click("完成布置");
+      await expect.poll(() => active(plate)).toBe(true);
+      await expect.poll(() => active(light)).toBe(true);
+      await expect
+        .poll(
+          async () =>
+            (await state()).frame.bodies.find(
+              (b: { id: string }) => b.id === door,
+            ).position.y,
+        )
+        .toBeGreaterThan(2.4);
+      await page.getByRole("combobox", { name: "观察物品" }).selectOption(sw);
+      await click("拨动开关");
+      await expect.poll(() => active(sw)).toBe(true);
+      await click("布置家园");
+      await page.getByRole("combobox", { name: "观察物品" }).selectOption(ball);
+      await click("收起所选");
+      await expect
+        .poll(async () => (await state()).scene.objects.length)
+        .toBe(5);
+      await settle();
+      await click("完成布置");
+      await expect.poll(() => active(plate)).toBe(false);
+      await expect.poll(() => active(light)).toBe(false);
+      await expect.poll(() => active(door)).toBe(true);
+      await page.getByRole("combobox", { name: "观察物品" }).selectOption(sw);
+      await click("拨动开关");
+      await expect.poll(() => active(sw)).toBe(false);
+      await expect
+        .poll(
+          async () =>
+            (await state()).frame.bodies.find(
+              (b: { id: string }) => b.id === door,
+            ).position.y,
+        )
+        .toBeLessThan(0.01);
+      await click("拨动开关");
+      await expect.poll(() => active(sw)).toBe(true);
+      await click("保存世界");
+      await expect(page.getByTestId("physics-save-status")).toContainText(
+        "已保存",
+      );
+      await page.reload();
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      expect((await state()).scene.links).toHaveLength(3);
+      expect(await active(sw)).toBe(true);
+      await page.getByText("分享与互动", { exact: true }).click();
+      await page
+        .getByRole("checkbox", { name: "开放参观", exact: true })
+        .check();
+      await visitor.goto(
+        await page.getByRole("textbox", { name: "参观链接" }).inputValue(),
+      );
+      await expect(visitor.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 2 人",
+      );
+      expect(await active(sw, visitor)).toBe(true);
+      await visitor.getByText("机关连接 · 3 条", { exact: true }).click();
+      expect(
+        await visitor
+          .locator(".physics-controls")
+          .evaluate((el) => getComputedStyle(el).overflowY),
+      ).toBe("auto");
+      await visitor
+        .getByRole("combobox", { name: "观察物品" })
+        .selectOption(sw);
+      await expect(
+        visitor.getByRole("button", { name: "拨动开关", exact: true }),
+      ).toBeDisabled();
+      await page.getByText("分享与互动", { exact: true }).click();
+      await page.getByText("机关连接 · 3 条", { exact: true }).click();
+      await page.screenshot({
+        path: `.local/physics-mechanisms-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth,
+        ),
+      ).toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+      await visitorContext.close();
+    }
+  });
+}

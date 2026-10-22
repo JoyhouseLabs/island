@@ -50,7 +50,7 @@ export class PhysicsController {
           )
         : [],
       dynamicInteractions: !!this.config.physicsEnabled,
-      behaviors: false,
+      behaviors: !!this.config.physicsEnabled,
     };
   }
   @Get("scenes/:id/export") async exportScene(

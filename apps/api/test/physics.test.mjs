@@ -2344,3 +2344,148 @@ test("pre-release scene reset returns paid inventory while retaining accounts, b
     c.release();
   }
 });
+
+test("mechanism links commit atomically, share authoritative switch state and survive portable scene replacement", async () => {
+  owner = await login();
+  const world = await create();
+  const meta = ok(
+    await req("POST", `/physics/worlds/${world.id}/scenes/building-yard`, {}),
+  );
+  const sceneId = meta.scenes.find((s) => s.key === "building-yard").id;
+  const host = await connect(sceneId),
+    hello = await host.next("welcome");
+  await acquire(host);
+  const catalog = ok(await req("GET", "/physics/catalog"));
+  let revision = 1;
+  async function edit(operation) {
+    const request = {
+      commandId: randomUUID(),
+      expectedRevision: revision,
+      operation,
+    };
+    host.send({ type: "edit", edit: request });
+    await host.next("edited", (e) => e.commandId === request.commandId);
+    revision++;
+    await new Promise((r) => setTimeout(r, 250));
+    return request;
+  }
+  const sw = randomUUID(),
+    door = randomUUID();
+  for (const [id, definitionId, position] of [
+    [sw, "core:switch", { x: 0, y: 0, z: 5 }],
+    [door, "core:door", { x: 4, y: 0, z: 4 }],
+  ])
+    await edit(
+      placeAsset(
+        catalog.items.find((d) => d.id === definitionId),
+        id,
+        position,
+      ).operation,
+    );
+  const link = {
+    id: randomUUID(),
+    from: { objectId: sw, port: "signal" },
+    to: { objectId: door, port: "open" },
+  };
+  const added = await edit({ type: "link", link });
+  host.send({ type: "edit", edit: added });
+  await host.next("edited", (e) => e.commandId === added.commandId);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT layout->'links' AS links FROM physics_scenes WHERE id=$1",
+        [sceneId],
+      )
+    ).rows[0].links.length,
+    1,
+  );
+  const sharing = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: false,
+    }),
+  );
+  const viewer = await connect(sceneId, guest, sharing.shareToken);
+  await viewer.next("welcome");
+  const toggle = {
+    type: "toggle",
+    objectId: sw,
+    commandId: randomUUID(),
+    layoutRevision: revision,
+    sequence: 0,
+  };
+  viewer.send({ type: "command", command: toggle });
+  assert.equal(
+    (await viewer.next("error", (e) => e.requestId === toggle.commandId)).code,
+    "FORBIDDEN",
+  );
+  host.send({ type: "command", command: toggle });
+  assert.equal(
+    (await host.next("receipt", (r) => r.commandId === toggle.commandId)).ok,
+    true,
+  );
+  await viewer.next("frame", (e) =>
+    e.frame.behaviors?.some((b) => b.id === sw && b.active),
+  );
+  await host.next("frame", (e) =>
+    e.frame.bodies.some((b) => b.id === door && b.position.y > 1),
+  );
+  const pack = ok(
+    await req(
+      "GET",
+      `/physics/scenes/${sceneId}/export?connectionId=${hello.you}`,
+    ),
+  );
+  assert.deepEqual(pack.checkpoint.switches, [{ id: sw, on: true }]);
+  assert.equal(pack.scene.links.length, 1);
+  const other = await create(),
+    otherMeta = ok(
+      await req("POST", `/physics/worlds/${other.id}/scenes/building-yard`, {}),
+    );
+  const otherId = otherMeta.scenes.find((s) => s.key === "building-yard").id;
+  const target = await connect(otherId),
+    th = await target.next("welcome");
+  await acquire(target);
+  const imported = ok(
+    await req("POST", `/physics/scenes/${otherId}/import`, {
+      connectionId: th.you,
+      commandId: randomUUID(),
+      expectedRevision: 1,
+      bundle: pack,
+    }),
+  );
+  const stored = (
+    await pool.query(
+      "SELECT layout,checkpoint FROM physics_scenes WHERE id=$1",
+      [otherId],
+    )
+  ).rows[0];
+  const mapped = imported.mapping.instances;
+  assert.notEqual(stored.layout.links[0].id, link.id);
+  assert.equal(stored.layout.links[0].from.objectId, mapped[sw]);
+  assert.equal(stored.layout.links[0].to.objectId, mapped[door]);
+  assert.deepEqual(stored.checkpoint.switches, [{ id: mapped[sw], on: true }]);
+  await edit({ type: "remove", objectId: sw });
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT layout->'links' AS links, checkpoint->'switches' AS switches FROM physics_scenes WHERE id=$1",
+        [sceneId],
+      )
+    ).rows[0],
+    { links: [], switches: [] },
+  );
+  for (const c of [host, viewer, target]) {
+    c.ws.close();
+    await c.closed;
+  }
+  const again = await connect(otherId),
+    welcome = await again.next("welcome");
+  assert.equal(
+    welcome.frame.behaviors.find((s) => s.id === mapped[sw]).active,
+    true,
+  );
+  again.ws.close();
+  await again.closed;
+});

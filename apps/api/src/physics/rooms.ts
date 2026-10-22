@@ -661,7 +661,9 @@ export class PhysicsRooms {
             ? { requestId: parsed.requestId }
             : parsed.type === "edit"
               ? { requestId: parsed.edit.commandId }
-              : {}),
+              : parsed.type === "command" && parsed.command.type !== "input"
+                ? { requestId: parsed.command.commandId }
+                : {}),
         });
       })
       .finally(() => {
