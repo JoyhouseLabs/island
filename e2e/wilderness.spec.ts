@@ -10,6 +10,7 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
   await expect(page).toHaveURL(/\/dinosaur\/explore$/);
   const world = page.getByTestId("wilderness");
   await expect(world).toHaveAttribute("data-loaded", "25");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
   await expect(world).toHaveAttribute("data-chunk", "0,0");
   const canvas = page.locator("canvas");
   await expect(canvas).toHaveAttribute("data-geometries", /\d+/);
@@ -35,6 +36,19 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
   await page.screenshot({ path: ".local/wilderness-animal-card.png" });
   await page.getByRole("button", { name: "关闭观察" }).click();
   await page.screenshot({ path: ".local/wilderness-camp.png" });
+  await expect(canvas).toHaveAttribute("data-physics-regions", "25");
+  expect(
+    Number(await canvas.getAttribute("data-physics-colliders")),
+  ).toBeLessThanOrEqual(4096);
+  await expect(canvas).toHaveAttribute("data-grounded", "true");
+  const beforeJump = Number(await canvas.getAttribute("data-feet-y"));
+  await page.keyboard.down("Space");
+  await expect
+    .poll(async () => Number(await canvas.getAttribute("data-feet-y")))
+    .toBeGreaterThan(beforeJump + 0.6);
+  await page.keyboard.up("Space");
+  await expect(canvas).toHaveAttribute("data-grounded", "true");
+
   await page.keyboard.down("ShiftLeft");
   await page.keyboard.down("KeyW");
   // Traverse the zero boundary and two more chunks on the continuous north trail.
@@ -42,6 +56,7 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
   await page.keyboard.up("KeyW");
   await page.keyboard.up("ShiftLeft");
   await expect(world).toHaveAttribute("data-loaded", "25");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
   expect(
     Number(await canvas.getAttribute("data-geometries")),
   ).toBeLessThanOrEqual(450);
@@ -51,6 +66,7 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
   await page.reload();
   await expect(world).toHaveAttribute("data-chunk", "0,-3");
   await expect(world).toHaveAttribute("data-loaded", "25");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
   expect(
     Math.abs(Number(await world.getAttribute("data-z")) - savedZ),
   ).toBeLessThan(1);
@@ -67,9 +83,11 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
   await page.keyboard.up("KeyS");
   await page.keyboard.up("ShiftLeft");
   await expect(world).toHaveAttribute("data-loaded", "25");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
   await page.getByRole("button", { name: "回到营地", exact: true }).click();
   await expect(world).toHaveAttribute("data-z", "40.0");
   await expect(world).toHaveAttribute("data-loaded", "25");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
   await page.reload();
   await expect(world).toHaveAttribute("data-chunk", "0,0");
   await page.getByRole("button", { name: "返回恐龙公园", exact: true }).click();
@@ -86,6 +104,7 @@ test("mobile controls stop on release and exploration fits the viewport", async 
   await page.goto("/dinosaur/explore/");
   const world = page.getByTestId("wilderness");
   await expect(world).toHaveAttribute("data-loaded", "25");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
   const forward = page.getByRole("button", { name: "向前", exact: true });
   const box = (await forward.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -109,8 +128,53 @@ test("mobile controls stop on release and exploration fits the viewport", async 
   await page.screenshot({ path: ".local/wilderness-mobile-card.png" });
   await page.getByRole("button", { name: "关闭观察" }).click();
   await page.screenshot({ path: ".local/wilderness-mobile.png" });
+  const canvas = page.locator("canvas");
+  const beforeJump = Number(await canvas.getAttribute("data-feet-y"));
+  const jump = await page
+    .getByRole("button", { name: "跳跃", exact: true })
+    .boundingBox();
+  await page.mouse.move(jump!.x + jump!.width / 2, jump!.y + jump!.height / 2);
+  await page.mouse.down();
+  await expect
+    .poll(async () => Number(await canvas.getAttribute("data-feet-y")))
+    .toBeGreaterThan(beforeJump + 0.6);
+  await page.mouse.up();
+  await expect(canvas).toHaveAttribute("data-grounded", "true");
+
   await page.getByRole("button", { name: "回到营地", exact: true }).click();
   await expect(world).toHaveAttribute("data-z", "40.0");
+});
+
+test("out-of-range exploration restore offers a working return to camp", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/dinosaur/explore");
+  const world = page.getByTestId("wilderness");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
+  await page.getByRole("button", { name: "回到营地", exact: true }).click();
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((key) =>
+      key.startsWith("island-exploration-v2:guest:local:"),
+    );
+    if (!key) throw new Error("Missing local exploration journal");
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    saved.state.position = { chunk: { x: 999999, z: 0 }, x: 48, z: 40 };
+    localStorage.setItem(key, JSON.stringify(saved));
+  });
+  await page.reload();
+  await expect(
+    page.getByText("当前位置超过探索范围，请返回营地"),
+  ).toBeVisible();
+  await expect(world).toHaveAttribute("data-physics-ready", "false");
+  await page
+    .getByRole("button", { name: "重新从营地出发", exact: true })
+    .click();
+  await expect(world).toHaveAttribute("data-chunk", "0,0");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
+  await expect(page.locator("canvas")).toHaveAttribute("data-grounded", "true");
+  expect(errors).toEqual([]);
 });
 
 test("cloud discovery, offline recovery, second browser and revision conflict", async ({
@@ -137,6 +201,7 @@ test("cloud discovery, offline recovery, second browser and revision conflict", 
   await page.goto("/dinosaur/explore");
   const world = page.getByTestId("wilderness");
   await expect(world).toHaveAttribute("data-loaded", "25");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
   await page
     .getByRole("button", { name: /^观察.*新发现/ })
     .first()
@@ -154,6 +219,7 @@ test("cloud discovery, offline recovery, second browser and revision conflict", 
   const z = Number(await world.getAttribute("data-z"));
   await page.reload();
   await expect(world).toHaveAttribute("data-loaded", "25");
+  await expect(world).toHaveAttribute("data-physics-ready", "true");
   expect(Math.abs(Number(await world.getAttribute("data-z")) - z)).toBeLessThan(
     1,
   );
