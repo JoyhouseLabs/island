@@ -559,10 +559,12 @@ test("consistent complete export and atomic import remap every reference, reject
 });
 test("reading over 100 notes remains accessible and edition is explicit", async () => {
   const book = "qianziwen";
+  const inserted = Array.from({length:105},()=>randomUUID());
+  const seen = new Set();
   for (let i = 0; i < 105; i++)
     await pool.query(
-      "INSERT INTO book_notes(id,book_id,user_id,page,text) VALUES($1,$2,$3,1,$4)",
-      [randomUUID(), book, userId, `旧版 ${i}`],
+      "INSERT INTO book_notes(id,book_id,user_id,page,text,created_at) VALUES($1,$2,$3,1,$4,'2026-10-22T00:00:00.123456Z'::timestamptz + $5 * interval '1 microsecond')",
+      [inserted[i], book, userId, `旧版 ${i}`, i],
     );
   let cursor = null,
     count = 0;
@@ -574,10 +576,12 @@ test("reading over 100 notes remains accessible and edition is explicit", async 
       ),
     );
     assert.ok(r.notes.every((n) => n.locationKind));
+    for (const note of r.notes) seen.add(note.id);
     count += r.notes.length;
     cursor = r.nextCursor;
   } while (cursor);
   assert.ok(count >= 105);
+  assert.ok(inserted.every(id => seen.has(id)), "pagination preserves sub-millisecond notes");
   assert.equal(
     (await req("GET", "/books/nonexistent-private-book/notes")).statusCode,
     403,

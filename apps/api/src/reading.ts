@@ -79,9 +79,10 @@ export class ReadingService {
     if(!Number.isInteger(limit)||limit<1||limit>100)throw new ApiError(400,'INVALID_PAGE','每页数量无效。');
     let cursor:string[]|null=null;
     if(q.cursor){try{cursor=JSON.parse(Buffer.from(String(q.cursor),'base64url').toString());if(!Array.isArray(cursor)||cursor.length!==2||!Number.isFinite(Date.parse(cursor[0]!))||!/^[0-9a-f-]{36}$/.test(cursor[1]!))throw Error();}catch{throw new ApiError(400,'INVALID_CURSOR','分页位置无效。');}}
-    const {rows}=await this.db.pool.query(`SELECT n.*,u.id AS uid,u.name FROM book_notes n JOIN users u ON u.id=n.user_id WHERE n.book_id=$1 AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2,$3::uuid)) ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[bookId,cursor?.[0]??null,cursor?.[1]??null,limit+1]);
+    // Keep PostgreSQL microseconds in the cursor; JS Date truncates them and skips nearby notes.
+    const {rows}=await this.db.pool.query(`SELECT n.*,n.created_at::text AS cursor_time,u.id AS uid,u.name FROM book_notes n JOIN users u ON u.id=n.user_id WHERE n.book_id=$1 AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2,$3::uuid)) ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[bookId,cursor?.[0]??null,cursor?.[1]??null,limit+1]);
     const items=rows.slice(0,limit);
-    return {notes:items.map(r=>({id:r.id,bookId:r.book_id,page:r.page,text:r.text,createdAt:new Date(r.created_at).toISOString(),author:{id:r.uid,name:r.name},bookVersion:r.book_version,locationKind:r.location_kind})),nextCursor:rows.length>limit?Buffer.from(JSON.stringify([new Date(items.at(-1).created_at).toISOString(),items.at(-1).id])).toString('base64url'):null};
+    return {notes:items.map(r=>({id:r.id,bookId:r.book_id,page:r.page,text:r.text,createdAt:new Date(r.created_at).toISOString(),author:{id:r.uid,name:r.name},bookVersion:r.book_version,locationKind:r.location_kind})),nextCursor:rows.length>limit?Buffer.from(JSON.stringify([items.at(-1).cursor_time,items.at(-1).id])).toString('base64url'):null};
   }
 
   async createNote(
