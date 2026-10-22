@@ -1082,3 +1082,138 @@ for (const mobile of [false, true])
       await context.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`construction chunks preserve individual edits and checkpoints (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      ...(mobile
+        ? {
+            viewport: { width: 390, height: 844 },
+            hasTouch: true,
+            isMobile: true,
+          }
+        : {}),
+    });
+    await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `chunks_${randomUUID().slice(0, 12)}` },
+    });
+    const page = await context.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    async function position(x: number, z: number) {
+      await page
+        .getByRole("spinbutton", { name: "布置 X", exact: true })
+        .fill(String(x));
+      await page
+        .getByRole("spinbutton", { name: "布置 Z", exact: true })
+        .fill(String(z));
+    }
+    try {
+      await page.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      await click("布置家园");
+      for (const [i, x] of [8, 9, -8].entries()) {
+        await click("预览新物品");
+        await position(x, 7);
+        await click("确认布置");
+        await expect
+          .poll(async () => (await state()).frame.layoutRevision)
+          .toBe(i + 2);
+      }
+      await expect
+        .poll(async () => (await state()).blocks)
+        .toMatchObject({ blocks: 3, chunks: 2, colliders: 2, rebuilds: 3 });
+      const s = await state(),
+        a = s.scene.objects.find(
+          (o: any) => o.definitionId === "core:block" && o.position.x === 8,
+        ),
+        b = s.scene.objects.find(
+          (o: any) => o.definitionId === "core:block" && o.position.x === 9,
+        );
+      await page.getByRole("combobox", { name: "观察物品" }).selectOption(a.id);
+      await click("移动所选");
+      await position(8.25, 7);
+      await expect(page.getByTestId("physics-placement-preview")).toContainText(
+        "方块重叠",
+      );
+      await expect(
+        page.getByRole("button", { name: "确认布置", exact: true }),
+      ).toBeDisabled();
+      await click("取消预览");
+      await click("收起所选");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(5);
+      await expect
+        .poll(async () => (await state()).blocks.lastRebuilt)
+        .toEqual(["1:0:0"]);
+      await page.getByRole("combobox", { name: "观察物品" }).selectOption(b.id);
+      await click("移动所选");
+      await position(-7, 7);
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(6);
+      await expect
+        .poll(async () => (await state()).blocks)
+        .toMatchObject({
+          blocks: 2,
+          chunks: 1,
+          colliders: 1,
+          lastRebuilt: ["-1:0:0", "1:0:0"],
+        });
+      await page.reload();
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      await expect
+        .poll(async () => (await state()).blocks)
+        .toMatchObject({ blocks: 2, chunks: 1, colliders: 1 });
+      const restored = await state(),
+        poses = restored.scene.objects
+          .filter((o: any) => o.definitionId === "core:block")
+          .map((o: any) => o.position.x)
+          .sort((a: number, b: number) => a - b);
+      expect(poses).toEqual([-8, -7]);
+      const exported = await context.request.get(
+        `/api/physics/scenes/${restored.scene.id}/export?connectionId=${restored.you}`,
+      );
+      expect(exported.ok()).toBe(true);
+      const pack = await exported.json();
+      const ids = new Set(
+        pack.scene.objects
+          .filter((o: any) => o.definitionId === "core:block")
+          .map((o: any) => o.id),
+      );
+      expect(
+        pack.checkpoint.states
+          .filter((v: any) => ids.has(v.id))
+          .map((v: any) => v.position.x)
+          .sort((a: number, b: number) => a - b),
+      ).toEqual([-8, -7]);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

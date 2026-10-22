@@ -25,6 +25,7 @@
     "test:e2e:creation-interactions": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.creation-interactions.config.ts",
     "test:physics": "pnpm build:shared && vitest run open/packages/physics-core",
     "test:e2e:physics": "pnpm build && playwright test --config playwright.physics.config.ts",
+    "bench:physics-blocks": "pnpm build:shared && node scripts/benchmark-block-chunks.mjs .local/physics-block-benchmark.json",
     "bench:physics": "pnpm build:shared && node scripts/benchmark-physics.mjs .local/physics-benchmark.json",
     "test:physics-worker": "pnpm build:shared && pnpm --filter @island/api build && node --test apps/api/test/physics-worker.test.mjs",
     "test:e2e:physics-online": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.physics-online.config.ts"
