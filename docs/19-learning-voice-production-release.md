@@ -1,6 +1,6 @@
 # 学习中心、几何课程与语音上线记录
 
-2026-10-22，用户明确要求“我填了 key，全部上线”。本次发行编号 `20261022-learning-voice-v1`，范围为当前游戏客户端、NestJS API、管理台，以及已合入的恐龙公园外围动物、编号卡片与探索存档。
+2026-10-22，用户明确要求“我填了 key，全部上线”。本次发行编号 `20261022-learning-voice-v2`，范围为当前游戏客户端、NestJS API、管理台，以及已合入的恐龙公园外围动物、编号卡片与探索存档。
 
 ## 发布内容
 
@@ -25,3 +25,5 @@ CosyVoice HTTP 接口要求明确指定音色，参见 [阿里官方 HTTP 文档
 使用 `scripts/package-production.mjs` 打包 API/Web/admin 和开源客户端源码，`scripts/activate-full-production.sh` 先备份数据库、配置、管理台 systemd 与站点链接，再短暂停止两个 API 执行事务迁移，更新服务与前端链接。保留旧哈希静态资源以支持已打开页面。Nginx 根目录保持不变，不更改官网和授权网关。
 
 发布操作与线上检查结果将在实际完成后补充。
+
+首次发行包解压时，macOS AppleDouble 元数据 `._0001_initial.sql` 被旧迁移扫描器当作 SQL，导致 `08P01 invalid message format`。事务自动回滚、旧 API 自动恢复，线上 schema 保持到 0017。已收紧迁移文件名为四位编号 SQL，并在打包时禁用 macOS 元数据；使用新 v2 发行目录重试，不复用失败目录。失败前备份位于 `/var/backups/island/pre-20261022-learning-voice-v1-20261022T075120Z`。

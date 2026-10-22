@@ -11,7 +11,7 @@ try {
     "CREATE TABLE IF NOT EXISTS schema_migrations(name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())",
   );
   for (const name of readdirSync("packages/database/migrations")
-    .filter((n) => n.endsWith(".sql"))
+    .filter((n) => /^\d{4}_[a-z0-9_]+\.sql$/.test(n))
     .sort()) {
     if (
       (

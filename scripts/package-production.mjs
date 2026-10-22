@@ -6,7 +6,7 @@ const destination=process.argv[2];
 if(!destination)throw new Error('Usage: node scripts/package-production.mjs /absolute/new-release-directory');
 const root=resolve(destination);
 try{await stat(root);throw new Error('Output must not already exist');}catch(error){if(error.code!=='ENOENT')throw error;}
-const run=(command,args)=>{const r=spawnSync(command,args,{stdio:'inherit'});if(r.status!==0)throw new Error(`${command} failed`);};
+const run=(command,args)=>{const r=spawnSync(command,args,{stdio:'inherit',env:{...process.env,COPYFILE_DISABLE:'1'}});if(r.status!==0)throw new Error(`${command} failed`);};
 run('pnpm',['--filter','@island/api','deploy','--legacy','--prod',join(root,'apps/api')]);
 await mkdir(join(root,'scripts'),{recursive:true});
 await mkdir(join(root,'packages/database'),{recursive:true});
@@ -23,6 +23,6 @@ const pgVersions=(await readdir(join(nodeModules,'.pnpm'))).filter(n=>n.startsWi
 if(pgVersions.length!==1)throw new Error('Expected exactly one pg runtime package');
 await symlink(relative(nodeModules,join(nodeModules,'.pnpm',pgVersions[0],'node_modules/pg')),join(nodeModules,'pg'));
 await mkdir(join(root,'web/source'),{recursive:true});
-run('tar',['-czf',join(root,'web/source/island-open-20261021.tar.gz'),'--exclude=.git','--exclude=node_modules','--exclude=dist','--exclude=.env*','--exclude=.local','--exclude=test-results','-C','open','.']);
+run('tar',['--no-xattrs','-czf',join(root,'web/source/island-open-20261021.tar.gz'),'--exclude=.git','--exclude=node_modules','--exclude=dist','--exclude=.env*','--exclude=.local','--exclude=test-results','-C','open','.']);
 await writeFile(join(root,'RELEASE.json'),JSON.stringify({createdAt:new Date().toISOString(),node:'22.23.3',clientSource:'/source/island-open-20261021.tar.gz'},null,2));
 console.log('Prepared runtime and Web release:',root);
