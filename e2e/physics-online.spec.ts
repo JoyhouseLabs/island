@@ -1,0 +1,343 @@
+import { test, expect } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+test("two browsers share authoritative objects, save, reconnect and lose revoked access", async ({
+  browser,
+}) => {
+  const owner = await browser.newContext({ baseURL: "http://127.0.0.1:5207" }),
+    visitor = await browser.newContext({ baseURL: "http://127.0.0.1:5207" });
+  const errors: string[] = [];
+  for (const context of [owner, visitor]) {
+    const response = await context.request.post(
+      "http://127.0.0.1:5207/api/auth/development",
+      {
+        headers: { origin: "http://127.0.0.1:5207" },
+        data: { name: `online_${randomUUID().slice(0, 12)}` },
+      },
+    );
+    expect(response.ok()).toBe(true);
+  }
+  const host = await owner.newPage(),
+    guest = await visitor.newPage();
+  host.on("pageerror", (error) => errors.push(error.message));
+  guest.on("pageerror", (error) => errors.push(error.message));
+  const state = async (page: typeof host) =>
+    JSON.parse((await page.getByTestId("physics-online-state").textContent())!);
+  try {
+    await host.goto("/physics/online");
+    await host.getByRole("button", { name: "创建物理世界" }).click();
+    await expect(host.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 1 人",
+    );
+    await host.getByText("分享与互动", { exact: true }).click();
+    await host.getByRole("checkbox", { name: "开放参观", exact: true }).check();
+    const shareLink = host.getByRole("textbox", { name: "参观链接" });
+    await expect(shareLink).toBeVisible();
+    await host.getByRole("checkbox", { name: "允许物品互动" }).check();
+    await expect(
+      host.getByRole("checkbox", { name: "允许物品互动" }),
+    ).toBeEnabled();
+    await guest.goto(await shareLink.inputValue());
+    await expect(guest.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 2 人",
+    );
+    await expect(host.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 2 人",
+    );
+    await host.getByText("分享与互动", { exact: true }).click();
+    await host.bringToFront();
+    await host
+      .getByRole("combobox", { name: "观察物品" })
+      .selectOption({ label: "圆柱" });
+    await host.getByRole("button", { name: "拿起", exact: true }).click();
+    await expect(host.getByRole("status")).toContainText("再靠近");
+    await host.keyboard.down("w");
+    await host.keyboard.down("d");
+    await expect
+      .poll(
+        async () => {
+          const s = await state(host);
+          return s.frame.players.find((p: { id: string }) => p.id === s.you)
+            .position.z;
+        },
+        { intervals: [20] },
+      )
+      .toBeLessThan(4.0);
+    await host.keyboard.up("w");
+    await host.keyboard.up("d");
+    await writeFile(
+      ".local/physics-two-player-approach.json",
+      JSON.stringify(await state(host)),
+    );
+    await host.getByRole("button", { name: "拿起", exact: true }).click();
+    await expect(
+      host.getByRole("button", { name: "放下", exact: true }),
+    ).toBeEnabled();
+    const hostId = (await state(host)).you;
+    const targetId = await host
+      .getByRole("combobox", { name: "观察物品" })
+      .inputValue();
+    await expect
+      .poll(
+        async () =>
+          (await state(guest)).frame.players.find(
+            (p: { id: string }) => p.id === hostId,
+          )?.held,
+      )
+      .toBe(targetId);
+    await guest
+      .getByRole("combobox", { name: "观察物品" })
+      .selectOption({ label: "圆柱" });
+    await guest.getByRole("button", { name: "拿起", exact: true }).click();
+    await expect(guest.getByRole("status")).toContainText("其他人");
+    await host.getByRole("button", { name: "放下", exact: true }).click();
+    await expect(host.getByRole("status")).toHaveText("已放下");
+    await host.getByRole("button", { name: "保存世界" }).click();
+    await expect(host.getByTestId("physics-save-status")).toContainText(
+      "已保存",
+    );
+    await host.reload();
+    await expect(host.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 2 人",
+    );
+    await expect(host.getByTestId("physics-save-status")).toContainText(
+      "已恢复保存",
+    );
+    await host.getByText("分享与互动", { exact: true }).click();
+    await host
+      .getByRole("checkbox", { name: "开放参观", exact: true })
+      .uncheck();
+    await expect(guest.getByRole("status")).toContainText("参观链接已失效");
+    await expect(
+      guest.getByRole("button", { name: "拿起", exact: true }),
+    ).toBeDisabled();
+    await expect(host.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 1 人",
+    );
+    expect(errors).toEqual([]);
+    await host.screenshot({ path: ".local/physics-online-desktop.png" });
+  } finally {
+    await owner.close();
+    await visitor.close();
+  }
+});
+
+test("touch controls move and jump in a persisted online world", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    baseURL: "http://127.0.0.1:5207",
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await context.request.post("http://127.0.0.1:5207/api/auth/development", {
+    headers: { origin: "http://127.0.0.1:5207" },
+    data: { name: `touch_${randomUUID().slice(0, 12)}` },
+  });
+  const page = await context.newPage(),
+    errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const state = async () =>
+    JSON.parse((await page.getByTestId("physics-online-state").textContent())!);
+  try {
+    await page.goto("/physics/online");
+    await page.getByRole("button", { name: "创建物理世界" }).click();
+    await expect(page.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 1 人",
+    );
+    const initial = await state(),
+      start = initial.frame.players[0].position;
+    const cdp = await context.newCDPSession(page);
+    const button = page.getByRole("button", { name: "向前", exact: true });
+    await button.scrollIntoViewIfNeeded();
+    const box = (await button.boundingBox())!;
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    });
+    await page.waitForTimeout(500);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await expect
+      .poll(async () => {
+        const p = (await state()).frame.players[0].position;
+        return Math.hypot(p.x - start.x, p.z - start.z);
+      })
+      .toBeGreaterThan(0.5);
+    const jump = (await page
+      .getByRole("button", { name: "跳跃", exact: true })
+      .boundingBox())!;
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [
+        { x: jump.x + jump.width / 2, y: jump.y + jump.height / 2 },
+      ],
+    });
+    await expect
+      .poll(async () => (await state()).frame.players[0].position.y)
+      .toBeGreaterThan(1.3);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await cdp.detach();
+    await page.getByRole("button", { name: "保存世界" }).tap();
+    await expect(page.getByTestId("physics-save-status")).toContainText(
+      "已保存",
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({ path: ".local/physics-online-mobile.png" });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("100 ms message round trips with jitter and lost deltas recover a full baseline", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    baseURL: "http://127.0.0.1:5207",
+  });
+  await context.request.post("http://127.0.0.1:5207/api/auth/development", {
+    headers: { origin: "http://127.0.0.1:5207" },
+    data: { name: `network_${randomUUID().slice(0, 12)}` },
+  });
+  const page = await context.newPage(),
+    timers = new Set<ReturnType<typeof setTimeout>>();
+  let deltaCount = 0,
+    dropped = 0,
+    syncs = 0,
+    serial = 0;
+  await page.routeWebSocket("**/api/physics/scenes/*/socket*", (route) => {
+    const server = route.connectToServer();
+    const clocks = { up: 0, down: 0 };
+    function forward(side: "up" | "down", message: string | Buffer) {
+      const now = performance.now(),
+        delay = 35 + ((++serial * 17) % 31);
+      const due = Math.max(clocks[side] + 1, now + delay);
+      clocks[side] = due;
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        try {
+          (side === "up" ? server : route).send(message);
+        } catch {
+          /* socket closed during delay */
+        }
+      }, due - now);
+      timers.add(timer);
+    }
+    route.onMessage((message) => {
+      if (JSON.parse(String(message)).type === "sync") syncs++;
+      forward("up", message);
+    });
+    server.onMessage((message) => {
+      const value = JSON.parse(String(message));
+      // Deliberate application-message loss, not an assertion about TCP/IP
+      // packet-loss emulation. Baselines and receipts remain deliverable.
+      if (
+        value.type === "frame" &&
+        !value.frame.full &&
+        ++deltaCount % 100 === 0
+      ) {
+        dropped++;
+        return;
+      }
+      forward("down", message);
+    });
+  });
+  const state = async () =>
+    JSON.parse((await page.getByTestId("physics-online-state").textContent())!);
+  const latencies: number[] = [],
+    visibleLatencies: number[] = [];
+  try {
+    await page.goto("/physics/online");
+    await page.getByRole("button", { name: "创建物理世界" }).click();
+    await expect(page.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 1 人",
+    );
+    await page
+      .getByRole("combobox", { name: "观察物品" })
+      .selectOption({ label: "圆柱" });
+    await page.getByRole("button", { name: "拿起", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("再靠近");
+    await page.keyboard.down("w");
+    await page.keyboard.down("d");
+    await expect
+      .poll(async () => (await state()).frame.players[0].position.z, {
+        intervals: [20],
+      })
+      .toBeLessThan(4.0);
+    await page.keyboard.up("w");
+    await page.keyboard.up("d");
+    await writeFile(
+      ".local/physics-network-approach.json",
+      JSON.stringify(await state()),
+    );
+    for (let n = 0; n < 20; n++) {
+      const grab = n % 2 === 0;
+      const button = page.getByRole("button", {
+        name: grab ? "拿起" : "放下",
+        exact: true,
+      });
+      await expect(button).toBeEnabled();
+      await button.click();
+      await expect(page.getByRole("status")).toHaveText(
+        grab ? "已拿起" : "已放下",
+      );
+      await expect
+        .poll(async () => (await state()).lastVisibleActionMs)
+        .not.toBeNull();
+      const current = await state();
+      latencies.push(current.lastActionMs);
+      visibleLatencies.push(current.lastVisibleActionMs);
+      await page.waitForTimeout(350);
+    }
+    await expect.poll(() => deltaCount).toBeGreaterThanOrEqual(200);
+    await expect.poll(() => dropped).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => syncs).toBeGreaterThanOrEqual(2);
+    await expect(page.getByTestId("physics-online-status")).toHaveText(
+      "在线 · 1 人",
+    );
+    const sorted = [...latencies].sort((a, b) => a - b),
+      p95 = sorted[Math.ceil(sorted.length * 0.95) - 1]!;
+    await writeFile(
+      ".local/physics-network.json",
+      JSON.stringify(
+        {
+          model:
+            "35–65 ms each way, ordered messages, every 100th delta dropped",
+          samples: latencies.length,
+          confirmationP95Ms: p95,
+          visibleFeedbackP95Ms: [...visibleLatencies].sort((a, b) => a - b)[
+            Math.ceil(visibleLatencies.length * 0.95) - 1
+          ],
+          latenciesMs: latencies,
+          maxObservedCorrectionMeters: (await state()).maxCorrectionMeters,
+          inputToPredictedFrameMs: (await state()).inputVisibleMs,
+          deltaCount,
+          dropped,
+          syncs,
+        },
+        null,
+        2,
+      ),
+    );
+    expect(p95).toBeLessThan(200);
+    expect(
+      [...visibleLatencies].sort((a, b) => a - b)[
+        Math.ceil(visibleLatencies.length * 0.95) - 1
+      ],
+    ).toBeLessThan(200);
+  } finally {
+    for (const timer of timers) clearTimeout(timer);
+    await context.close();
+  }
+});

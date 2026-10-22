@@ -1,3 +1,6 @@
+import { PhysicsController } from "./physics/controller.js";
+import { PhysicsStore } from "./physics/store.js";
+import { PhysicsRooms } from "./physics/rooms.js";
 import { CreationsService, CreationsController } from "./creations.js";
 import { TrainingController, TrainingService } from "./training.js";
 import { CreditsService, CreditsController, AdminCreditsController } from "./credits.js";
@@ -124,6 +127,7 @@ class ErrorFilter implements ExceptionFilter {
 export async function createApplication(config: Config = loadConfig()) {
   @Module({
     controllers: [
+      PhysicsController,
       CapabilitiesController, SceneContentController,
       AuthController,
       LearningController,
@@ -144,6 +148,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ShopController, CreditsController, AdminCreditsController,
     ],
     providers: [
+      PhysicsStore, PhysicsRooms,
       SceneContentService,
       { provide: CONFIG, useValue: config },
       PresenceHub,
@@ -194,7 +199,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
+      if (req.url.startsWith("/api/physics") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&
@@ -209,16 +214,18 @@ export async function createApplication(config: Config = loadConfig()) {
     },
   );
   await app.init();
+  await app.get(Database).startRealtime();
   // Realtime presence rides on the raw fastify instance (Nest has no
   // controller there), so it must register after DI is live but before
   // ready(). The websocket plugin decorates the route handling itself.
-  await app.register(websocket);
+  await app.register(websocket, { options: { maxPayload: 4096 } });
   const rooms = registerPresence(fastify, {
     db: app.get(Database),
     auth: app.get(AuthService),
     config,
   });
   app.get(PresenceHub).bind(rooms);
+  app.get(PhysicsRooms).register(fastify);
   await fastify.ready();
   return app;
 }

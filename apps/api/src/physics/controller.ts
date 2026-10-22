@@ -1,0 +1,67 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Param,
+  Query,
+  Body,
+  Req,
+  Inject,
+} from "@nestjs/common";
+import type { FastifyRequest } from "fastify";
+import { AuthService } from "../auth.js";
+import { CONFIG, type Config } from "../config.js";
+import { PhysicsStore } from "./store.js";
+import { PhysicsRooms } from "./rooms.js";
+import { PHYSICS_RULES_VERSION, physicsBudgets } from "@island/contracts";
+
+@Controller("physics")
+export class PhysicsController {
+  constructor(
+    @Inject(PhysicsStore) private store: PhysicsStore,
+    @Inject(PhysicsRooms) private rooms: PhysicsRooms,
+    @Inject(AuthService) private auth: AuthService,
+    @Inject(CONFIG) private config: Config,
+  ) {}
+  @Get("config") configStatus() {
+    return {
+      enabled: !!this.config.physicsEnabled,
+      schemaVersion: 4,
+      physicsVersion: PHYSICS_RULES_VERSION,
+      budgets: physicsBudgets,
+      scenes: ["island"],
+      dynamicInteractions: !!this.config.physicsEnabled,
+      behaviors: false,
+    };
+  }
+  @Get("worlds") async list(@Req() req: FastifyRequest) {
+    return this.store.list((await this.auth.current(req)).id);
+  }
+  @Post("worlds") async create(
+    @Req() req: FastifyRequest,
+    @Body() body: unknown,
+  ) {
+    return this.store.create(await this.auth.current(req), body);
+  }
+  @Get("worlds/:id") async world(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Query("t") token?: string,
+  ) {
+    return this.store.world(id, (await this.auth.current(req)).id, token);
+  }
+  @Put("worlds/:id/sharing") async sharing(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const result = await this.store.sharing(
+      id,
+      (await this.auth.current(req)).id,
+      body,
+    );
+    await this.rooms.revokeWorld(id, result.accessRevision);
+    return result;
+  }
+}

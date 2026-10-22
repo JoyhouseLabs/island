@@ -226,7 +226,7 @@ export class WorldsService {
     const parsed = shareUpdateRequestSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "INVALID_SHARING", "分享设置无效。");
-    return this.db.transaction(async (c) => {
+    const result = await this.db.transaction(async (c) => {
       const row = (
         await c.query(
           "SELECT * FROM worlds WHERE id=$1 AND owner_id=$2 FOR UPDATE",
@@ -257,6 +257,8 @@ export class WorldsService {
       ).rows[0];
       return this.shareStatus(next);
     });
+    if (result.sharing === "private") this.presence.revokeVisitors(id);
+    return result;
   }
   async sharingStatus(id: string, owner: string) {
     const { rows } = await this.db.pool.query(

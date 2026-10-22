@@ -20,6 +20,7 @@ interface RoomConn {
   avatar: AvatarWire;
   /** The island's owner: the only connection whose agent frames relay. */
   host: boolean;
+  token?: string;
   socket: WebSocket;
   /** Last reported pose: replayed for late joiners, who would otherwise
    *  miss the one frame a standing-still player ever sends. */
@@ -54,6 +55,18 @@ export class RoomRegistry {
       if (conn.id !== exceptId && conn.socket.readyState === conn.socket.OPEN)
         conn.socket.send(JSON.stringify(message));
   }
+  closeAll() {
+    for (const room of this.rooms.values())
+      for (const conn of room.values())
+        conn.socket.close(1012, "ACCESS_CHANNEL_LOST");
+  }
+  revokeVisitors(worldId: string, validToken?: string | null) {
+    for (const [room, connections] of this.rooms)
+      if (room.startsWith(`${worldId}:`))
+        for (const conn of connections.values())
+          if (!conn.host && (!validToken || conn.token !== validToken))
+            conn.socket.close(4403, "SHARING_DISABLED");
+  }
   snapshot(room: string): PresencePlayer[] {
     return [...(this.rooms.get(room)?.values() ?? [])].map((c) => ({
       id: c.id,
@@ -80,10 +93,18 @@ export class PresenceHub {
   bind(registry: RoomRegistry) {
     this.registry = registry;
   }
+  revokeVisitors(worldId: string) {
+    this.registry?.revokeVisitors(worldId);
+  }
   /** Tell a room its world changed (owner save or visitor planting), so
    *  clients can refresh their snapshots. Silently ignored pre-bind. */
-  content(parent:string,scene:string,world:string,revision:number){
-    this.registry?.broadcast(`${parent}:${scene}`,{type:"content",world,scene,revision});
+  content(parent: string, scene: string, world: string, revision: number) {
+    this.registry?.broadcast(`${parent}:${scene}`, {
+      type: "content",
+      world,
+      scene,
+      revision,
+    });
   }
   notify(worldId: string, scene: string, revision: number) {
     this.registry?.broadcast(`${worldId}:${scene}`, {
@@ -147,6 +168,14 @@ async function resolveRoom(
  */
 export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
   const registry = new RoomRegistry();
+  const offAccess = deps.db.onAccessChange((event) => {
+    if (event.kind === "world") registry.revokeVisitors(event.id, event.token);
+    if (event.kind === "unavailable") registry.closeAll();
+  });
+  fastify.addHook("onClose", async () => {
+    offAccess();
+    registry.closeAll();
+  });
   fastify.get("/api/presence", { websocket: true }, (socket, req) => {
     let room: string | null = null,
       connId: string | null = null,
@@ -157,6 +186,16 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
       posTimes: number[] = [],
       alive = true,
       settled = false;
+    let sessionHash = "",
+      sessionExpires = 0,
+      expiry: NodeJS.Timeout | undefined;
+    const offRevocation = deps.auth.onSessionRevoked((hash, expiresAt) => {
+      if (
+        hash === sessionHash &&
+        (expiresAt === undefined || expiresAt !== sessionExpires)
+      )
+        close(4401, "SESSION_REVOKED");
+    });
     const finish = () => {
       if (settled) return;
       settled = true;
@@ -168,6 +207,12 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
     const cleanup = () => {
       finish();
       clearInterval(pinger);
+      clearTimeout(expiry);
+      offRevocation();
+      const pending = waiter;
+      waiter = null;
+      pending?.(null);
+      queued.length = 0;
       if (room && connId) {
         registry.leave(room, connId);
         registry.broadcast(room, { type: "leave", id: connId });
@@ -188,8 +233,11 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
     // arrive before a listener exists would be dropped by the emitter. So
     // queue everything through one dispatcher from the very first tick.
     const queued: Buffer[] = [];
-    let waiter: ((raw: Buffer) => void) | null = null;
+    let waiter: ((raw: Buffer | null) => void) | null = null;
     socket.on("message", (raw: Buffer) => {
+      if (settled) return;
+      if (raw.length > 4096 || queued.length >= 32)
+        return close(4400, "INVALID_MESSAGE");
       if (waiter) {
         const w = waiter;
         waiter = null;
@@ -202,10 +250,13 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
         if (drain) return resolve(drain);
         if (settled) return resolve(null);
         // timeoutMs <= 0 means wait indefinitely for the next frame.
-        const timer = timeoutMs > 0 ? setTimeout(() => {
-          waiter = null;
-          resolve(null);
-        }, timeoutMs) : null;
+        const timer =
+          timeoutMs > 0
+            ? setTimeout(() => {
+                waiter = null;
+                resolve(null);
+              }, timeoutMs)
+            : null;
         waiter = (raw) => {
           if (timer) clearTimeout(timer);
           resolve(raw);
@@ -213,12 +264,21 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
       });
 
     void (async () => {
+      if (!deps.db.realtimeReady)
+        return close(1012, "ACCESS_CHANNEL_UNAVAILABLE");
       const origin = req.headers.origin;
       if (!origin || !deps.config.origins.includes(origin))
         return close(4403, "INVALID_ORIGIN");
       let user: { id: string };
       try {
-        user = await deps.auth.current(req);
+        const session = await deps.auth.sessionInfo(req);
+        user = session.user;
+        sessionHash = session.tokenHash;
+        sessionExpires = session.expiresAt;
+        expiry = setTimeout(
+          () => close(4401, "SESSION_EXPIRED"),
+          Math.max(1, session.expiresAt - Date.now()),
+        );
       } catch {
         return close(4401, "UNAUTHENTICATED");
       }
@@ -255,11 +315,27 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
       }
       if (!hello) return close(4400, "INVALID_HELLO");
 
+      // Revalidate grants after waiting for hello; logout/sharing may have
+      // changed while the socket was completing its handshake.
+      try {
+        await deps.auth.current(req);
+        await resolveRoom(
+          deps,
+          String(q.world ?? ""),
+          String(q.scene ?? ""),
+          user.id,
+          typeof q.t === "string" ? q.t : undefined,
+        );
+      } catch {
+        return close(4403, "ACCESS_CHANGED");
+      }
+      if (settled) return;
       connId = randomUUID();
       const conn: RoomConn = {
         id: connId,
         ...hello,
         host: isHost,
+        token: typeof q.t === "string" ? q.t : undefined,
         socket,
         lastPos: null,
       };
@@ -282,7 +358,12 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
         room,
         {
           type: "join",
-          player: { id: connId, name: hello.name, avatar: hello.avatar, host: isHost },
+          player: {
+            id: connId,
+            name: hello.name,
+            avatar: hello.avatar,
+            host: isHost,
+          },
         },
         connId,
       );
@@ -307,10 +388,22 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
           posTimes = posTimes.filter((t) => now - t < 1000);
           if (posTimes.length >= 20) continue; // client throttles; hard cap anyway
           posTimes.push(now);
-          conn.lastPos = { x: parsed.x, z: parsed.z, yaw: parsed.yaw, moving: parsed.moving };
+          conn.lastPos = {
+            x: parsed.x,
+            z: parsed.z,
+            yaw: parsed.yaw,
+            moving: parsed.moving,
+          };
           registry.broadcast(
             room,
-            { type: "pos", id: connId, x: parsed.x, z: parsed.z, yaw: parsed.yaw, moving: parsed.moving },
+            {
+              type: "pos",
+              id: connId,
+              x: parsed.x,
+              z: parsed.z,
+              yaw: parsed.yaw,
+              moving: parsed.moving,
+            },
             connId,
           );
         } else if (parsed.type === "bubble") {

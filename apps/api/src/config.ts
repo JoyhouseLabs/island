@@ -20,6 +20,7 @@ export interface AsrConfig {
   model: string;
 }
 export interface Config {
+  physicsEnabled?: boolean;
   wechatPay?: WechatPayConfig | null;
   databaseUrl: string;
   origin: string;
@@ -108,6 +109,7 @@ export function loadConfig(): Config {
     ),
   ];
   return {
+    physicsEnabled: process.env.PHYSICS_ENABLED === "true",
     wechatPay: loadWechatPay(origin),
     databaseUrl: process.env.DATABASE_URL,
     origin,

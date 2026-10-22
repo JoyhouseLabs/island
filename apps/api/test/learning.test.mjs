@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { createApplication } from "../dist/app.js";
-import { learningReturnPath } from "../dist/joyhouse-auth.js";
+import { appReturnPath } from "../dist/joyhouse-auth.js";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
@@ -277,10 +277,10 @@ test("prerequisites are checked on server, and local OAuth return paths are allo
     "https://evil.example",
     null,
   ])
-    assert.equal(learningReturnPath(invalid), "/island");
-  assert.equal(learningReturnPath("/learn"), "/learn");
+    assert.equal(appReturnPath(invalid), "/island");
+  assert.equal(appReturnPath("/learn"), "/learn");
   assert.equal(
-    learningReturnPath(`/learn/sessions/${session.id}`),
+    appReturnPath(`/learn/sessions/${session.id}`),
     `/learn/sessions/${session.id}`,
   );
   // A course cannot overwrite a book through the generic CMS upsert.

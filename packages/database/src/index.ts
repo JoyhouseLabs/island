@@ -447,3 +447,16 @@ export const creationSaveRequests = pgTable("creation_save_requests", {
   definitionId: uuid("definition_id").notNull(),
   version: integer().notNull(),
 }, t => [primaryKey({columns:[t.userId,t.key]}),foreignKey({columns:[t.definitionId,t.version],foreignColumns:[creationVersions.definitionId,creationVersions.version]})]);
+
+export const physicsWorlds = pgTable("physics_worlds", {
+  id: uuid().primaryKey(), ownerId: uuid("owner_id").notNull().references(() => users.id),
+  name: text().notNull(), sharing: text().notNull().default("private"), shareToken: text("share_token"),
+  interactive: boolean().notNull().default(false), accessRevision: integer("access_revision").notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("physics_worlds_owner").on(t.ownerId, t.createdAt)]);
+export const physicsScenes = pgTable("physics_scenes", {
+  id: uuid().primaryKey(), worldId: uuid("world_id").notNull().references(() => physicsWorlds.id, { onDelete: "cascade" }),
+  sceneKey: text("scene_key").notNull(), layout: jsonb().notNull(), layoutRevision: integer("layout_revision").notNull().default(1),
+  checkpoint: jsonb(), checkpointRevision: integer("checkpoint_revision").notNull().default(0),
+  authorityEpoch: uuid("authority_epoch"), savedAt: timestamp("saved_at", { withTimezone: true }),
+}, t => [unique().on(t.worldId, t.sceneKey)]);

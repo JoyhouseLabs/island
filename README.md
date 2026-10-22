@@ -13,6 +13,7 @@
 | `open/apps/web` | 开源 | React 界面、R3F 场景、音频、草稿与同步客户端 |
 | `open/packages/contracts` | 开源 | 接口协议与 Zod 运行时校验 |
 | `open/packages/world-core` | 开源 | 确定性生成、摆放规则、成长与行走 |
+| `open/packages/physics-core` | 开源 | Rapier 运行核心、角色、房间规则及预测/插值 |
 | `open/scripts/prepare-assets.mjs` | 开源 | 核心素材准备 |
 | `apps/api`、`apps/admin`、`packages/database`、`infra`、`scripts`、`e2e`、`docs` | 闭源 | 服务端、管理台、迁移、部署、端到端测试与设计 |
 
@@ -46,7 +47,7 @@ pnpm dev
 
 ## 可以体验的内容
 
-Rapier 新物理体系正在本地开发，未上线：独立试验入口 `/physics` 支持滚动碰撞、桌面承载、升降台、角色移动跳跃、受限拾取、放下预览、轻抛、镜头跟随和可静音的材质声音，不读取旧存档或写云端。共享房间核心和独立 worker 已有测试覆盖，尚未接入在线 API。实施范围和测试证据见 [Rapier 实施记录](docs/29-rapier-implementation.md)；在线同步、完整建造接入和全场景替换仍在计划内。
+Rapier 新物理体系正在本地开发，未上线：独立试验入口 `/physics` 支持滚动碰撞、桌面承载、升降台、角色移动跳跃、受限拾取、放下预览、轻抛、镜头跟随和可静音的材质声音，不读取旧存档或写云端。开启 `PHYSICS_ENABLED=true` 并应用迁移 `0024_physics_worlds.sql` 后，`/physics/online` 可创建在线世界、分享参观/互动、服务端保存与重连；当前在线初始场景仍为物理验证场景，尚不能编辑布局。实施范围和测试证据见 [Rapier 实施记录](docs/29-rapier-implementation.md)；完整建造与商业物品接入、组合机关和全场景替换仍在计划内。
 
 主岛范围由约 210 × 168 扩展至 300 × 250 世界单位。北侧为山地，西侧森林与书屋、中部三屋聚落、南侧独立花园与开阔草地、东侧池塘与实验区由连续道路串联。
 

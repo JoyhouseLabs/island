@@ -10,7 +10,7 @@
     "dev:admin": "pnpm --filter @island/admin dev",
     "typecheck": "pnpm build:shared && pnpm --filter @island/api typecheck && pnpm --filter @island/web typecheck && pnpm --filter @island/admin typecheck",
     "test": "pnpm build:shared && vitest run",
-    "test:integration": "pnpm build:shared && pnpm --filter @island/api build && node --env-file-if-exists=.env --test apps/api/test/integration.test.mjs apps/api/test/building.test.mjs apps/api/test/learning.test.mjs apps/api/test/exploration.test.mjs apps/api/test/shop.test.mjs apps/api/test/training.test.mjs apps/api/test/creations.test.mjs",
+    "test:integration": "pnpm build:shared && pnpm --filter @island/api build && node --env-file-if-exists=.env --test apps/api/test/integration.test.mjs apps/api/test/building.test.mjs apps/api/test/learning.test.mjs apps/api/test/exploration.test.mjs apps/api/test/shop.test.mjs apps/api/test/training.test.mjs apps/api/test/creations.test.mjs apps/api/test/physics.test.mjs",
     "test:e2e:learning": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.learning.config.ts",
     "test:e2e": "playwright test",
     "credits:reconcile": "node --env-file-if-exists=.env scripts/reconcile-credits.mjs",
@@ -26,7 +26,8 @@
     "test:physics": "pnpm build:shared && vitest run open/packages/physics-core",
     "test:e2e:physics": "pnpm build && playwright test --config playwright.physics.config.ts",
     "bench:physics": "pnpm build:shared && node scripts/benchmark-physics.mjs .local/physics-benchmark.json",
-    "test:physics-worker": "pnpm build:shared && pnpm --filter @island/api build && node --test apps/api/test/physics-worker.test.mjs"
+    "test:physics-worker": "pnpm build:shared && pnpm --filter @island/api build && node --test apps/api/test/physics-worker.test.mjs",
+    "test:e2e:physics-online": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.physics-online.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

@@ -83,6 +83,17 @@ jobs:
         run: node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm assets:prepare
       - run: pnpm test:integration
+      - run: pnpm exec playwright install --with-deps chrome
+      - run: pnpm test:e2e:physics-online
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: physics-online-results
+          path: |
+            test-results
+            .local/physics-online-e2e-results.json
+            .local/physics-network.json
+          include-hidden-files: true
 
   e2e:
     runs-on: ubuntu-latest

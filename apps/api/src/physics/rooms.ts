@@ -1,0 +1,611 @@
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { WebSocket, RawData } from "ws";
+import { pg, type PoolClient } from "@island/database";
+import {
+  physicsCheckpointSchema,
+  physicsClientMessageSchema,
+  type PhysicsFrame,
+  type PhysicsServerMessage,
+} from "@island/contracts";
+import { AuthService } from "../auth.js";
+import { Database } from "../database.js";
+import { CONFIG, type Config } from "../config.js";
+import { ApiError } from "../errors.js";
+import { PhysicsStore, type PhysicsSceneRow } from "./store.js";
+import { PhysicsWorkerClient, PhysicsWorkerError } from "./worker-client.js";
+
+interface Connection {
+  id: string;
+  sceneId: string;
+  worldId: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: number;
+  token?: string;
+  socket: WebSocket;
+  req: FastifyRequest;
+  closed: boolean;
+  accessRevision: number;
+  joined: boolean;
+  owner: boolean;
+  needsSync: boolean;
+  syncing: boolean;
+  queued: number;
+  windowAt: number;
+  hits: number;
+  actions: number;
+  expiry?: NodeJS.Timeout;
+  heartbeat?: NodeJS.Timeout;
+  alive: boolean;
+}
+interface ActiveRoom {
+  row: PhysicsSceneRow;
+  epoch: string;
+  lock: PoolClient;
+  worker: PhysicsWorkerClient;
+  checkpointRevision: number;
+  savedTick: number;
+  failed: boolean;
+  released: boolean;
+  onLockError: () => void;
+  players: Set<string>;
+}
+
+@Injectable()
+export class PhysicsRooms {
+  private logger = new Logger("PhysicsRooms");
+  private lockPool: pg.Pool;
+  private worker: PhysicsWorkerClient | null = null;
+  private rooms = new Map<string, ActiveRoom>();
+  private connections = new Map<string, Connection>();
+  private queues = new Map<string, Promise<unknown>>();
+  private opening = new Set<string>();
+  private stopping = false;
+  private interval: NodeJS.Timeout | undefined;
+  private offRevocation: () => void;
+  private offAccess: () => void;
+  private maintenance = new Set<string>();
+  constructor(
+    @Inject(PhysicsStore) private store: PhysicsStore,
+    @Inject(Database) private db: Database,
+    @Inject(AuthService) private auth: AuthService,
+    @Inject(CONFIG) private config: Config,
+  ) {
+    this.lockPool = new pg.Pool({
+      connectionString: config.databaseUrl,
+      max: 8,
+      connectionTimeoutMillis: 2000,
+      query_timeout: 5000,
+    });
+    this.lockPool.on("error", () =>
+      this.logger.warn("Physics lock connection failed"),
+    );
+    this.offRevocation = auth.onSessionRevoked(async (hash, expiresAt) => {
+      const affected = [...this.connections.values()].filter(
+        (c) =>
+          c.tokenHash === hash &&
+          (expiresAt === undefined || expiresAt !== c.expiresAt),
+      );
+      for (const conn of affected) this.close(conn, 4401, "SESSION_REVOKED");
+      await Promise.allSettled(affected.map((c) => this.queues.get(c.sceneId)));
+    });
+    this.offAccess = db.onAccessChange((event) => {
+      if (event.kind === "physics")
+        void this.revokeWorld(event.id, event.revision);
+      if (event.kind === "unavailable")
+        for (const conn of [...this.connections.values()])
+          this.close(conn, 1012, "ACCESS_CHANNEL_LOST");
+    });
+    db.beforeClose(() => this.shutdown());
+    if (config.physicsEnabled)
+      this.interval = setInterval(() => {
+        for (const [id] of this.rooms) {
+          if (this.maintenance.has(id)) continue;
+          this.maintenance.add(id);
+          void this.run(id, async () => {
+            const room = this.rooms.get(id);
+            if (!room || room.failed) return;
+            try {
+              await this.save(room);
+              if (!room.players.size) await this.release(room);
+            } catch {
+              this.broadcast(id, {
+                type: "error",
+                code: "SAVE_FAILED",
+                message: "保存暂时失败，正在重试；请保持连接",
+              });
+            }
+          })
+            .catch(() => {})
+            .finally(() => this.maintenance.delete(id));
+        }
+      }, 5000);
+  }
+  private run<T>(id: string, action: () => Promise<T>): Promise<T> {
+    const previous = this.queues.get(id) ?? Promise.resolve();
+    const result = previous.catch(() => {}).then(action);
+    this.queues.set(id, result);
+    void result
+      .finally(() => {
+        if (this.queues.get(id) === result) this.queues.delete(id);
+      })
+      .catch(() => {});
+    return result;
+  }
+  private getWorker() {
+    if (!this.worker) {
+      const worker = new PhysicsWorkerClient({
+        frame: (id, frame) => this.onFrame(id, frame),
+        fault: (id) => {
+          if (this.worker !== worker) return;
+          if (!id) this.worker = null;
+          for (const [roomId, room] of this.rooms)
+            if (!id || roomId === id) {
+              room.failed = true;
+              for (const conn of this.connections.values())
+                if (conn.sceneId === roomId)
+                  this.close(conn, 1012, "PHYSICS_RESTART");
+              void this.run(roomId, () => this.release(room)).catch(() => {});
+            }
+        },
+      });
+      this.worker = worker;
+    }
+    return this.worker;
+  }
+  private async open(row: PhysicsSceneRow) {
+    const existing = this.rooms.get(row.id);
+    if (existing && !existing.failed) return existing;
+    if (this.rooms.size + this.opening.size >= 8)
+      throw new ApiError(503, "ROOM_CAPACITY", "房间繁忙，请稍后再试");
+    this.opening.add(row.id);
+    let lock: PoolClient | undefined, room: ActiveRoom | undefined;
+    const startupError = () => {
+      /* The active query rejects; prevent an unhandled EventEmitter error. */
+    };
+    try {
+      lock = await this.lockPool.connect();
+      lock.on("error", startupError);
+      const acquired = (
+        await lock.query(
+          "SELECT pg_try_advisory_lock(hashtextextended($1,105)) AS acquired",
+          [row.id],
+        )
+      ).rows[0].acquired;
+      if (!acquired)
+        throw new ApiError(
+          503,
+          "ROOM_BUSY",
+          "房间正在另一服务中运行，请稍后重连",
+        );
+      // Read again while owning the room lock; a prior authority may just have
+      // written its final checkpoint after the HTTP access lookup.
+      const fresh = (
+        await lock.query("SELECT * FROM physics_scenes WHERE id=$1", [row.id])
+      ).rows[0];
+      if (!fresh) throw new ApiError(404, "SCENE_NOT_FOUND", "场景已经删除");
+      row = { ...row, ...fresh };
+      const epoch = randomUUID(),
+        worker = this.getWorker();
+      room = {
+        row,
+        epoch,
+        lock,
+        worker,
+        checkpointRevision: row.checkpoint_revision,
+        savedTick: row.checkpoint
+          ? physicsCheckpointSchema.parse(row.checkpoint).tick
+          : -1,
+        failed: false,
+        released: false,
+        players: new Set(),
+        onLockError: () => {},
+      };
+      const active = room;
+      active.onLockError = () => {
+        active.failed = true;
+        for (const conn of this.connections.values())
+          if (conn.sceneId === row.id) this.close(conn, 1012, "ROOM_LOCK_LOST");
+        void this.run(row.id, () => this.release(active)).catch(() => {});
+      };
+      lock.on("error", active.onLockError);
+      await lock.query(
+        "UPDATE physics_scenes SET authority_epoch=$2 WHERE id=$1",
+        [row.id, epoch],
+      );
+      this.rooms.set(row.id, room);
+      await worker.request({
+        type: "create",
+        roomId: row.id,
+        epoch,
+        layoutRevision: row.layout_revision,
+        scene: row.layout,
+        ...(row.checkpoint ? { checkpoint: row.checkpoint } : {}),
+      });
+      if (room.failed) throw new Error("Room authority lost");
+      return room;
+    } catch (error) {
+      if (room) await this.release(room);
+      else if (lock) lock.release(true);
+      throw error;
+    } finally {
+      lock?.removeListener("error", startupError);
+      this.opening.delete(row.id);
+    }
+  }
+  private async release(room: ActiveRoom) {
+    if (room.released) return;
+    room.released = true;
+    if (this.rooms.get(room.row.id) === room) this.rooms.delete(room.row.id);
+    try {
+      await room.worker.request({ type: "close", roomId: room.row.id });
+    } catch {
+      /* failed authority already gone */
+    }
+    room.lock.removeListener("error", room.onLockError);
+    try {
+      await room.lock.query("SELECT pg_advisory_unlock_all()");
+      room.lock.release();
+    } catch {
+      room.lock.release(true);
+    }
+  }
+  private async save(room: ActiveRoom, requestId?: string) {
+    if (room.failed) throw new Error("Room authority lost");
+    const checkpoint = physicsCheckpointSchema.parse(
+      await room.worker.request({
+        type: "checkpoint",
+        roomId: room.row.id,
+        revision: room.checkpointRevision + 1,
+      }),
+    );
+    if (checkpoint.tick === room.savedTick && !requestId) return;
+    const result = await room.lock.query(
+      "UPDATE physics_scenes SET checkpoint=$2,checkpoint_revision=$3,saved_at=now() WHERE id=$1 AND authority_epoch=$4 AND layout_revision=$5 AND checkpoint_revision=$6 RETURNING saved_at",
+      [
+        room.row.id,
+        JSON.stringify(checkpoint),
+        checkpoint.revision,
+        room.epoch,
+        checkpoint.layoutRevision,
+        room.checkpointRevision,
+      ],
+    );
+    if (!result.rowCount) throw new Error("Checkpoint revision conflict");
+    room.checkpointRevision = checkpoint.revision;
+    room.savedTick = checkpoint.tick;
+    const message: PhysicsServerMessage = {
+      type: "saved",
+      ...(requestId ? { requestId } : {}),
+      revision: checkpoint.revision,
+      tick: checkpoint.tick,
+      savedAt: new Date(result.rows[0].saved_at).toISOString(),
+    };
+    this.broadcast(room.row.id, message);
+    return message;
+  }
+  private send(conn: Connection, message: PhysicsServerMessage) {
+    if (!conn.closed && conn.socket.readyState === conn.socket.OPEN)
+      conn.socket.send(JSON.stringify(message));
+  }
+  private broadcast(sceneId: string, message: PhysicsServerMessage) {
+    for (const conn of this.connections.values())
+      if (conn.sceneId === sceneId && conn.joined) this.send(conn, message);
+  }
+  private onFrame(id: string, frame: PhysicsFrame) {
+    if (this.rooms.get(id)?.epoch !== frame.epoch) return;
+    for (const conn of this.connections.values()) {
+      if (conn.sceneId !== id || !conn.joined || conn.closed) continue;
+      if (conn.socket.bufferedAmount > 1_048_576) {
+        this.close(conn, 1013, "SLOW_CONNECTION");
+        continue;
+      }
+      if (conn.socket.bufferedAmount > 131_072) {
+        conn.needsSync = true;
+        continue;
+      }
+      if (conn.syncing) continue;
+      if (conn.needsSync) {
+        void this.sync(conn);
+        continue;
+      }
+      this.send(conn, { type: "frame", frame });
+    }
+  }
+  private async sync(conn: Connection) {
+    if (conn.syncing || conn.closed) return;
+    conn.syncing = true;
+    try {
+      const room = this.rooms.get(conn.sceneId);
+      if (!room || room.failed) throw new Error("Room unavailable");
+      const frame = (await room.worker.request({
+        type: "frame",
+        roomId: conn.sceneId,
+      })) as PhysicsFrame;
+      this.send(conn, { type: "frame", frame });
+      conn.needsSync = false;
+    } catch {
+      this.close(conn, 1012, "SYNC_FAILED");
+    } finally {
+      conn.syncing = false;
+    }
+  }
+  private close(conn: Connection, code: number, reason: string) {
+    if (conn.closed) return;
+    conn.closed = true;
+    clearTimeout(conn.expiry);
+    clearInterval(conn.heartbeat);
+    this.connections.delete(conn.id);
+    conn.socket.close(code, reason);
+    const terminate = setTimeout(() => conn.socket.terminate(), 1000);
+    terminate.unref();
+    conn.socket.once("close", () => clearTimeout(terminate));
+    void this.run(conn.sceneId, async () => {
+      const room = this.rooms.get(conn.sceneId);
+      if (!room) return;
+      room.players.delete(conn.id);
+      if (!room.failed && conn.joined)
+        await room.worker.request({
+          type: "leave",
+          roomId: conn.sceneId,
+          playerId: conn.id,
+        });
+      if (!room.players.size) {
+        if (!room.failed) {
+          try {
+            await this.save(room);
+          } catch {
+            this.logger.warn(
+              `Final checkpoint failed for ${conn.sceneId}; keeping room for retry`,
+            );
+            return;
+          }
+        }
+        await this.release(room);
+      }
+    }).catch(() => this.logger.warn("Room disconnect cleanup failed"));
+  }
+  async revokeWorld(worldId: string, revision: number) {
+    const affected = [...this.connections.values()].filter(
+      (c) => c.worldId === worldId && !c.owner && c.accessRevision < revision,
+    );
+    for (const conn of affected) this.close(conn, 4403, "ACCESS_CHANGED");
+    await Promise.allSettled(affected.map((c) => this.queues.get(c.sceneId)));
+  }
+  register(fastify: FastifyInstance) {
+    fastify.get(
+      "/api/physics/scenes/:id/socket",
+      { websocket: true },
+      (socket, req) => {
+        if (!this.config.physicsEnabled) {
+          socket.close(4404, "NOT_AVAILABLE");
+          return;
+        }
+        if (this.stopping || !this.db.realtimeReady) {
+          socket.close(1013, "SERVICE_RESTARTING");
+          return;
+        }
+        if (
+          !req.headers.origin ||
+          !this.config.origins.includes(req.headers.origin)
+        ) {
+          socket.close(4403, "INVALID_ORIGIN");
+          return;
+        }
+        if (this.connections.size >= 64) {
+          socket.close(1013, "CAPACITY");
+          return;
+        }
+        const query = req.query as Record<string, string>;
+        const conn: Connection = {
+          id: randomUUID(),
+          sceneId: String((req.params as { id: string }).id),
+          worldId: "",
+          userId: "",
+          tokenHash: "",
+          expiresAt: 0,
+          token: query.t,
+          socket,
+          req,
+          closed: false,
+          accessRevision: 0,
+          joined: false,
+          owner: false,
+          needsSync: false,
+          syncing: false,
+          queued: 0,
+          windowAt: Date.now(),
+          hits: 0,
+          actions: 0,
+          alive: true,
+        };
+        this.connections.set(conn.id, conn);
+        conn.expiry = setTimeout(
+          () => this.close(conn, 4408, "JOIN_TIMEOUT"),
+          5000,
+        );
+        socket.on("close", () => this.close(conn, 1000, "CLOSED"));
+        socket.on("error", () => this.close(conn, 1011, "SOCKET_ERROR"));
+        socket.on("pong", () => {
+          conn.alive = true;
+        });
+        socket.on("message", (raw) => this.receive(conn, raw));
+        void this.run(conn.sceneId, async () => {
+          if (conn.closed) return;
+          const session = await this.auth.sessionInfo(req);
+          conn.userId = session.user.id;
+          conn.tokenHash = session.tokenHash;
+          conn.expiresAt = session.expiresAt;
+          let row = await this.store.scene(
+            conn.sceneId,
+            conn.userId,
+            conn.token,
+          );
+          conn.worldId = row.world_id;
+          conn.owner = row.owner_id === conn.userId;
+          conn.accessRevision = row.access_revision;
+          const room = await this.open(row);
+          // Recheck after asynchronous room startup so a simultaneous revoke
+          // cannot slip a stale grant through the welcome handshake.
+          await this.auth.sessionInfo(req);
+          row = await this.store.scene(conn.sceneId, conn.userId, conn.token);
+          if (conn.closed) return;
+          conn.accessRevision = row.access_revision;
+          const frame = (await room.worker.request({
+            type: "join",
+            roomId: conn.sceneId,
+            playerId: conn.id,
+            canInteract: conn.owner || row.interactive,
+          })) as PhysicsFrame;
+          room.players.add(conn.id);
+          conn.joined = true;
+          if (conn.closed) return;
+          clearTimeout(conn.expiry);
+          conn.expiry = setTimeout(
+            () => this.close(conn, 4401, "SESSION_EXPIRED"),
+            Math.max(1, session.expiresAt - Date.now()),
+          );
+          conn.heartbeat = setInterval(() => {
+            if (!conn.alive) {
+              this.close(conn, 4408, "HEARTBEAT_TIMEOUT");
+              conn.socket.terminate();
+            } else {
+              conn.alive = false;
+              conn.socket.ping();
+            }
+          }, 15000);
+          this.send(conn, {
+            type: "welcome",
+            you: conn.id,
+            worldId: row.world_id,
+            scene: room.row.layout,
+            frame,
+            canEdit: conn.owner,
+            checkpointRevision: room.checkpointRevision,
+          });
+        }).catch((error) => {
+          this.send(conn, { type: "error", ...this.errorInfo(error) });
+          this.close(
+            conn,
+            error instanceof ApiError && error.getStatus() === 401
+              ? 4401
+              : 4403,
+            "JOIN_DENIED",
+          );
+        });
+      },
+    );
+  }
+  private errorInfo(error: unknown): { code: string; message: string } {
+    if (error instanceof ApiError)
+      return (
+        error.getResponse() as { error: { code: string; message: string } }
+      ).error;
+    if (error instanceof PhysicsWorkerError)
+      return { code: error.code, message: error.message };
+    return {
+      code: "PHYSICS_UNAVAILABLE",
+      message: "物理服务暂时不可用，请稍后重连",
+    };
+  }
+  private receive(conn: Connection, raw: RawData) {
+    if (conn.closed) return;
+    const text = raw.toString();
+    if (!conn.joined || text.length > 2048 || conn.queued >= 8) {
+      this.close(conn, 4400, "INVALID_MESSAGE");
+      return;
+    }
+    const now = Date.now();
+    if (now - conn.windowAt >= 1000) {
+      conn.windowAt = now;
+      conn.hits = 0;
+      conn.actions = 0;
+    }
+    if (++conn.hits > 90) {
+      this.close(conn, 4429, "RATE_LIMIT");
+      return;
+    }
+    let parsed: ReturnType<typeof physicsClientMessageSchema.parse>;
+    try {
+      parsed = physicsClientMessageSchema.parse(JSON.parse(text));
+    } catch {
+      this.close(conn, 4400, "INVALID_MESSAGE");
+      return;
+    }
+    if (
+      (parsed.type !== "command" || parsed.command.type !== "input") &&
+      ++conn.actions > 6
+    ) {
+      this.send(conn, {
+        type: "error",
+        code: "RATE_LIMIT",
+        message: "操作太快，请稍等",
+      });
+      return;
+    }
+    conn.queued++;
+    void this.run(conn.sceneId, async () => {
+      if (conn.closed) return;
+      const room = this.rooms.get(conn.sceneId);
+      if (!room || room.failed) throw new Error("Room unavailable");
+      if (parsed.type === "sync") await this.sync(conn);
+      else if (parsed.type === "save") {
+        if (!conn.owner)
+          throw new ApiError(403, "FORBIDDEN", "只有岛主可以主动保存");
+        await this.save(room, parsed.requestId);
+      } else {
+        const receipt = await room.worker.request({
+          type: "command",
+          roomId: conn.sceneId,
+          playerId: conn.id,
+          command: parsed.command,
+        });
+        if (receipt)
+          this.send(conn, {
+            type: "receipt",
+            ...(receipt as {
+              commandId: string;
+              ok: boolean;
+              message: string;
+              tick: number;
+            }),
+          });
+      }
+    })
+      .catch((error) =>
+        this.send(conn, {
+          type: "error",
+          ...this.errorInfo(error),
+          ...(parsed.type === "save" ? { requestId: parsed.requestId } : {}),
+        }),
+      )
+      .finally(() => {
+        conn.queued--;
+      });
+  }
+  async shutdown() {
+    if (this.stopping) return;
+    this.stopping = true;
+    clearInterval(this.interval);
+    this.offRevocation();
+    this.offAccess();
+    for (const conn of [...this.connections.values()])
+      this.close(conn, 1001, "SERVER_STOPPING");
+    await Promise.allSettled([...this.queues.values()]);
+    for (const room of [...this.rooms.values()]) {
+      try {
+        if (!room.failed) await this.save(room);
+      } catch {
+        this.logger.warn(
+          "Shutdown checkpoint failed; restoring last committed checkpoint on restart",
+        );
+      }
+      await this.release(room);
+    }
+    await this.worker?.dispose();
+    this.worker = null;
+    await this.lockPool.end();
+  }
+}

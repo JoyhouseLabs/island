@@ -24,25 +24,61 @@ export class AuthService {
   constructor(
     @Inject(Database) readonly db: Database,
     @Inject(CONFIG) readonly config: Config,
-  ) {}
+  ) {
+    db.onAccessChange((event) => {
+      if (event.kind === "session")
+        void this.notifyRevocation(
+          event.id,
+          event.expiresAt ? new Date(event.expiresAt).getTime() : undefined,
+        );
+    });
+  }
+  private revocations = new Set<
+    (hash: string, expiresAt?: number) => void | Promise<void>
+  >();
+  onSessionRevoked(
+    listener: (hash: string, expiresAt?: number) => void | Promise<void>,
+  ) {
+    this.revocations.add(listener);
+    return () => this.revocations.delete(listener);
+  }
+  private async notifyRevocation(tokenHash: string, expiresAt?: number) {
+    await Promise.allSettled(
+      [...this.revocations].map((listener) =>
+        Promise.resolve().then(() => listener(tokenHash, expiresAt)),
+      ),
+    );
+  }
+  async revoke(token: string) {
+    const tokenHash = hash(token);
+    await this.db.pool.query("DELETE FROM sessions WHERE token_hash=$1", [
+      tokenHash,
+    ]);
+    await this.notifyRevocation(tokenHash);
+  }
   async current(req: FastifyRequest): Promise<User> {
+    return (await this.sessionInfo(req)).user;
+  }
+  async sessionInfo(
+    req: FastifyRequest,
+  ): Promise<{ user: User; tokenHash: string; expiresAt: number }> {
     const token = req.cookies[cookieName];
     if (!token)
       throw new ApiError(401, "UNAUTHENTICATED", "请先登录，再同步你的家园。");
     const { rows } = await this.db.pool.query(
-      "SELECT u.id,u.name,u.role,s.provider FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()",
+      "SELECT u.id,u.name,u.role,s.provider,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()",
       [hash(token)],
     );
     if (!rows[0])
       throw new ApiError(401, "SESSION_EXPIRED", "登录已过期，请重新登录。");
-    return rows[0] as User;
+    const { expires_at, ...user } = rows[0];
+    return {
+      user: user as User,
+      tokenHash: hash(token),
+      expiresAt: new Date(expires_at).getTime(),
+    };
   }
-  async issue(
-    user: User,
-    reply: FastifyReply,
-    oldToken?: string,
-    days = 14,
-  ) {
+  async issue(user: User, reply: FastifyReply, oldToken?: string, days = 14) {
     const token = randomBytes(32).toString("base64url");
     await this.db.transaction(async (c) => {
       if (oldToken)
@@ -54,6 +90,7 @@ export class AuthService {
         [hash(token), user.id, user.provider, days],
       );
     });
+    if (oldToken) await this.notifyRevocation(hash(oldToken));
     reply.setCookie(cookieName, token, {
       httpOnly: true,
       secure: this.config.production,
@@ -149,7 +186,9 @@ export class AuthService {
         userId = randomUUID();
         await c.query("INSERT INTO users(id,name) VALUES($1,$2)", [
           userId,
-          provider === "development" ? `旅人 · ${subject}` : displayName || "岛屿旅人",
+          provider === "development"
+            ? `旅人 · ${subject}`
+            : displayName || "岛屿旅人",
         ]);
       }
       if (!existing)
@@ -235,7 +274,11 @@ export class AuthController {
       )
         ? cookie
         : null;
-    const entered = await this.auth.enterGuest(name, subject, req.ip || "local");
+    const entered = await this.auth.enterGuest(
+      name,
+      subject,
+      req.ip || "local",
+    );
     reply.setCookie(guestCookie, entered.subject, {
       httpOnly: true,
       secure: this.auth.config.production,
@@ -251,10 +294,7 @@ export class AuthController {
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     if (req.cookies[cookieName])
-      await this.auth.db.pool.query(
-        "DELETE FROM sessions WHERE token_hash=$1",
-        [hash(req.cookies[cookieName]!)],
-      );
+      await this.auth.revoke(req.cookies[cookieName]!);
     reply.clearCookie(cookieName, { path: "/" });
     return { ok: true };
   }

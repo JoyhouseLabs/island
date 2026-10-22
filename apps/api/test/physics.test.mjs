@@ -1,0 +1,561 @@
+import { before, after, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID, createHash } from "node:crypto";
+import pg from "pg";
+import WebSocket from "ws";
+import { createApplication } from "../dist/app.js";
+import { PhysicsRooms } from "../dist/physics/rooms.js";
+import { appReturnPath } from "../dist/joyhouse-auth.js";
+import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
+  throw Error("test database required");
+const pool = new pg.Pool({ connectionString: databaseUrl }),
+  origin = "http://localhost:5178";
+const config = {
+  databaseUrl,
+  origin,
+  origins: [origin],
+  adminOrigins: [],
+  adminSubjects: [],
+  production: false,
+  devAuth: true,
+  physicsEnabled: true,
+  host: "127.0.0.1",
+  port: 0,
+  websiteId: "",
+  websiteSecret: "",
+  h5Id: "",
+  h5Secret: "",
+  platformId: "",
+};
+let app, http, port, owner, guest;
+const sockets = new Set();
+const req = (method, url, payload, cookie = owner) =>
+  http.inject({
+    method,
+    url: "/api" + url,
+    headers: { origin, ...(cookie ? { cookie } : {}) },
+    ...(payload === undefined ? {} : { payload }),
+  });
+const ok = (response, status = 200) => {
+  assert.equal(response.statusCode, status, response.body);
+  return response.json();
+};
+async function login() {
+  const response = await req(
+    "POST",
+    "/auth/development",
+    { name: `phys_${randomUUID().slice(0, 12)}` },
+    "",
+  );
+  ok(response, 201);
+  return response.headers["set-cookie"].split(";")[0];
+}
+async function create() {
+  return ok(
+    await req("POST", "/physics/worlds", {
+      id: randomUUID(),
+      name: "物理验证",
+    }),
+    201,
+  );
+}
+async function connect(
+  scene,
+  cookie = owner,
+  token,
+  atPort = port,
+  extra = {},
+) {
+  const ws = new WebSocket(
+    `ws://127.0.0.1:${atPort}/api/physics/scenes/${scene}/socket${token ? `?t=${token}` : ""}`,
+    { headers: { origin, ...(cookie ? { cookie } : {}), ...extra } },
+  );
+  sockets.add(ws);
+  const events = [],
+    waiters = new Set();
+  ws.on("message", (raw) => {
+    events.push(JSON.parse(String(raw)));
+    if (events.length > 300) events.shift();
+    for (const check of [...waiters]) check();
+  });
+  const closed = new Promise((resolve) =>
+    ws.once("close", (code, reason) => {
+      sockets.delete(ws);
+      resolve({ code, reason: String(reason) });
+    }),
+  );
+  await new Promise((resolve, reject) => {
+    ws.once("open", resolve);
+    ws.once("error", reject);
+  });
+  return {
+    ws,
+    closed,
+    send: (message) => ws.send(JSON.stringify(message)),
+    next: (type, predicate = () => true) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          waiters.delete(check);
+          reject(
+            Error(
+              `Timed out waiting for ${type}: ${JSON.stringify(events.slice(-2))}`,
+            ),
+          );
+        }, 4000);
+        const check = () => {
+          const index = events.findIndex(
+            (e) => e.type === type && predicate(e),
+          );
+          if (index >= 0) {
+            clearTimeout(timer);
+            waiters.delete(check);
+            resolve(events.splice(index, 1)[0]);
+          }
+        };
+        waiters.add(check);
+        check();
+      }),
+  };
+}
+const input = (sequence, x = 0, z = 0) => ({
+  type: "command",
+  command: {
+    type: "input",
+    layoutRevision: 1,
+    sequence,
+    x,
+    z,
+    yaw: 0,
+    jump: false,
+  },
+});
+const push = (objectId) => ({
+  type: "command",
+  command: {
+    type: "push",
+    layoutRevision: 1,
+    sequence: 1,
+    commandId: randomUUID(),
+    objectId,
+  },
+});
+before(async () => {
+  await migrateTestDatabase(pool);
+  app = await createApplication(config);
+  http = app.getHttpAdapter().getInstance();
+  await app.listen(0, "127.0.0.1");
+  port = http.server.address().port;
+  owner = await login();
+  guest = await login();
+});
+after(async () => {
+  for (const socket of sockets) socket.terminate();
+  await app?.close();
+  await pool.end();
+});
+
+test("new worlds are idempotent, owned and strictly separated from old snapshots", async () => {
+  const returnPath = `/physics/online/${randomUUID()}?t=${"a".repeat(32)}`;
+  assert.equal(appReturnPath(returnPath), returnPath);
+  assert.equal(appReturnPath("/physics/online"), "/physics/online");
+  for (const path of [
+    "/physics/online?url=https://evil.test",
+    "/physics/online/../admin",
+    "//evil.test/physics/online",
+    `${returnPath}&redirect=evil`,
+  ])
+    assert.equal(appReturnPath(path), "/island");
+  assert.equal(
+    (await req("GET", "/physics/worlds", undefined, "")).statusCode,
+    401,
+  );
+  const data = { id: randomUUID(), name: "新世界" };
+  const first = ok(await req("POST", "/physics/worlds", data), 201);
+  assert.deepEqual(ok(await req("POST", "/physics/worlds", data), 201), first);
+  assert.equal(
+    (await req("POST", "/physics/worlds", data, guest)).statusCode,
+    409,
+  );
+  assert.equal(
+    (await req("GET", `/physics/worlds/${first.id}`, undefined, guest))
+      .statusCode,
+    403,
+  );
+  assert.equal(
+    (await req("POST", "/physics/worlds", { ...data, snapshot: {} }))
+      .statusCode,
+    400,
+  );
+  const row = (
+    await pool.query("SELECT layout FROM physics_scenes WHERE world_id=$1", [
+      first.id,
+    ])
+  ).rows[0];
+  assert.equal(row.layout.schemaVersion, 4);
+  assert.equal(
+    (await pool.query("SELECT 1 FROM worlds WHERE id=$1", [first.id])).rowCount,
+    0,
+  );
+});
+
+test("WebSocket rejects invalid origin, missing auth and read-only visitor actions", async () => {
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const badOrigin = await connect(scene, owner, undefined, port, {
+    origin: "https://evil.example",
+  });
+  assert.equal((await badOrigin.closed).code, 4403);
+  const anonymous = await connect(scene, "");
+  assert.equal((await anonymous.closed).code, 4401);
+  const share = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: false,
+    }),
+  );
+  const host = await connect(scene),
+    hostWelcome = await host.next("welcome");
+  const visitor = await connect(scene, guest, share.shareToken),
+    welcome = await visitor.next("welcome");
+  assert.equal(welcome.canEdit, false);
+  assert.equal(
+    welcome.frame.players.find((p) => p.id === welcome.you).canInteract,
+    false,
+  );
+  visitor.send(
+    push(
+      welcome.scene.objects.find(
+        (object) => object.definitionId === "core:cylinder",
+      ).id,
+    ),
+  );
+  assert.equal((await visitor.next("error")).code, "FORBIDDEN");
+  host.send(input(1, 1));
+  const frame = (
+    await visitor.next("frame", (e) =>
+      e.frame.players.some(
+        (p) => p.id === hostWelcome.you && p.position.x > 0.1,
+      ),
+    )
+  ).frame;
+  assert.equal(frame.epoch, hostWelcome.frame.epoch);
+  assert.equal(frame.players.find((p) => p.id === hostWelcome.you).ackInput, 1);
+  host.ws.close();
+  visitor.ws.close();
+  await Promise.all([host.closed, visitor.closed]);
+});
+
+test("sharing changes close existing visitors before response and reject stale links", async () => {
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const share = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: true,
+    }),
+  );
+  const host = await connect(scene);
+  await host.next("welcome");
+  const visitor = await connect(scene, guest, share.shareToken);
+  const joined = await visitor.next("welcome");
+  assert.equal(
+    joined.frame.players.find((p) => p.id === joined.you).canInteract,
+    true,
+  );
+  ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 2,
+      sharing: "private",
+      interactive: false,
+    }),
+  );
+  assert.equal((await visitor.closed).code, 4403);
+  host.send({ type: "sync" });
+  assert.equal(
+    (await host.next("frame", (e) => e.frame.full)).frame.players.length,
+    1,
+  );
+  const stale = await connect(scene, guest, share.shareToken);
+  assert.equal((await stale.closed).code, 4403);
+  assert.equal(
+    (
+      await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+        expectedRevision: 1,
+        sharing: "link",
+        interactive: true,
+      })
+    ).statusCode,
+    409,
+  );
+  host.ws.close();
+  await host.closed;
+});
+
+test("logout and session expiry close active simulation connections", async () => {
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const share = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: true,
+    }),
+  );
+  const temporary = await login(),
+    visitor = await connect(scene, temporary, share.shareToken);
+  await visitor.next("welcome");
+  ok(await req("POST", "/auth/logout", {}, temporary), 201);
+  assert.equal((await visitor.closed).code, 4401);
+  const expiring = await login(),
+    token = expiring.slice(expiring.indexOf("=") + 1);
+  await pool.query(
+    "UPDATE sessions SET expires_at=now()+interval '600 milliseconds' WHERE token_hash=$1",
+    [createHash("sha256").update(token).digest("hex")],
+  );
+  const expiringVisitor = await connect(scene, expiring, share.shareToken);
+  await expiringVisitor.next("welcome");
+  assert.equal((await expiringVisitor.closed).reason, "SESSION_EXPIRED");
+});
+
+test("checkpoints wait for database commit and worker crash restores the committed baseline", async () => {
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const host = await connect(scene),
+    welcome = await host.next("welcome");
+  await host.next("frame", (e) => e.frame.tick >= 16);
+  const requestId = randomUUID();
+  host.send({ type: "save", requestId });
+  const saved = await host.next("saved", (e) => e.requestId === requestId);
+  const row = (
+    await pool.query(
+      "SELECT checkpoint,checkpoint_revision FROM physics_scenes WHERE id=$1",
+      [scene],
+    )
+  ).rows[0];
+  assert.equal(saved.revision, row.checkpoint_revision);
+  assert.equal(saved.tick, row.checkpoint.tick);
+  // Kill the actual worker thread, not a fake simulation or network mock.
+  await app.get(PhysicsRooms).worker.worker.terminate();
+  assert.equal((await host.closed).code, 1012);
+  const rejoined = await connect(scene),
+    next = await rejoined.next("welcome");
+  assert.notEqual(next.frame.epoch, welcome.frame.epoch);
+  assert.equal(next.checkpointRevision, saved.revision);
+  for (const state of next.frame.bodies) {
+    const old = row.checkpoint.states.find((s) => s.id === state.id);
+    assert.ok(
+      Math.hypot(
+        state.position.x - old.position.x,
+        state.position.y - old.position.y,
+        state.position.z - old.position.z,
+      ) < 0.01,
+    );
+  }
+  rejoined.ws.close();
+  await rejoined.closed;
+});
+
+test("a second API process cannot simulate the same room concurrently", async () => {
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const host = await connect(scene);
+  await host.next("welcome");
+  const other = await createApplication(config);
+  try {
+    await other.listen(0, "127.0.0.1");
+    const otherPort = other
+      .getHttpAdapter()
+      .getInstance()
+      .server.address().port;
+    const denied = await connect(scene, owner, undefined, otherPort);
+    assert.equal((await denied.next("error")).code, "ROOM_BUSY");
+    assert.equal((await denied.closed).code, 4403);
+    host.send(input(1, 1));
+    await host.next("frame", (e) => e.frame.players[0]?.ackInput === 1);
+  } finally {
+    await other.close();
+    host.ws.close();
+    await host.closed;
+  }
+});
+
+test("cross-process logout is delivered through PostgreSQL to the room authority", async () => {
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const share = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: true,
+    }),
+  );
+  const cookie = await login(),
+    visitor = await connect(scene, cookie, share.shareToken);
+  await visitor.next("welcome");
+  const other = await createApplication(config);
+  try {
+    const response = await other.getHttpAdapter().getInstance().inject({
+      method: "POST",
+      url: "/api/auth/logout",
+      headers: { origin, cookie },
+      payload: {},
+    });
+    ok(response, 201);
+    assert.equal((await visitor.closed).code, 4401);
+  } finally {
+    await other.close();
+  }
+});
+
+test("a failed checkpoint never acknowledges saved, and a later retry commits", async () => {
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const host = await connect(scene);
+  await host.next("welcome");
+  const trigger = `physics_test_${scene.replaceAll("-", "")}`;
+  // A per-scene trigger isolates the intentional failure from parallel suites.
+  await pool.query(
+    `CREATE FUNCTION ${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id='${scene}'::uuid THEN RAISE EXCEPTION 'test checkpoint failure'; END IF; RETURN NEW; END $$`,
+  );
+  await pool.query(
+    `CREATE TRIGGER ${trigger} BEFORE UPDATE OF checkpoint ON physics_scenes FOR EACH ROW EXECUTE FUNCTION ${trigger}()`,
+  );
+  try {
+    const requestId = randomUUID();
+    host.send({ type: "save", requestId });
+    assert.equal(
+      (await host.next("error", (e) => e.requestId === requestId)).code,
+      "PHYSICS_UNAVAILABLE",
+    );
+    assert.equal(
+      (
+        await pool.query("SELECT checkpoint FROM physics_scenes WHERE id=$1", [
+          scene,
+        ])
+      ).rows[0].checkpoint,
+      null,
+    );
+  } finally {
+    await pool.query(`DROP TRIGGER ${trigger} ON physics_scenes`);
+    await pool.query(`DROP FUNCTION ${trigger}()`);
+  }
+  const requestId = randomUUID();
+  host.send({ type: "save", requestId });
+  await host.next("saved", (e) => e.requestId === requestId);
+  assert.ok(
+    (
+      await pool.query("SELECT checkpoint FROM physics_scenes WHERE id=$1", [
+        scene,
+      ])
+    ).rows[0].checkpoint,
+  );
+  host.ws.close();
+  await host.closed;
+});
+
+test("sixty online joins and leaves release room locks and do not duplicate actors or objects", async () => {
+  const world = await create(),
+    scene = world.scenes[0].id,
+    rooms = app.get(PhysicsRooms);
+  for (let n = 0; n < 60; n++) {
+    const client = await connect(scene),
+      welcome = await client.next("welcome");
+    assert.equal(welcome.frame.players.length, 1);
+    assert.equal(
+      new Set(welcome.frame.bodies.map((body) => body.id)).size,
+      welcome.scene.objects.length,
+    );
+    client.ws.close();
+    await client.closed;
+    // Client close completes before the server's close event in some runs.
+    // Wait for observed disposal, including its final committed checkpoint.
+    for (let attempt = 0; attempt < 100 && rooms.rooms.has(scene); attempt++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(rooms.rooms.has(scene), false);
+  }
+  assert.equal(rooms.rooms.has(scene), false);
+  const client = await pool.connect();
+  try {
+    assert.equal(
+      (
+        await client.query(
+          "SELECT pg_try_advisory_lock(hashtextextended($1,105)) AS ok",
+          [scene],
+        )
+      ).rows[0].ok,
+      true,
+    );
+    await client.query("SELECT pg_advisory_unlock_all()");
+  } finally {
+    client.release();
+  }
+});
+
+test("losing the database room lock terminates that authority and permits a clean rejoin", async () => {
+  const world = await create(), scene = world.scenes[0].id;
+  const host = await connect(scene); await host.next("welcome");
+  const requestId = randomUUID(); host.send({ type: "save", requestId }); await host.next("saved", e => e.requestId === requestId);
+  const active = app.get(PhysicsRooms).rooms.get(scene);
+  await pool.query("SELECT pg_terminate_backend($1)", [active.lock.processID]);
+  assert.equal((await host.closed).code, 1012);
+  const restored = await connect(scene), welcome = await restored.next("welcome");
+  assert.notEqual(welcome.frame.epoch, active.epoch);
+  restored.ws.close(); await restored.closed;
+});
+
+test("legacy Presence also stops a visitor after sharing closes and an owner after logout", async () => {
+  const account = await login();
+  const old = ok(
+    await req("POST", "/worlds", { seed: 933, name: "旧连接撤权" }, account),
+    201,
+  );
+  const share = ok(
+    await req("PUT", `/worlds/${old.id}/sharing`, { sharing: "link" }, account),
+  );
+  async function legacy(cookie, token) {
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${port}/api/presence?world=${old.id}&scene=island${token ? `&t=${token}` : ""}`,
+      { headers: { origin, cookie } },
+    );
+    sockets.add(ws);
+    const closed = new Promise((resolve) =>
+      ws.once("close", (code) => {
+        sockets.delete(ws);
+        resolve(code);
+      }),
+    );
+    const welcome = new Promise((resolve) =>
+      ws.on("message", (raw) => {
+        if (JSON.parse(String(raw)).type === "welcome") resolve();
+      }),
+    );
+    ws.once("open", () =>
+      ws.send(
+        JSON.stringify({
+          type: "hello",
+          name: "旅人",
+          avatar: { form: "islander", accent: "#5f9fe2", hat: "none" },
+        }),
+      ),
+    );
+    await welcome;
+    return { ws, closed };
+  }
+  const host = await legacy(account),
+    visitor = await legacy(guest, share.shareToken);
+  ok(
+    await req(
+      "PUT",
+      `/worlds/${old.id}/sharing`,
+      { sharing: "private" },
+      account,
+    ),
+  );
+  assert.equal(await visitor.closed, 4403);
+  ok(await req("POST", "/auth/logout", {}, account), 201);
+  assert.equal(await host.closed, 4401);
+});

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { createApplication } from "../dist/app.js";
-import { learningReturnPath } from "../dist/joyhouse-auth.js";
+import { appReturnPath } from "../dist/joyhouse-auth.js";
 import { trainingProgress } from "../dist/training/progress.js";
 import { programs, assess } from "../dist/training/programs.js";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
@@ -174,13 +174,13 @@ test("training feature, ownership, schema validation, enrollment concurrency and
     `/learn/attempts/${a.id}`,
     `/learn/reports/${p.id}`,
   ])
-    assert.equal(learningReturnPath(path), path);
+    assert.equal(appReturnPath(path), path);
   for (const path of [
     "/learn/programs/../admin",
     "/learn/plans/foo",
     "/learn/programs?redirect=evil",
   ])
-    assert.equal(learningReturnPath(path), "/island");
+    assert.equal(appReturnPath(path), "/island");
 });
 
 test("wrong attempts remain immutable; remediation, assistance and idempotent concurrent submission", async () => {

@@ -7,7 +7,8 @@ import { ApiError } from "./errors.js";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const cookie = "island_joyhouse_oauth";
 const path = "/api/auth/joyhouse";
-export function learningReturnPath(value: unknown): string {
+export function appReturnPath(value: unknown): string {
+  if (typeof value === "string" && /^\/physics\/online(?:\/[0-9a-f-]{36}(?:\?t=[A-Za-z0-9_-]{20,64})?)?$/.test(value)) return value;
   return typeof value === "string" && /^\/learn(?:\/(?:sessions|plans|attempts|reports)\/[0-9a-f-]{36}|\/(?:lessons|programs)\/[a-z0-9-]{2,40}|\/programs)?$/.test(value) ? value : "/island";
 }
 const opaque = (value: unknown, max: number): value is string =>
@@ -21,7 +22,7 @@ export class JoyhouseAuthController {
   @Get("start") async start(@Req() req: FastifyRequest, @Res() reply: FastifyReply) {
     const c = this.auth.config;
     if (!c.joyhouseOAuth) throw new ApiError(503, "AUTH_NOT_CONFIGURED", "统一登录尚未配置。");
-    const returnPath = learningReturnPath((req.query as Record<string, unknown>).returnTo);
+    const returnPath = appReturnPath((req.query as Record<string, unknown>).returnTo);
     const requested = (req.query as Record<string, unknown>).mode;
     if (requested !== undefined && requested !== "scan" && requested !== "h5")
       throw new ApiError(400, "INVALID_AUTH_MODE", "请选择微信扫码或微信内授权。");
@@ -113,6 +114,6 @@ export class JoyhouseAuthController {
     // Trust only the immutable central subject. Ignore email, claimed role and all frontend identity fields.
     const user = await this.auth.resolve("joyhouse", c.joyhouseOAuth.origin, account.user_id, undefined, name);
     await this.auth.issue(user, reply, req.cookies.island_session);
-    return reply.redirect(`${c.origin}${learningReturnPath(attempt.return_path)}`, 302);
+    return reply.redirect(`${c.origin}${appReturnPath(attempt.return_path)}`, 302);
   }
 }

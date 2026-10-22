@@ -10,7 +10,7 @@
 
 ## 仓库结构：闭源服务端 + 开源客户端子模块
 
-- 服务端、管理台、数据库、部署配置和文档在本仓库；客户端 `open/apps/web` 与共享包 `open/packages/contracts`、`open/packages/world-core` 在开源仓库 `JoyhouseLabs/island-open`，以 git 子模块挂在 `open/`。
+- 服务端、管理台、数据库、部署配置和文档在本仓库；客户端 `open/apps/web` 与共享包 `open/packages/contracts`、`open/packages/world-core`、`open/packages/physics-core` 在开源仓库 `JoyhouseLabs/island-open`，以 git 子模块挂在 `open/`。
 - 只在本仓库根目录执行 `pnpm install`，不要在 `open/` 里单独安装。
 - 修改客户端：先在 `open/` 内提交并推送开源仓库，再回本仓库提交子模块指针。
 - 开源仓库不得引用本仓库的代码、配置或密钥；安全与权益校验一律在服务端完成，不依赖代码不公开。
