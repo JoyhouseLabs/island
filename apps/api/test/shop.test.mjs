@@ -204,7 +204,7 @@ before(async () => {
         delete result.mchid;
       }
       return new Response(
-        wechatXml({ ...result, sign: signWechatV2(result, wx.apiKey) }),
+        wechatXml({ ...result, sign: signWechatV2(result, wx.apiKey) }).replaceAll("><", ">\n  <"),
         { status: 200, headers: { "content-type": "text/xml" } },
       );
     }
@@ -705,7 +705,7 @@ test("existing V2 merchant configuration supports signed Native/H5 orders and ve
       });
     assert.equal((await call(payload.replace("1000", "1"))).statusCode, 400);
     for (let i = 0; i < 2; i++) {
-      const result = await call(payload);
+      const result = await call(i === 0 ? payload.replaceAll("><", ">\n  <") : payload);
       assert.equal(result.statusCode, 200, result.body);
       assert.match(result.body, /SUCCESS/);
     }
@@ -752,4 +752,17 @@ test("existing V2 merchant configuration supports signed Native/H5 orders and ve
     delete wx.version;
     delete wx.apiKey;
   }
+});
+
+test("V2 XML accepts layout whitespace without changing signed field values or accepting mixed content", () => {
+  const c = { ...wx, apiKey: "0123456789abcdef0123456789abcdef" };
+  const fields = { appid: wx.appId, mch_id: wx.mchId, body: " keep field spaces ", sign_type: "HMAC-SHA256" };
+  const xml = wechatXml({ ...fields, sign: signWechatV2(fields, c.apiKey) }).replaceAll("><", ">\n\t<");
+  const parsed = parseWechatXml(xml);
+  assert.equal(parsed.body, fields.body);
+  assert.equal(Object.hasOwn(parsed, "#text"), false);
+  verifyWechatV2(c, parsed);
+  assert.throws(() => parseWechatXml(xml.replace("<xml>", "<xml>unexpected")));
+  assert.throws(() => parseWechatXml("<xml>\n<total_fee>1</total_fee>\n<total_fee>2</total_fee>\n</xml>"));
+  assert.throws(() => parseWechatXml("<xml>\n<total_fee><value>1</value></total_fee>\n</xml>"));
 });

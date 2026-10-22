@@ -22,6 +22,12 @@ export function parseWechatXml(raw: string): Record<string, string> {
     throw new ApiError(400, "INVALID_PAYMENT_XML", "支付报文格式无效。");
   const doc = parser.parse(raw),
     data = doc?.xml;
+  // WeChat formats real replies with inter-element newlines. Preserve signed
+  // field contents verbatim, but do not interpret XML layout as a payment field.
+  for (const node of [doc, data]) {
+    if (typeof node?.["#text"] === "string" && /^\s*$/.test(node["#text"]))
+      delete node["#text"];
+  }
   if (
     !data ||
     typeof data !== "object" ||
