@@ -2442,7 +2442,7 @@ for (const mobile of [false, true])
     });
 
 for (const mobile of [false, true])
-  test(`seven themed rooms render, jump, save and return (${mobile ? "touch" : "desktop"})`, async ({
+  test(`themed rooms render, jump, save and return (${mobile ? "touch" : "desktop"})`, async ({
     browser,
   }) => {
     const context = await browser.newContext({
@@ -2487,6 +2487,7 @@ for (const mobile of [false, true])
       ["lab", "自然实验室"],
       ["beach", "月牙沙滩"],
       ["starlight", "星光秘境"],
+      ["mountain", "听风山"],
     ];
     const savedScenes = new Map<string, { id: string; objects: string[] }>();
     try {
@@ -2604,6 +2605,25 @@ for (const mobile of [false, true])
         await page.screenshot({
           path: `.local/physics-theme-${key}-${mobile ? "touch" : "desktop"}.png`,
         });
+        if (key === "mountain") {
+          await expect(
+            page.getByText("沿真实坡面登上山顶，在观景台听风远眺", {
+              exact: true,
+            }),
+          ).toBeVisible();
+          if (!mobile) {
+            await page.locator("canvas").hover();
+            for (let i = 0; i < 30; i++) {
+              await page.mouse.wheel(0, 120);
+              await page.waitForTimeout(20);
+            }
+            // Let orbit damping settle for a stable overview artifact, not a functional assertion.
+            await page.waitForTimeout(700);
+            await page.screenshot({
+              path: ".local/physics-mountain-overview.png",
+            });
+          }
+        }
       }
       for (const [key, name] of [...themes].reverse()) {
         if ((await state()).scene.template.id !== `core:${key}`)
