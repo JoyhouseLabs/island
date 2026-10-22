@@ -275,7 +275,7 @@ test("sharing changes close existing visitors before response and reject stale l
     }),
   );
   assert.equal((await visitor.closed).code, 4403);
-  host.send({ type: "sync" });
+  host.send({ type: "sync", layoutRevision: 1 });
   assert.equal(
     (await host.next("frame", (e) => e.frame.full)).frame.players.length,
     1,
@@ -474,7 +474,8 @@ test("sixty online joins and leaves release room locks and do not duplicate acto
     await client.closed;
     // Client close completes before the server's close event in some runs.
     // Wait for observed disposal, including its final committed checkpoint.
-    for (let attempt = 0; attempt < 100 && rooms.rooms.has(scene); attempt++) await new Promise(resolve => setTimeout(resolve, 10));
+    for (let attempt = 0; attempt < 100 && rooms.rooms.has(scene); attempt++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(rooms.rooms.has(scene), false);
   }
   assert.equal(rooms.rooms.has(scene), false);
@@ -496,15 +497,21 @@ test("sixty online joins and leaves release room locks and do not duplicate acto
 });
 
 test("losing the database room lock terminates that authority and permits a clean rejoin", async () => {
-  const world = await create(), scene = world.scenes[0].id;
-  const host = await connect(scene); await host.next("welcome");
-  const requestId = randomUUID(); host.send({ type: "save", requestId }); await host.next("saved", e => e.requestId === requestId);
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const host = await connect(scene);
+  await host.next("welcome");
+  const requestId = randomUUID();
+  host.send({ type: "save", requestId });
+  await host.next("saved", (e) => e.requestId === requestId);
   const active = app.get(PhysicsRooms).rooms.get(scene);
   await pool.query("SELECT pg_terminate_backend($1)", [active.lock.processID]);
   assert.equal((await host.closed).code, 1012);
-  const restored = await connect(scene), welcome = await restored.next("welcome");
+  const restored = await connect(scene),
+    welcome = await restored.next("welcome");
   assert.notEqual(welcome.frame.epoch, active.epoch);
-  restored.ws.close(); await restored.closed;
+  restored.ws.close();
+  await restored.closed;
 });
 
 test("legacy Presence also stops a visitor after sharing closes and an owner after logout", async () => {
@@ -558,4 +565,258 @@ test("legacy Presence also stops a visitor after sharing closes and an owner aft
   assert.equal(await visitor.closed, 4403);
   ok(await req("POST", "/auth/logout", {}, account), 201);
   assert.equal(await host.closed, 4401);
+});
+
+const acquire = async (client, takeover = false) => {
+  const requestId = randomUUID();
+  client.send({ type: "editLease", requestId, action: "acquire", takeover });
+  return client.next("editLease", (e) => e.requestId === requestId);
+};
+const placeBlock = (revision = 1) => ({
+  commandId: randomUUID(),
+  expectedRevision: revision,
+  operation: {
+    type: "place",
+    object: {
+      id: randomUUID(),
+      definitionId: "core:block",
+      definitionVersion: 1,
+      position: { x: 8, y: 0.5, z: 7 },
+      rotation: { x: 0, y: 0, z: 0, w: 1 },
+    },
+  },
+});
+
+test("durable layout edits enforce leases, takeover, collision and immutable definitions across connections", async () => {
+  owner = await login();
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const host = await connect(scene),
+    welcome = await host.next("welcome");
+  const second = await connect(scene);
+  await second.next("welcome");
+  const shared = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: true,
+    }),
+  );
+  const visitor = await connect(scene, guest, shared.shareToken);
+  await visitor.next("welcome");
+  const edit = placeBlock();
+  host.send({ type: "edit", edit });
+  assert.equal(
+    (await host.next("error", (e) => e.requestId === edit.commandId)).code,
+    "EDIT_LEASE_LOST",
+  );
+  visitor.send({ type: "edit", edit });
+  assert.equal(
+    (await visitor.next("error", (e) => e.requestId === edit.commandId)).code,
+    "FORBIDDEN",
+  );
+  assert.equal((await acquire(host)).lease.holder, welcome.you);
+  const denied = randomUUID();
+  second.send({ type: "editLease", requestId: denied, action: "acquire" });
+  assert.equal(
+    (await second.next("error", (e) => e.requestId === denied)).code,
+    "EDIT_LEASE_HELD",
+  );
+  await acquire(second, true);
+  host.send({ type: "edit", edit });
+  assert.equal(
+    (await host.next("error", (e) => e.requestId === edit.commandId)).code,
+    "EDIT_LEASE_LOST",
+  );
+  second.send({ type: "edit", edit });
+  const layout = await host.next("layout");
+  assert.equal(layout.frame.layoutRevision, 2);
+  assert.ok(
+    layout.scene.objects.some((o) => o.id === edit.operation.object.id),
+  );
+  await second.next("edited", (e) => e.commandId === edit.commandId);
+  // A client missing the layout message must receive geometry as well as poses.
+  host.send({ type: "sync", layoutRevision: 1 });
+  const baseline = await host.next(
+    "layout",
+    (e) => e.frame.layoutRevision === 2,
+  );
+  assert.ok(
+    baseline.scene.objects.some((o) => o.id === edit.operation.object.id),
+  );
+  const stored = (
+    await pool.query(
+      "SELECT layout,layout_revision,checkpoint FROM physics_scenes WHERE id=$1",
+      [scene],
+    )
+  ).rows[0];
+  assert.equal(stored.layout_revision, 2);
+  assert.equal(stored.checkpoint.layoutRevision, 2);
+  assert.equal(stored.layout.objects.length, stored.checkpoint.states.length);
+  const forged = placeBlock(2);
+  forged.operation.object.definitionId = "shop:free-table";
+  second.send({ type: "edit", edit: forged });
+  assert.equal(
+    (await second.next("error", (e) => e.requestId === forged.commandId)).code,
+    "INVALID_DEFINITION",
+  );
+  const overlap = placeBlock(2);
+  second.send({ type: "edit", edit: overlap });
+  assert.match(
+    (await second.next("error", (e) => e.requestId === overlap.commandId))
+      .message,
+    /重叠/,
+  );
+  await new Promise((r) => setTimeout(r, 1050));
+  const stale = {
+    ...placeBlock(),
+    operation: { type: "remove", objectId: edit.operation.object.id },
+  };
+  second.send({ type: "edit", edit: stale });
+  assert.equal(
+    (await second.next("error", (e) => e.requestId === stale.commandId)).code,
+    "STALE_LAYOUT",
+  );
+  const remove = { ...stale, commandId: randomUUID(), expectedRevision: 2 };
+  second.send({ type: "edit", edit: remove });
+  await second.next("edited", (e) => e.commandId === remove.commandId);
+  const deleted = await visitor.next(
+    "layout",
+    (e) => e.frame.layoutRevision === 3,
+  );
+  assert.ok(
+    !deleted.frame.bodies.some((b) => b.id === edit.operation.object.id),
+  );
+  for (const c of [host, second, visitor]) {
+    c.ws.close();
+    await c.closed;
+  }
+  const rejoined = await connect(scene),
+    restored = await rejoined.next("welcome");
+  assert.equal(restored.frame.layoutRevision, 3);
+  assert.ok(
+    !restored.scene.objects.some((o) => o.id === edit.operation.object.id),
+  );
+  // Replay the old successful add after its object was removed: receipt only, no resurrection.
+  rejoined.send({ type: "edit", edit });
+  assert.equal(
+    (await rejoined.next("edited", (e) => e.commandId === edit.commandId))
+      .revision,
+    2,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT layout_revision FROM physics_scenes WHERE id=$1",
+        [scene],
+      )
+    ).rows[0].layout_revision,
+    3,
+  );
+  const changed = { ...edit, expectedRevision: 3 };
+  rejoined.send({ type: "edit", edit: changed });
+  assert.equal(
+    (await rejoined.next("error", (e) => e.requestId === edit.commandId)).code,
+    "EDIT_ID_CONFLICT",
+  );
+  rejoined.ws.close();
+  await rejoined.closed;
+});
+
+test("a failed durable layout transaction leaves the live world unchanged and resumes simulation", async () => {
+  owner = await login();
+  const world = await create(),
+    scene = world.scenes[0].id,
+    host = await connect(scene);
+  await host.next("welcome");
+  await acquire(host);
+  const edit = placeBlock();
+  const trigger = `physics_edit_${scene.replaceAll("-", "")}`;
+  await pool.query(
+    `CREATE FUNCTION ${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id='${scene}'::uuid THEN RAISE EXCEPTION 'intentional layout failure'; END IF; RETURN NEW; END $$`,
+  );
+  await pool.query(
+    `CREATE TRIGGER ${trigger} BEFORE UPDATE OF layout ON physics_scenes FOR EACH ROW EXECUTE FUNCTION ${trigger}()`,
+  );
+  try {
+    host.send({ type: "edit", edit });
+    await host.next("error", (e) => e.requestId === edit.commandId);
+    const row = (
+      await pool.query(
+        "SELECT layout_revision,layout FROM physics_scenes WHERE id=$1",
+        [scene],
+      )
+    ).rows[0];
+    assert.equal(row.layout_revision, 1);
+    assert.ok(
+      !row.layout.objects.some((o) => o.id === edit.operation.object.id),
+    );
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT count(*)::int AS n FROM physics_layout_edits WHERE scene_id=$1",
+          [scene],
+        )
+      ).rows[0].n,
+      0,
+    );
+    const first = await host.next("frame");
+    const next = await host.next(
+      "frame",
+      (e) => e.frame.tick > first.frame.tick,
+    );
+    assert.equal(next.frame.layoutRevision, 1);
+  } finally {
+    await pool.query(`DROP TRIGGER ${trigger} ON physics_scenes`);
+    await pool.query(`DROP FUNCTION ${trigger}()`);
+  }
+  host.send({ type: "edit", edit });
+  await host.next("edited", (e) => e.commandId === edit.commandId);
+  host.ws.close();
+  await host.closed;
+});
+
+test("lost database COMMIT acknowledgement reloads committed layout and idempotent receipt", async () => {
+  owner = await login();
+  const world = await create(),
+    scene = world.scenes[0].id,
+    host = await connect(scene);
+  await host.next("welcome");
+  await acquire(host);
+  const room = app.get(PhysicsRooms).rooms.get(scene),
+    query = room.lock.query.bind(room.lock);
+  let injected = false;
+  room.lock.query = async (...args) => {
+    const result = await query(...args);
+    if (args[0] === "COMMIT" && !injected) {
+      injected = true;
+      throw new Error("intentional lost commit acknowledgement");
+    }
+    return result;
+  };
+  const edit = placeBlock();
+  host.send({ type: "edit", edit });
+  assert.equal((await host.closed).code, 1012);
+  const again = await connect(scene),
+    welcome = await again.next("welcome");
+  assert.equal(injected, true);
+  assert.equal(welcome.frame.layoutRevision, 2);
+  assert.equal(
+    welcome.scene.objects.filter((o) => o.id === edit.operation.object.id)
+      .length,
+    1,
+  );
+  again.send({ type: "edit", edit });
+  await again.next("edited", (e) => e.commandId === edit.commandId);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM physics_layout_edits WHERE scene_id=$1",
+        [scene],
+      )
+    ).rows[0].n,
+    1,
+  );
+  again.ws.close();
+  await again.closed;
 });

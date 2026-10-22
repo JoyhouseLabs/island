@@ -28,6 +28,18 @@ async function execute(operation: RoomOperation): Promise<unknown> {
   if (!entry) throw new Error("物理房间不存在");
   const room = entry.room;
   switch (operation.type) {
+    case "prepareEdit":
+      return room.prepareEdit(
+        operation.commandId,
+        operation.expectedRevision,
+        operation.operation,
+        operation.definition,
+      );
+    case "commitEdit":
+      return room.commitEdit(operation.commandId);
+    case "abortEdit":
+      room.abortEdit(operation.commandId);
+      return null;
     case "join":
       room.join(operation.playerId, operation.canInteract);
       return room.frame(true);

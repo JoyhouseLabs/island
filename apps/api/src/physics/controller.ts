@@ -12,6 +12,7 @@ import {
 import type { FastifyRequest } from "fastify";
 import { AuthService } from "../auth.js";
 import { CONFIG, type Config } from "../config.js";
+import { officialPhysicsObjects } from "@island/physics-core";
 import { PhysicsStore } from "./store.js";
 import { PhysicsRooms } from "./rooms.js";
 import { PHYSICS_RULES_VERSION, physicsBudgets } from "@island/contracts";
@@ -34,6 +35,11 @@ export class PhysicsController {
       dynamicInteractions: !!this.config.physicsEnabled,
       behaviors: false,
     };
+  }
+  @Get("catalog") async catalog(@Req() req: FastifyRequest) {
+    this.store.enabled();
+    await this.auth.current(req);
+    return { items: officialPhysicsObjects() };
   }
   @Get("worlds") async list(@Req() req: FastifyRequest) {
     return this.store.list((await this.auth.current(req)).id);

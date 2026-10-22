@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { WebSocket, RawData } from "ws";
 import { pg, type PoolClient } from "@island/database";
@@ -8,7 +8,10 @@ import {
   physicsClientMessageSchema,
   type PhysicsFrame,
   type PhysicsServerMessage,
+  type PhysicsLayoutEdit,
+  type PhysicsScene,
 } from "@island/contracts";
+import { officialPhysicsObjects } from "@island/physics-core";
 import { AuthService } from "../auth.js";
 import { Database } from "../database.js";
 import { CONFIG, type Config } from "../config.js";
@@ -51,6 +54,8 @@ interface ActiveRoom {
   released: boolean;
   onLockError: () => void;
   players: Set<string>;
+  lease?: { holder: string; expiresAt: number };
+  editing?: boolean;
 }
 
 @Injectable()
@@ -295,7 +300,14 @@ export class PhysicsRooms {
       if (conn.sceneId === sceneId && conn.joined) this.send(conn, message);
   }
   private onFrame(id: string, frame: PhysicsFrame) {
-    if (this.rooms.get(id)?.epoch !== frame.epoch) return;
+    const active = this.rooms.get(id);
+    if (
+      !active ||
+      active.editing ||
+      active.epoch !== frame.epoch ||
+      active.row.layout_revision !== frame.layoutRevision
+    )
+      return;
     for (const conn of this.connections.values()) {
       if (conn.sceneId !== id || !conn.joined || conn.closed) continue;
       if (conn.socket.bufferedAmount > 1_048_576) {
@@ -314,7 +326,7 @@ export class PhysicsRooms {
       this.send(conn, { type: "frame", frame });
     }
   }
-  private async sync(conn: Connection) {
+  private async sync(conn: Connection, layoutRevision?: number) {
     if (conn.syncing || conn.closed) return;
     conn.syncing = true;
     try {
@@ -324,7 +336,14 @@ export class PhysicsRooms {
         type: "frame",
         roomId: conn.sceneId,
       })) as PhysicsFrame;
-      this.send(conn, { type: "frame", frame });
+      if (layoutRevision !== room.row.layout_revision)
+        this.send(conn, {
+          type: "layout",
+          scene: room.row.layout,
+          frame,
+          checkpointRevision: room.checkpointRevision,
+        });
+      else this.send(conn, { type: "frame", frame });
       conn.needsSync = false;
     } catch {
       this.close(conn, 1012, "SYNC_FAILED");
@@ -346,6 +365,10 @@ export class PhysicsRooms {
       const room = this.rooms.get(conn.sceneId);
       if (!room) return;
       room.players.delete(conn.id);
+      if (room.lease?.holder === conn.id) {
+        room.lease = undefined;
+        this.publishLease(room);
+      }
       if (!room.failed && conn.joined)
         await room.worker.request({
           type: "leave",
@@ -485,6 +508,7 @@ export class PhysicsRooms {
             canEdit: conn.owner,
             checkpointRevision: room.checkpointRevision,
           });
+          this.publishLease(room);
         }).catch((error) => {
           this.send(conn, { type: "error", ...this.errorInfo(error) });
           this.close(
@@ -550,7 +574,39 @@ export class PhysicsRooms {
       if (conn.closed) return;
       const room = this.rooms.get(conn.sceneId);
       if (!room || room.failed) throw new Error("Room unavailable");
-      if (parsed.type === "sync") await this.sync(conn);
+      if (parsed.type === "editLease") {
+        if (!conn.owner)
+          throw new ApiError(403, "FORBIDDEN", "只有岛主可以布置");
+        if (parsed.action === "release") {
+          if (room.lease?.holder === conn.id) room.lease = undefined;
+        } else {
+          const active = room.lease && room.lease.expiresAt > Date.now();
+          if (
+            active &&
+            room.lease!.holder !== conn.id &&
+            !(parsed.action === "acquire" && parsed.takeover)
+          )
+            throw new ApiError(
+              409,
+              "EDIT_LEASE_HELD",
+              "另一设备正在布置，可选择接管",
+            );
+          if (
+            parsed.action === "renew" &&
+            (!active || room.lease!.holder !== conn.id)
+          )
+            throw new ApiError(
+              409,
+              "EDIT_LEASE_LOST",
+              "布置占用已失效，请重新进入布置",
+            );
+          room.lease = { holder: conn.id, expiresAt: Date.now() + 30000 };
+        }
+        this.publishLease(room, parsed.requestId);
+      } else if (parsed.type === "edit")
+        await this.edit(room, conn, parsed.edit);
+      else if (parsed.type === "sync")
+        await this.sync(conn, parsed.layoutRevision);
       else if (parsed.type === "save") {
         if (!conn.owner)
           throw new ApiError(403, "FORBIDDEN", "只有岛主可以主动保存");
@@ -578,12 +634,171 @@ export class PhysicsRooms {
         this.send(conn, {
           type: "error",
           ...this.errorInfo(error),
-          ...(parsed.type === "save" ? { requestId: parsed.requestId } : {}),
+          ...(parsed.type === "save" || parsed.type === "editLease"
+            ? { requestId: parsed.requestId }
+            : parsed.type === "edit"
+              ? { requestId: parsed.edit.commandId }
+              : {}),
         }),
       )
       .finally(() => {
         conn.queued--;
       });
+  }
+  private publishLease(room: ActiveRoom, requestId?: string) {
+    if (room.lease && room.lease.expiresAt <= Date.now())
+      room.lease = undefined;
+    this.broadcast(room.row.id, {
+      type: "editLease",
+      lease: room.lease ?? { holder: null, expiresAt: 0 },
+      ...(requestId ? { requestId } : {}),
+    });
+  }
+  private async edit(
+    room: ActiveRoom,
+    conn: Connection,
+    edit: PhysicsLayoutEdit,
+  ) {
+    if (!conn.owner) throw new ApiError(403, "FORBIDDEN", "只有岛主可以布置");
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify(edit))
+      .digest("hex");
+    const previous = (
+      await room.lock.query(
+        "SELECT * FROM physics_layout_edits WHERE scene_id=$1 AND command_id=$2",
+        [conn.sceneId, edit.commandId],
+      )
+    ).rows[0];
+    if (previous) {
+      if (
+        previous.actor_id !== conn.userId ||
+        previous.fingerprint !== fingerprint
+      )
+        throw new ApiError(409, "EDIT_ID_CONFLICT", "操作编号已用于其他布置");
+      this.send(conn, {
+        type: "edited",
+        commandId: edit.commandId,
+        revision: previous.layout_revision,
+      });
+      return;
+    }
+    if (room.lease?.holder !== conn.id || room.lease.expiresAt <= Date.now())
+      throw new ApiError(
+        409,
+        "EDIT_LEASE_LOST",
+        "请先进入布置，或重新取得编辑占用",
+      );
+    const operation = edit.operation;
+    const definition =
+      operation.type === "place"
+        ? officialPhysicsObjects().find(
+            (d) =>
+              d.id === operation.object.definitionId &&
+              d.version === operation.object.definitionVersion,
+          )
+        : undefined;
+    if (edit.operation.type === "place" && !definition)
+      throw new ApiError(400, "INVALID_DEFINITION", "该物品尚不能放置");
+    room.editing = true;
+    let inTransaction = false,
+      commitAttempted = false,
+      prepared = false;
+    try {
+      const result = (await room.worker.request({
+        type: "prepareEdit",
+        roomId: conn.sceneId,
+        commandId: edit.commandId,
+        expectedRevision: edit.expectedRevision,
+        operation: edit.operation,
+        ...(definition ? { definition } : {}),
+      })) as {
+        scene: PhysicsScene;
+        checkpoint: ReturnType<typeof physicsCheckpointSchema.parse>;
+      };
+      prepared = true;
+      result.checkpoint.revision = room.checkpointRevision + 1;
+      await room.lock.query("BEGIN");
+      inTransaction = true;
+      await room.lock.query("SET LOCAL statement_timeout='3s'");
+      // Check at commit time, not only at the initial WebSocket handshake.
+      const valid = await room.lock.query(
+        "SELECT 1 FROM sessions WHERE token_hash=$1 AND expires_at>now()",
+        [conn.tokenHash],
+      );
+      if (conn.closed || room.failed || !valid.rowCount)
+        throw new ApiError(401, "SESSION_REVOKED", "登录已失效");
+      const updated = await room.lock.query(
+        "UPDATE physics_scenes SET layout=$2,layout_revision=layout_revision+1,checkpoint=$3,checkpoint_revision=$4,saved_at=now() WHERE id=$1 AND layout_revision=$5 AND authority_epoch=$6 AND checkpoint_revision=$7 RETURNING layout_revision",
+        [
+          conn.sceneId,
+          JSON.stringify(result.scene),
+          JSON.stringify(result.checkpoint),
+          result.checkpoint.revision,
+          edit.expectedRevision,
+          room.epoch,
+          room.checkpointRevision,
+        ],
+      );
+      if (!updated.rowCount)
+        throw new ApiError(409, "STALE_LAYOUT", "布局已更新，请重新同步");
+      await room.lock.query(
+        "INSERT INTO physics_layout_edits(scene_id,command_id,actor_id,fingerprint,layout_revision) VALUES($1,$2,$3,$4,$5)",
+        [
+          conn.sceneId,
+          edit.commandId,
+          conn.userId,
+          fingerprint,
+          result.checkpoint.layoutRevision,
+        ],
+      );
+      commitAttempted = true;
+      await room.lock.query("COMMIT");
+      inTransaction = false;
+      room.row.layout = result.scene;
+      room.row.layout_revision = result.checkpoint.layoutRevision;
+      room.checkpointRevision = result.checkpoint.revision;
+      room.savedTick = -1; // wake/support changes need a later checkpoint even at the same tick
+      const frame = (await room.worker.request({
+        type: "commitEdit",
+        roomId: conn.sceneId,
+        commandId: edit.commandId,
+      })) as PhysicsFrame;
+      this.broadcast(conn.sceneId, {
+        type: "layout",
+        scene: result.scene,
+        frame,
+        checkpointRevision: room.checkpointRevision,
+      });
+      this.send(conn, {
+        type: "edited",
+        commandId: edit.commandId,
+        revision: room.row.layout_revision,
+      });
+    } catch (error) {
+      if (inTransaction) {
+        try {
+          await room.lock.query("ROLLBACK");
+        } catch {
+          room.failed = true;
+        }
+      }
+      if (commitAttempted || room.failed) {
+        // COMMIT outcome may be unknown. Never resume an old layout or overwrite it.
+        room.failed = true;
+        for (const peer of [...this.connections.values()])
+          if (peer.sceneId === conn.sceneId)
+            this.close(peer, 1012, "LAYOUT_RELOAD");
+        await this.release(room);
+      } else if (prepared)
+        await room.worker.request({
+          type: "abortEdit",
+          roomId: conn.sceneId,
+          commandId: edit.commandId,
+        });
+      throw error;
+    } finally {
+      room.editing = false;
+    }
   }
   async shutdown() {
     if (this.stopping) return;

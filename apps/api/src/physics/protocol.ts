@@ -1,9 +1,23 @@
-import type { PhysicsScene, PhysicsFrame } from "@island/contracts";
+import type {
+  PhysicsScene,
+  PhysicsFrame,
+  PhysicsLayoutOperation,
+  ObjectDefinition,
+} from "@island/contracts";
 import type { CommandReceipt } from "@island/physics-core/room";
 
 // Internal RPC only. The HTTP/WebSocket adapter authenticates player IDs and
 // checks permissions before sending these trusted messages to the worker.
 export type RoomOperation =
+  | {
+      type: "prepareEdit";
+      roomId: string;
+      commandId: string;
+      expectedRevision: number;
+      operation: PhysicsLayoutOperation;
+      definition?: ObjectDefinition;
+    }
+  | { type: "commitEdit" | "abortEdit"; roomId: string; commandId: string }
   | {
       type: "create";
       roomId: string;

@@ -341,3 +341,146 @@ test("100 ms message round trips with jitter and lost deltas recover a full base
     await context.close();
   }
 });
+
+for (const mobile of [false, true])
+  test(`persistent layout editing, preview and device takeover (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      ...(mobile
+        ? {
+            viewport: { width: 390, height: 844 },
+            isMobile: true,
+            hasTouch: true,
+          }
+        : {}),
+    });
+    const login = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `edit_${randomUUID().slice(0, 12)}` },
+    });
+    expect(login.ok()).toBe(true);
+    const page = await context.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const state = async (p = page) =>
+      JSON.parse((await p.getByTestId("physics-online-state").textContent())!);
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    try {
+      await page.goto("/physics/online");
+      await click("创建物理世界");
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      const initial = (await state()).scene.objects.length;
+      await click("布置家园");
+      await expect(
+        page.getByRole("button", { name: "完成布置" }),
+      ).toBeVisible();
+      await page
+        .getByRole("combobox", { name: "新增物品" })
+        .selectOption("core:block");
+      await click("预览新物品");
+      // Put a solid block in the actor, then correct it. A disabled button is not treated as a save.
+      await page
+        .getByRole("spinbutton", { name: "布置 X", exact: true })
+        .fill("0");
+      await page
+        .getByRole("spinbutton", { name: "布置 Y", exact: true })
+        .fill("1");
+      await page
+        .getByRole("spinbutton", { name: "布置 Z", exact: true })
+        .fill("7");
+      await expect(page.getByTestId("physics-placement-preview")).toContainText(
+        "有人",
+      );
+      await expect(
+        page.getByRole("button", { name: "确认布置", exact: true }),
+      ).toBeDisabled();
+      await page
+        .getByRole("spinbutton", { name: "布置 X", exact: true })
+        .fill("8");
+      await page
+        .getByRole("spinbutton", { name: "布置 Y", exact: true })
+        .fill("0.5");
+      await expect(
+        page.getByRole("button", { name: "确认布置", exact: true }),
+      ).toBeEnabled();
+      await page.screenshot({
+        path: `.local/physics-edit-${mobile ? "mobile" : "desktop"}.png`,
+      });
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(2);
+      expect((await state()).scene.objects).toHaveLength(initial + 1);
+      const block = (await state()).scene.objects.find(
+        (o: { definitionId: string }) => o.definitionId === "core:block",
+      ).id;
+      await page
+        .getByRole("combobox", { name: "观察物品" })
+        .selectOption(block);
+      await click("移动所选");
+      await page
+        .getByRole("spinbutton", { name: "布置 Z", exact: true })
+        .fill("5");
+      await click("旋转 90°");
+      await click("确认布置");
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(3);
+      const second = await context.newPage();
+      second.on("pageerror", (e) => errors.push(e.message));
+      await second.goto(page.url());
+      await expect(second.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      expect(
+        (await state(second)).frame.bodies.find(
+          (o: { id: string }) => o.id === block,
+        ).position.z,
+      ).toBeCloseTo(5, 2);
+      await second
+        .getByRole("button", { name: "接管布置", exact: true })
+        .click();
+      await expect(
+        second.getByRole("button", { name: "完成布置", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "完成布置", exact: true }),
+      ).toHaveCount(0);
+      await second
+        .getByRole("combobox", { name: "观察物品" })
+        .selectOption(block);
+      await second
+        .getByRole("button", { name: "收起所选", exact: true })
+        .click();
+      await expect
+        .poll(async () => (await state()).frame.layoutRevision)
+        .toBe(4);
+      await second.close();
+      await page.reload();
+      await expect(page.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      expect((await state()).scene.objects).toHaveLength(initial);
+      expect(
+        (await state()).frame.bodies.some(
+          (o: { id: string }) => o.id === block,
+        ),
+      ).toBe(false);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

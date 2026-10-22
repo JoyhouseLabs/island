@@ -460,3 +460,22 @@ export const physicsScenes = pgTable("physics_scenes", {
   checkpoint: jsonb(), checkpointRevision: integer("checkpoint_revision").notNull().default(0),
   authorityEpoch: uuid("authority_epoch"), savedAt: timestamp("saved_at", { withTimezone: true }),
 }, t => [unique().on(t.worldId, t.sceneKey)]);
+
+export const physicsLayoutEdits = pgTable(
+  "physics_layout_edits",
+  {
+    sceneId: uuid("scene_id")
+      .notNull()
+      .references(() => physicsScenes.id, { onDelete: "cascade" }),
+    commandId: uuid("command_id").notNull(),
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => users.id),
+    fingerprint: text("fingerprint").notNull(),
+    layoutRevision: integer("layout_revision").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.sceneId, table.commandId] })],
+);
