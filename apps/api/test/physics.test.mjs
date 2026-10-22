@@ -3019,3 +3019,130 @@ test("avatar hats require account inventory and simultaneous saves cannot overwr
     "1",
   );
 });
+
+test("concurrent first home entry creates one new-format island and home selection stays account-owned", async () => {
+  const cookie = await login(),
+    user = ok(await req("GET", "/auth/me", undefined, cookie));
+  const homes = await Promise.all(
+    Array.from({ length: 4 }, () =>
+      req("POST", "/physics/home", {}, cookie).then(ok),
+    ),
+  );
+  assert.equal(new Set(homes.map((h) => h.id)).size, 1);
+  const home = homes[0];
+  assert.deepEqual(
+    home.scenes.map((s) => s.key),
+    ["island"],
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS count FROM physics_worlds WHERE owner_id=$1",
+        [user.id],
+      )
+    ).rows[0].count,
+    1,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS count FROM worlds WHERE owner_id=$1",
+        [user.id],
+      )
+    ).rows[0].count,
+    0,
+  );
+  const socket = await connect(home.scenes[0].id, cookie);
+  assert.equal((await socket.next("welcome")).scene.template.id, "core:island");
+  socket.ws.close();
+  const another = ok(
+    await req(
+      "POST",
+      "/physics/worlds",
+      { id: randomUUID(), name: "第二座家园" },
+      cookie,
+    ),
+    201,
+  );
+  assert.equal(ok(await req("POST", "/physics/home", {}, cookie)).id, home.id);
+  assert.equal(
+    ok(await req("POST", "/physics/home", { worldId: another.id }, cookie)).id,
+    another.id,
+  );
+  assert.equal(
+    ok(await req("POST", "/physics/home", {}, cookie)).id,
+    another.id,
+  );
+  assert.ok(
+    ok(
+      await req("GET", `/physics/worlds/${another.id}`, undefined, cookie),
+    ).scenes.some((s) => s.key === "island"),
+  );
+  const racing = ok(
+    await req(
+      "POST",
+      "/physics/worlds",
+      { id: randomUUID(), name: "并发开辟" },
+      cookie,
+    ),
+    201,
+  );
+  const opened = await Promise.all([
+    req("POST", "/physics/home", { worldId: racing.id }, cookie),
+    req("POST", `/physics/worlds/${racing.id}/scenes/island`, {}, cookie),
+  ]);
+  for (const response of opened) ok(response);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS count FROM physics_scenes WHERE world_id=$1 AND scene_key='island'",
+        [racing.id],
+      )
+    ).rows[0].count,
+    1,
+  );
+  const stranger = await login();
+  assert.equal(
+    (await req("POST", "/physics/home", { worldId: home.id }, stranger))
+      .statusCode,
+    404,
+  );
+  assert.equal(
+    (
+      await req(
+        "POST",
+        "/physics/home",
+        { worldId: home.id, userId: user.id },
+        cookie,
+      )
+    ).statusCode,
+    400,
+  );
+  assert.equal((await req("POST", "/physics/home", {}, "")).statusCode, 401);
+});
+
+test("official home and visit OAuth return paths preserve only validated scene and account context", () => {
+  const id = randomUUID(),
+    token = "a".repeat(32);
+  for (const path of [
+    `/island?world=${id}`,
+    `/garden?world=${id}`,
+    `/library?world=${id}`,
+    `/visit/${id}?t=${token}`,
+    `/visit/${id}/dinosaur?t=${token}`,
+    "/worlds",
+    "/building-yard",
+  ])
+    assert.equal(appReturnPath(path), path);
+  for (const path of [
+    `//evil.test/island?world=${id}`,
+    `/island?world=${id}&world=${id}`,
+    `/island?world=${id}&t=${token}`,
+    `/visit/${id}/unknown?t=${token}`,
+    `/visit/${id}/library?t=${token}&next=https://evil.test`,
+    `/island?world=nope`,
+    `/garden#redirect`,
+    `/visit/${id}/island?t=short`,
+  ])
+    assert.equal(appReturnPath(path), "/island");
+});

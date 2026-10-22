@@ -34,6 +34,12 @@ export class PhysicsController {
     @Inject(AuthService) private auth: AuthService,
     @Inject(CONFIG) private config: Config,
   ) {}
+  @Post("home") @HttpCode(200) async home(
+    @Req() req: FastifyRequest,
+    @Body() body: unknown,
+  ) {
+    return this.store.home(await this.auth.current(req), body);
+  }
   @Get("avatar") async avatar(@Req() req: FastifyRequest) {
     this.store.enabled();
     return this.avatars.read((await this.auth.current(req)).id);

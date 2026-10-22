@@ -15,6 +15,16 @@ export function appReturnPath(value: unknown): string {
     const entries = [...url.searchParams];
     if (value === url.pathname + url.search && !url.hash && /^\/physics\/online(?:\/[0-9a-f-]{36})?$/.test(url.pathname) && new Set(entries.map(([k]) => k)).size === entries.length && entries.every(([k,v]) => k === "t" ? /^[A-Za-z0-9_-]{20,64}$/.test(v) : k === "scene" ? physicsSceneKeySchema.safeParse(v).success : k === "creditRecharge" && /^IC[0-9a-f]{30}$/.test(v))) return value;
   }
+  if (typeof value === "string" && value.length <= 240 && value.startsWith("/") && !value.startsWith("//")) {
+    const url = new URL(value, "https://internal.invalid");
+    const entries = [...url.searchParams];
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    const parts = url.pathname.slice(1).split("/");
+    const visit = parts[0] === "visit" && parts.length >= 2 && parts.length <= 3 && uuid.test(parts[1]!) && (!parts[2] || physicsSceneKeySchema.safeParse(parts[2]).success);
+    const home = parts.length === 1 && (parts[0] === "worlds" || physicsSceneKeySchema.safeParse(parts[0]).success);
+    if ((visit || home) && value === url.pathname + url.search && !url.hash && new Set(entries.map(([k]) => k)).size === entries.length && entries.every(([k,v]) =>
+      k === "creditRecharge" ? /^IC[0-9a-f]{30}$/.test(v) : visit ? k === "t" && /^[A-Za-z0-9_-]{20,64}$/.test(v) : k === "world" && uuid.test(v))) return value;
+  }
   return typeof value === "string" && /^\/learn(?:\/(?:sessions|plans|attempts|reports)\/[0-9a-f-]{36}|\/(?:lessons|programs)\/[a-z0-9-]{2,40}|\/programs)?$/.test(value) ? value : "/island";
 }
 const opaque = (value: unknown, max: number): value is string =>

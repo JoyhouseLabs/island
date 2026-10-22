@@ -2868,3 +2868,259 @@ for (const mobile of [false, true])
       await visitorContext.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`official home entry, scene routes, history save and visits (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const visitorContext = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+    });
+    const page = await context.newPage(),
+      visitor = await visitorContext.newPage();
+    const errors: string[] = [],
+      legacy: string[] = [];
+    for (const p of [page, visitor]) {
+      p.on("pageerror", (e) => errors.push(e.message));
+      p.on("request", (r) => {
+        if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+      });
+    }
+    let rejectSave = false,
+      saves = 0;
+    await page.routeWebSocket("**/api/physics/scenes/*/socket*", (route) => {
+      const server = route.connectToServer();
+      route.onMessage((raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === "save") saves++;
+        if (msg.type === "save" && rejectSave)
+          route.send(
+            JSON.stringify({
+              type: "error",
+              requestId: msg.requestId,
+              code: "SAVE_FAILED",
+              message: "测试：离开前保存失败",
+            }),
+          );
+        else server.send(raw);
+      });
+      server.onMessage((raw) => route.send(raw));
+    });
+    const state = async (p = page) =>
+      JSON.parse((await p.getByTestId("physics-online-state").textContent())!);
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    try {
+      expect(
+        (
+          await context.request.post("/api/auth/development", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: { name: `entry_${randomUUID().slice(0, 10)}` },
+          })
+        ).ok(),
+      ).toBe(true);
+      await page.goto("/island");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const worldId = new URL(page.url()).searchParams.get("world")!;
+      expect(worldId).toBeTruthy();
+      expect((await state()).scene.template.id).toBe("core:island");
+      expect(
+        (await (await context.request.get("/api/physics/worlds")).json()).items,
+      ).toHaveLength(1);
+      const scenes = [
+        ["home", "家园小院"],
+        ["garden", "私家花园"],
+        ["meadow", "风眠草地"],
+        ["forest", "狐狸森林"],
+        ["library", "林间书屋"],
+        ["pond", "静水池塘"],
+        ["lab", "自然实验室"],
+        ["nursery", "实验种植园"],
+        ["mountain", "听风山"],
+        ["starlight", "星光秘境"],
+        ["beach", "月牙沙滩"],
+        ["dinosaur", "恐龙公园"],
+      ];
+      for (const [key, name] of scenes) {
+        await click(`${name} · 开辟`);
+        await expect(page).toHaveURL(
+          `http://127.0.0.1:5207/${key}?world=${worldId}`,
+        );
+        await expect
+          .poll(async () => (await state()).scene.template.id)
+          .toBe(`core:${key}`);
+        await expect(page.getByTestId("physics-online-status")).toHaveText(
+          "在线 · 1 人",
+        );
+      }
+      rejectSave = true;
+      const before = saves;
+      const historyIndex = await page.evaluate(() => history.state.idx);
+      await page.evaluate(() => history.back());
+      await expect(page.getByRole("alert")).toContainText("离开前保存失败");
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/dinosaur?world=${worldId}`,
+      );
+      expect(saves).toBeGreaterThan(before);
+      await expect
+        .poll(() => page.evaluate(() => history.state.idx))
+        .toBe(historyIndex);
+      await expect(page.locator(".physics-header")).not.toHaveAttribute(
+        "inert",
+        "",
+      );
+      rejectSave = false;
+      await page.evaluate(() => history.back());
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/beach?world=${worldId}`,
+      );
+      await expect
+        .poll(async () => (await state()).scene.template.id)
+        .toBe("core:beach");
+      await page.evaluate(() => history.forward());
+      await expect
+        .poll(async () => (await state()).scene.template.id)
+        .toBe("core:dinosaur");
+      await click("主岛");
+      await page.getByText("分享与互动", { exact: true }).click();
+      await page
+        .getByRole("checkbox", { name: "开放参观", exact: true })
+        .check();
+      const link = page.getByRole("textbox", { name: "参观链接" });
+      await expect(link).toBeVisible();
+      const share = await link.inputValue();
+      expect(share).toContain(`/visit/${worldId}?t=`);
+      await visitor.goto(share);
+      await visitor.getByRole("textbox", { name: "你的名字" }).fill("新朋友");
+      await visitor.getByRole("button", { name: "以访客身份进入" }).click();
+      await expect(visitor.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 2 人",
+      );
+      await visitor
+        .getByRole("button", { name: "林间书屋", exact: true })
+        .click();
+      await expect(visitor).toHaveURL(
+        new RegExp(`/visit/${worldId}/library\\?t=`),
+      );
+      await expect
+        .poll(async () => (await state(visitor)).scene.template.id)
+        .toBe("core:library");
+      expect(
+        (await (await visitorContext.request.get("/api/physics/worlds")).json())
+          .items,
+      ).toHaveLength(0);
+      await visitorContext.close();
+      await page.bringToFront();
+      await click("林间书屋");
+      await click("学习中心");
+      await expect(page).toHaveURL(/\/learn$/);
+      await expect(page.locator("canvas")).toHaveCount(0);
+      await expect(
+        page.getByRole("link", { name: "回到小岛 ↗", exact: true }),
+      ).toHaveAttribute("href", `/library?world=${worldId}`);
+      const response = page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/learning/lessons/cat-shape-lab/start") &&
+          r.request().method() === "POST",
+      );
+      await page
+        .locator('[data-lesson-id="cat-shape-lab"]')
+        .getByRole("button", { name: "接受任务", exact: true })
+        .click();
+      expect((await (await response).json()).returnContext).toEqual({
+        destination: "physics-home",
+        worldId,
+        scene: "library",
+        position: null,
+      });
+      await page.getByRole("link", { name: "继续学习 →", exact: true }).click();
+      await page
+        .getByRole("button", { name: "保存并回到小岛", exact: true })
+        .click();
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/library?world=${worldId}`,
+      );
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await page.reload();
+      await expect
+        .poll(async () => (await state()).scene.template.id)
+        .toBe("core:library");
+      await page.screenshot({
+        path: `.local/physics-official-entry-${mobile ? "touch" : "desktop"}.png`,
+        animations: "disabled",
+      });
+      await click("退出登录");
+      await expect(
+        page.getByRole("heading", { name: "登录后进入世界" }),
+      ).toBeVisible();
+      expect((await context.request.get("/api/auth/me")).status()).toBe(401);
+      await expect(page).toHaveURL("http://127.0.0.1:5207/island");
+      await page.getByRole("textbox", { name: "你的名字" }).fill("新的朋友");
+      await click("以访客身份进入");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      expect(new URL(page.url()).searchParams.get("world")).not.toBe(worldId);
+      expect(
+        (await (await context.request.get("/api/physics/worlds")).json()).items,
+      ).toHaveLength(1);
+      expect(legacy).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+      await visitorContext.close();
+    }
+  });
+
+test("home entry waits for an explicit runtime configuration and retries without legacy initialization", async ({
+  page,
+}) => {
+  const legacy: string[] = [];
+  page.on("request", (r) => {
+    if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+  });
+  expect(
+    (
+      await page.request.post("/api/auth/development", {
+        headers: { origin: "http://127.0.0.1:5207" },
+        data: { name: `gate_${randomUUID().slice(0, 10)}` },
+      })
+    ).ok(),
+  ).toBe(true);
+  await page.route("**/api/physics/config", (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: { code: "UNAVAILABLE", message: "测试：家园配置暂不可用" },
+      }),
+    }),
+  );
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("家园配置暂不可用");
+  await expect(page.locator("canvas")).toHaveCount(0);
+  expect(
+    (await (await page.request.get("/api/physics/worlds")).json()).items,
+  ).toHaveLength(0);
+  await page.unroute("**/api/physics/config");
+  await page.getByRole("button", { name: "重新连接", exact: true }).click();
+  await expect(page.getByTestId("physics-online-status")).toHaveText(
+    "在线 · 1 人",
+  );
+  await expect(page).toHaveURL(/\/island\?world=/);
+  expect(legacy).toEqual([]);
+});

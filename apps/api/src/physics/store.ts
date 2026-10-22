@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   createPhysicsWorldSchema,
+  selectPhysicsHomeSchema,
   physicsSharingSchema,
   physicsSceneSchema,
   type User,
@@ -81,6 +82,71 @@ export class PhysicsStore {
         "INSERT INTO physics_scenes(id,world_id,scene_key,layout) VALUES($1,$2,$3,$4)",
         [layout.id, id, "playground", JSON.stringify(layout)],
       );
+    });
+    return this.world(id, user.id);
+  }
+  async home(user: User, input: unknown) {
+    this.enabled();
+    const parsed = selectPhysicsHomeSchema.safeParse(input);
+    if (!parsed.success)
+      throw new ApiError(400, "INVALID_HOME", "家园编号无效");
+    const id = await this.db.transaction(async (c) => {
+      // The same account lock as world creation: concurrent first visits create one home.
+      await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 104))", [
+        user.id,
+      ]);
+      let worldId = parsed.data.worldId;
+      if (worldId) {
+        const owned = await c.query(
+          "SELECT id FROM physics_worlds WHERE id=$1 AND owner_id=$2",
+          [worldId, user.id],
+        );
+        if (!owned.rowCount)
+          throw new ApiError(404, "WORLD_NOT_FOUND", "找不到自己的家园");
+      } else {
+        worldId = (
+          await c.query(
+            "SELECT h.world_id FROM physics_homes h JOIN physics_worlds w ON w.id=h.world_id WHERE h.user_id=$1 AND w.owner_id=$1",
+            [user.id],
+          )
+        ).rows[0]?.world_id;
+        worldId ??= (
+          await c.query(
+            "SELECT id FROM physics_worlds WHERE owner_id=$1 ORDER BY created_at DESC,id LIMIT 1",
+            [user.id],
+          )
+        ).rows[0]?.id;
+      }
+      if (!worldId) {
+        worldId = randomUUID();
+        await c.query(
+          "INSERT INTO physics_worlds(id,owner_id,name) VALUES($1,$2,$3)",
+          [worldId, user.id, "我的家园"],
+        );
+      }
+      // Match openScene's row lock when a direct subscene entry races home setup.
+      await c.query("SELECT id FROM physics_worlds WHERE id=$1 FOR UPDATE", [
+        worldId,
+      ]);
+      if (
+        !(
+          await c.query(
+            "SELECT 1 FROM physics_scenes WHERE world_id=$1 AND scene_key='island'",
+            [worldId],
+          )
+        ).rowCount
+      ) {
+        const layout = createPhysicsScene("island", randomUUID);
+        await c.query(
+          "INSERT INTO physics_scenes(id,world_id,scene_key,layout) VALUES($1,$2,'island',$3)",
+          [layout.id, worldId, JSON.stringify(layout)],
+        );
+      }
+      await c.query(
+        "INSERT INTO physics_homes(user_id,world_id) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET world_id=excluded.world_id",
+        [user.id, worldId],
+      );
+      return worldId;
     });
     return this.world(id, user.id);
   }

@@ -135,7 +135,7 @@ export class LearningService {
       const context = input.data.returnContext;
       if (context.worldId) {
         const owned =
-          context.destination === "physics"
+          (context.destination === "physics" || context.destination === "physics-home")
             ? await c.query(
                 "SELECT 1 FROM physics_worlds w JOIN physics_scenes s ON s.world_id=w.id WHERE w.id=$1 AND w.owner_id=$2 AND s.scene_key=$3",
                 [context.worldId, userId, context.scene],
