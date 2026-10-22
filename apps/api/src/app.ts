@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { ExplorationController, ExplorationService } from "./exploration.js";
 import {
   Module,
   Controller,
@@ -121,6 +122,7 @@ export async function createApplication(config: Config = loadConfig()) {
       AuthController,
       JoyhouseAuthController,
       WorldsController,
+      ExplorationController,
       HealthContentController,
       TutorController,
       ContentController,
@@ -138,6 +140,7 @@ export async function createApplication(config: Config = loadConfig()) {
       Database,
       AuthService,
       WorldsService,
+      ExplorationService,
       TutorService,
       ContentService,
       AdminService,

@@ -10,13 +10,22 @@ export default defineConfig({
     ["list"],
     ["json", { outputFile: ".local/wilderness-e2e-results.json" }],
   ],
-  use: { ...building.use, viewport: { width: 1280, height: 800 } },
+  use: {
+    ...building.use,
+    baseURL: "http://127.0.0.1:5198",
+    viewport: { width: 1280, height: 800 },
+  },
   webServer: [
-    building.webServer![0],
     {
       command:
-        "pnpm --filter @island/web exec vite preview --config ../../../e2e/building-vite.config.mjs --host 127.0.0.1 --port 5193 --strictPort",
-      url: "http://127.0.0.1:5193",
+        "node --env-file-if-exists=.env scripts/exploration-test-server.mjs",
+      url: "http://127.0.0.1:3112/api/health",
+      reuseExistingServer: false,
+    },
+    {
+      command:
+        "pnpm --filter @island/web exec vite preview --config ../../../e2e/wilderness-vite.config.mjs --host 127.0.0.1 --port 5198 --strictPort",
+      url: "http://127.0.0.1:5198",
       reuseExistingServer: false,
     },
   ],

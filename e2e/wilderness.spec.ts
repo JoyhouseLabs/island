@@ -13,7 +13,20 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
   await expect(world).toHaveAttribute("data-chunk", "0,0");
   const canvas = page.locator("canvas");
   await expect(canvas).toHaveAttribute("data-geometries", /\d+/);
-  const startGeometry = Number(await canvas.getAttribute("data-geometries"));
+  expect(
+    Number(await canvas.getAttribute("data-geometries")),
+  ).toBeLessThanOrEqual(450);
+  await page
+    .getByRole("button", { name: /^观察.*新发现/ })
+    .first()
+    .click();
+  await expect(world).toHaveAttribute("data-discovered", "1");
+  await page
+    .getByRole("button", { name: /^观察.*已记录/ })
+    .first()
+    .click();
+  await expect(world).toHaveAttribute("data-discovered", "1");
+  await page.getByRole("button", { name: "关闭观察" }).click();
   await page.screenshot({ path: ".local/wilderness-camp.png" });
   await page.keyboard.down("ShiftLeft");
   await page.keyboard.down("KeyW");
@@ -24,8 +37,17 @@ test("park exit, streamed borders, return journey and bounded GPU resources", as
   await expect(world).toHaveAttribute("data-loaded", "25");
   expect(
     Number(await canvas.getAttribute("data-geometries")),
-  ).toBeLessThanOrEqual(startGeometry + 20);
+  ).toBeLessThanOrEqual(450);
   await page.screenshot({ path: ".local/wilderness-forest.png" });
+  await page.waitForTimeout(500);
+  const savedZ = Number(await world.getAttribute("data-z"));
+  await page.reload();
+  await expect(world).toHaveAttribute("data-chunk", "0,-3");
+  await expect(world).toHaveAttribute("data-loaded", "25");
+  expect(
+    Math.abs(Number(await world.getAttribute("data-z")) - savedZ),
+  ).toBeLessThan(1);
+  await expect(world).toHaveAttribute("data-discovered", "1");
   // Walk all the way back across the same borders; collision and rebase must work both ways.
   await page.keyboard.down("ShiftLeft");
   await page.keyboard.down("KeyS");
@@ -72,4 +94,90 @@ test("mobile controls stop on release and exploration fits the viewport", async 
   await page.screenshot({ path: ".local/wilderness-mobile.png" });
   await page.getByRole("button", { name: "回到营地", exact: true }).click();
   await expect(world).toHaveAttribute("data-z", "40.0");
+});
+
+test("cloud discovery, offline recovery, second browser and revision conflict", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const origin = baseURL!,
+    name = `exp_${Date.now()}`;
+  const login = await page.request.post("/api/auth/development", {
+    headers: { origin },
+    data: { name },
+  });
+  expect(login.status()).toBe(201);
+  const created = await page.request.post("/api/worlds", {
+    headers: { origin },
+    data: { seed: 717, name: "探索手记浏览器测试" },
+  });
+  expect(created.status()).toBe(201);
+  const parent = await created.json(),
+    path = `/api/worlds/${parent.id}/exploration`;
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/dinosaur/explore");
+  const world = page.getByTestId("wilderness");
+  await expect(world).toHaveAttribute("data-loaded", "25");
+  await page
+    .getByRole("button", { name: /^观察.*新发现/ })
+    .first()
+    .click();
+  await expect(world).toHaveAttribute("data-save-status", "synced");
+  await page.route(`**${path}`, (route) => route.abort());
+  await page.keyboard.down("KeyW");
+  await expect
+    .poll(async () => Number(await world.getAttribute("data-z")))
+    .toBeLessThan(25);
+  await page.keyboard.up("KeyW");
+  await page.getByRole("button", { name: "保存进度", exact: true }).click();
+  await expect(world).toHaveAttribute("data-save-status", "offline");
+  await page.waitForTimeout(300);
+  const z = Number(await world.getAttribute("data-z"));
+  await page.reload();
+  await expect(world).toHaveAttribute("data-loaded", "25");
+  expect(Math.abs(Number(await world.getAttribute("data-z")) - z)).toBeLessThan(
+    1,
+  );
+  await expect(world).toHaveAttribute("data-discovered", "1");
+  await page.unroute(`**${path}`);
+  await page.getByRole("button", { name: "保存进度", exact: true }).click();
+  await expect(world).toHaveAttribute("data-save-status", "synced");
+  const context = await browser.newContext({ baseURL: origin });
+  try {
+    expect(
+      (
+        await context.request.post("/api/auth/development", {
+          headers: { origin },
+          data: { name },
+        })
+      ).status(),
+    ).toBe(201);
+    const second = await context.newPage();
+    await second.goto("/dinosaur/explore");
+    const other = second.getByTestId("wilderness");
+    await expect(other).toHaveAttribute("data-loaded", "25");
+    await expect(other).toHaveAttribute("data-discovered", "1");
+    expect(
+      Math.abs(Number(await other.getAttribute("data-z")) - z),
+    ).toBeLessThan(1);
+    await second.getByRole("button", { name: "回到营地", exact: true }).click();
+    await expect(other).toHaveAttribute("data-save-status", "synced");
+    await page.keyboard.down("KeyW");
+    await expect
+      .poll(async () => Number(await world.getAttribute("data-z")))
+      .toBeLessThan(z - 3);
+    await page.keyboard.up("KeyW");
+    await page.getByRole("button", { name: "保存进度", exact: true }).click();
+    await expect(world).toHaveAttribute("data-save-status", "conflict");
+    await page
+      .getByRole("button", { name: "载入云端进度", exact: true })
+      .click();
+    await expect(world).toHaveAttribute("data-z", "40.0");
+    await expect(world).toHaveAttribute("data-discovered", "1");
+  } finally {
+    await context.close();
+  }
+  expect(errors).toEqual([]);
 });
