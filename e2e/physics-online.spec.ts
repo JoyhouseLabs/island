@@ -2251,3 +2251,192 @@ for (const mobile of [false, true])
     expect(errors).toEqual([]);
     expect(legacyRequests).toEqual([]);
   });
+
+for (const mobile of [false, true])
+  for (const key of ["garden", "nursery"] as const)
+    test(`physical ${key} planting, growth preview and saved scene round-trip (${mobile ? "mobile" : "desktop"})`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({
+        baseURL: "http://127.0.0.1:5207",
+        viewport: mobile
+          ? { width: 390, height: 844 }
+          : { width: 1440, height: 1000 },
+        ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+      });
+      const page = await context.newPage(),
+        errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const state = async () =>
+        JSON.parse(
+          (await page.getByTestId("physics-online-state").textContent())!,
+        );
+      const click = async (name: string) => {
+        const button = page.getByRole("button", { name, exact: true });
+        if (mobile) await button.tap();
+        else await button.click();
+      };
+      try {
+        expect(
+          (
+            await context.request.post("/api/auth/development", {
+              headers: { origin: "http://127.0.0.1:5207" },
+              data: { name: `plant_${randomUUID().slice(0, 12)}` },
+            })
+          ).ok(),
+        ).toBe(true);
+        await page.goto("/physics/online");
+        await click("创建物理世界");
+        await expect(page.getByTestId("physics-online-status")).toHaveText(
+          "在线 · 1 人",
+        );
+        const title = key === "garden" ? "私家花园" : "实验种植园";
+        await click(`${title} · 开辟`);
+        await expect
+          .poll(async () => (await state()).scene.template.id)
+          .toBe(`core:${key}`);
+        await expect
+          .poll(async () => (await state()).predicted.grounded)
+          .toBe(true);
+        const initial = await state(),
+          plant = initial.scene.objects.find(
+            (o: { definitionId: string }) =>
+              o.definitionId === "core:plant-daisy-1",
+          );
+        await click("布置家园");
+        await page
+          .getByRole("combobox", { name: "观察物品" })
+          .selectOption(plant.id);
+        for (const stage of [2, 3]) {
+          await click("预览生长");
+          await expect(
+            page.getByRole("spinbutton", { name: "布置 X", exact: true }),
+          ).toBeDisabled();
+          await expect(
+            page.getByTestId("physics-placement-preview"),
+          ).toContainText("预览可放置");
+          await click("确认生长");
+          await expect
+            .poll(
+              async () =>
+                (await state()).scene.objects.find(
+                  (o: { id: string }) => o.id === plant.id,
+                ).definitionId,
+            )
+            .toBe(`core:plant-daisy-${stage}`);
+          await expect(
+            page.getByRole("button", { name: "确认生长", exact: true }),
+          ).toHaveCount(0);
+        }
+        await expect(
+          page.getByRole("button", { name: "已经成熟", exact: true }),
+        ).toBeDisabled();
+        expect(
+          (await state()).scene.objects.find(
+            (o: { id: string }) => o.id === plant.id,
+          ).position,
+        ).toEqual(plant.position);
+        await page
+          .getByRole("combobox", { name: "新增物品" })
+          .selectOption("core:plant-oak-1");
+        await click("预览新物品");
+        for (const [axis, value] of [
+          ["X", key === "garden" ? 18 : 30],
+          ["Y", 0.25],
+          ["Z", key === "garden" ? 21 : 14],
+        ])
+          await page
+            .getByRole("spinbutton", { name: `布置 ${axis}`, exact: true })
+            .fill(String(value));
+        await expect(
+          page.getByTestId("physics-placement-preview"),
+        ).toContainText("只种花");
+        await expect(
+          page.getByRole("button", { name: "确认布置", exact: true }),
+        ).toBeDisabled();
+        await click("取消预览");
+        await page
+          .getByRole("combobox", { name: "新增物品" })
+          .selectOption("core:plant-daisy-1");
+        await click("预览新物品");
+        for (const [axis, value] of [
+          ["X", key === "garden" ? 18 : 30],
+          ["Y", 0.25],
+          ["Z", key === "garden" ? 21 : 14],
+        ])
+          await page
+            .getByRole("spinbutton", { name: `布置 ${axis}`, exact: true })
+            .fill(String(value));
+        await expect(
+          page.getByTestId("physics-placement-preview"),
+        ).toContainText("预览可放置");
+        await click("确认布置");
+        await expect
+          .poll(async () => (await state()).scene.objects.length)
+          .toBe(initial.scene.objects.length + 1);
+        await expect(
+          page.getByRole("button", { name: "确认布置", exact: true }),
+        ).toHaveCount(0);
+        const added = (await state()).scene.objects.find(
+          (o: { id: string }) =>
+            !initial.scene.objects.some((v: { id: string }) => v.id === o.id),
+        );
+        await page
+          .getByRole("combobox", { name: "观察物品" })
+          .selectOption(added.id);
+        await click("收起所选");
+        await expect
+          .poll(async () => (await state()).scene.objects.length)
+          .toBe(initial.scene.objects.length);
+        await click("完成布置");
+        await click("保存世界");
+        await expect(page.getByTestId("physics-save-status")).toContainText(
+          "已保存",
+        );
+        await page.reload();
+        await expect(page.getByTestId("physics-save-status")).toContainText(
+          "已恢复保存",
+        );
+        expect(
+          (await state()).scene.objects.find(
+            (o: { id: string }) => o.id === plant.id,
+          ).definitionId,
+        ).toBe("core:plant-daisy-3");
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBe(true);
+        // The save receipt can arrive before Canvas mounts. An acknowledged
+        // prediction input proves the R3F frame loop has actually started.
+        await expect
+          .poll(async () => {
+            const current = await state();
+            return (
+              current.frame.players.find(
+                (player: { id: string }) => player.id === current.you,
+              )?.ackInput ?? -1
+            );
+          })
+          .toBeGreaterThan(4);
+        await page.screenshot({
+          path: `.local/physics-${key}-${mobile ? "mobile" : "desktop"}.png`,
+        });
+        await click("物理游乐场");
+        await expect
+          .poll(async () => (await state()).scene.template.id)
+          .toBe("core:playground");
+        await click(title);
+        await expect
+          .poll(async () => (await state()).scene.template.id)
+          .toBe(`core:${key}`);
+        expect(
+          (await state()).scene.objects.find(
+            (o: { id: string }) => o.id === plant.id,
+          ).definitionId,
+        ).toBe("core:plant-daisy-3");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });

@@ -2658,3 +2658,116 @@ test("main island template runs in the authority, saves construction and restore
   host.ws.close();
   await Promise.all([restored.closed, host.closed]);
 });
+
+for (const key of ["garden", "nursery"])
+  test(`${key} growth is owned, replay-safe, broadcast and preserved in portable scenes`, async () => {
+    owner = await login();
+    const world = await create();
+    const meta = ok(
+      await req("POST", `/physics/worlds/${world.id}/scenes/${key}`, {}),
+    );
+    const sceneId = meta.scenes.find((s) => s.key === key).id;
+    const host = await connect(sceneId),
+      hello = await host.next("welcome");
+    const plant = hello.scene.objects.find(
+      (o) => o.definitionId === "core:plant-daisy-1",
+    );
+    const edit = {
+      commandId: randomUUID(),
+      expectedRevision: 1,
+      operation: { type: "grow", objectId: plant.id },
+    };
+    host.send({ type: "edit", edit });
+    assert.equal(
+      (await host.next("error", (e) => e.requestId === edit.commandId)).code,
+      "EDIT_LEASE_LOST",
+    );
+    await acquire(host);
+    const sharing = ok(
+      await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+        expectedRevision: 1,
+        sharing: "link",
+        interactive: true,
+      }),
+    );
+    const visitor = await connect(sceneId, guest, sharing.shareToken);
+    await visitor.next("welcome");
+    visitor.send({ type: "edit", edit });
+    assert.equal(
+      (await visitor.next("error", (e) => e.requestId === edit.commandId)).code,
+      "FORBIDDEN",
+    );
+    host.send({ type: "edit", edit });
+    await host.next("edited", (e) => e.commandId === edit.commandId);
+    const changed = await visitor.next(
+      "layout",
+      (e) => e.frame.layoutRevision === 2,
+    );
+    const grown = changed.scene.objects.find((o) => o.id === plant.id);
+    assert.equal(grown.definitionId, "core:plant-daisy-2");
+    assert.deepEqual(grown.position, plant.position);
+    host.send({ type: "edit", edit });
+    await host.next("edited", (e) => e.commandId === edit.commandId);
+    const row = (
+      await pool.query(
+        "SELECT layout,layout_revision FROM physics_scenes WHERE id=$1",
+        [sceneId],
+      )
+    ).rows[0];
+    assert.equal(row.layout_revision, 2);
+    assert.equal(
+      row.layout.objects.find((o) => o.id === plant.id).definitionId,
+      "core:plant-daisy-2",
+    );
+    const pack = ok(
+      await req(
+        "GET",
+        `/physics/scenes/${sceneId}/export?connectionId=${hello.you}`,
+      ),
+    );
+    const copy = await create(),
+      copyMeta = ok(
+        await req("POST", `/physics/worlds/${copy.id}/scenes/${key}`, {}),
+      );
+    const copyId = copyMeta.scenes.find((s) => s.key === key).id,
+      target = await connect(copyId),
+      targetHello = await target.next("welcome");
+    await acquire(target);
+    const input = {
+      connectionId: targetHello.you,
+      commandId: randomUUID(),
+      expectedRevision: 1,
+      bundle: pack,
+    };
+    const forged = structuredClone(input);
+    forged.bundle.scene.definitions.find(
+      (d) => d.id === "core:plant-daisy-2",
+    ).plant.next.id = "core:block";
+    assert.equal(
+      (await req("POST", `/physics/scenes/${copyId}/import`, forged)).json()
+        .error.code,
+      "INVALID_BUNDLE",
+    );
+    ok(await req("POST", `/physics/scenes/${copyId}/import`, input));
+    target.ws.close();
+    await target.closed;
+    const restored = await connect(copyId),
+      restoredHello = await restored.next("welcome");
+    assert.equal(
+      restoredHello.scene.objects.filter(
+        (o) => o.definitionId === "core:plant-daisy-2",
+      ).length,
+      1,
+    );
+    assert.equal(
+      restoredHello.scene.objects.filter((o) => o.infrastructureKey).length,
+      hello.scene.objects.filter((o) => o.infrastructureKey).length,
+    );
+    assert.equal(
+      (await pool.query("SELECT 1 FROM worlds WHERE id=$1", [world.id]))
+        .rowCount,
+      0,
+    );
+    for (const socket of [host, visitor, restored]) socket.ws.close();
+    await Promise.all([host.closed, visitor.closed, restored.closed]);
+  });
