@@ -3273,3 +3273,129 @@ test("new-world exploration journals keep a stable seed, ownership, replay safet
     `/dinosaur/explore?world=${home.id}`,
   );
 });
+
+test("standalone activities preserve safe OAuth return paths and reject queued events under a different account", async () => {
+  const cookie = await login(),
+    other = await login();
+  const account = ok(await req("GET", "/auth/me", undefined, cookie));
+  const action = {
+    accountId: account.id,
+    idempotencyKey: randomUUID(),
+    action: { op: "event", type: "book.opened", detail: "qianziwen" },
+  };
+  assert.equal(
+    (await req("POST", "/inventory/act", action, other)).statusCode,
+    409,
+  );
+  const result = ok(await req("POST", "/inventory/act", action, cookie), 200);
+  assert.deepEqual(
+    ok(await req("POST", "/inventory/act", action, cookie), 200),
+    result,
+  );
+  const world = randomUUID();
+  for (const path of [
+    "/books",
+    "/books/qianziwen",
+    "/studio",
+    `/books/qianziwen?world=${world}&scene=library`,
+    `/studio?world=${world}&scene=garden`,
+  ])
+    assert.equal(appReturnPath(path), path);
+  for (const path of [
+    "/books?scene=library",
+    `/studio?world=${world}&scene=nope`,
+    `/books?world=${world}&world=${world}`,
+    "/studio?next=https://evil.test",
+    "/books/%2f%2fevil.test",
+  ])
+    assert.equal(appReturnPath(path), "/island");
+});
+
+test("studio tasks persist ownership, resume from the account list and cache completed results", async () => {
+  const { createServer } = await import("node:http");
+  const taskId = `task_${randomUUID()}`;
+  let calls = 0;
+  const upstream = createServer((request, response) => {
+    calls++;
+    response.setHeader("content-type", "application/json");
+    response.end(
+      JSON.stringify(
+        request.method === "POST"
+          ? { task_id: taskId, status: "pending" }
+          : {
+              status: "completed",
+              image_url: "https://example.com/generated.png",
+            },
+      ),
+    );
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  let studio;
+  try {
+    studio = await createApplication({
+      ...config,
+      aiai: {
+        baseUrl: `http://127.0.0.1:${upstream.address().port}`,
+        apiKey: "test-only",
+        imageModel: "test-image",
+        videoModel: "test-video",
+      },
+    });
+    await studio.init();
+    const server = studio.getHttpAdapter().getInstance();
+    await server.ready();
+    const call = (method, url, payload, cookie = owner) =>
+      server.inject({
+        method,
+        url: `/api${url}`,
+        headers: { origin, cookie },
+        ...(payload === undefined ? {} : { payload }),
+      });
+    const started = ok(
+      await call("POST", "/studio/tasks", {
+        kind: "image",
+        prompt: "新家园中的狐狸",
+      }),
+      201,
+    );
+    assert.equal(started.taskId, taskId);
+    const list = ok(await call("GET", "/studio/tasks"));
+    assert.equal(
+      list.tasks.find((t) => t.task.taskId === taskId).prompt,
+      "新家园中的狐狸",
+    );
+    assert.equal(
+      ok(await call("GET", "/studio/tasks", undefined, guest)).tasks.some(
+        (t) => t.task.taskId === taskId,
+      ),
+      false,
+    );
+    assert.equal(
+      (await call("GET", `/studio/tasks/image/${taskId}`, undefined, guest))
+        .statusCode,
+      404,
+    );
+    assert.equal(
+      (await call("GET", `/studio/tasks/video/${taskId}`)).statusCode,
+      404,
+    );
+    assert.equal(calls, 1);
+    const done = ok(await call("GET", `/studio/tasks/image/${taskId}`));
+    assert.equal(done.status, "succeeded");
+    assert.equal(done.taskId, taskId);
+    assert.deepEqual(
+      ok(await call("GET", `/studio/tasks/image/${taskId}`)),
+      done,
+    );
+    assert.equal(calls, 2);
+    assert.equal(
+      ok(await call("GET", "/studio/tasks")).tasks.find(
+        (t) => t.task.taskId === taskId,
+      ).task.status,
+      "succeeded",
+    );
+  } finally {
+    await studio?.close();
+    await new Promise((resolve) => upstream.close(resolve));
+  }
+});

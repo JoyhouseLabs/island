@@ -3306,3 +3306,225 @@ for (const mobile of [false, true])
       await context.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`standalone reading and studio keep account drafts and return to the same home (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const page = await context.newPage(),
+      legacy: string[] = [],
+      errors: string[] = [];
+    page.on("request", (r) => {
+      if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+    });
+    page.on("pageerror", (e) => errors.push(e.message));
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const auth = async () => {
+      expect(
+        (
+          await context.request.post("/api/auth/development", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: { name: `activity_${randomUUID().slice(0, 8)}` },
+          })
+        ).ok(),
+      ).toBe(true);
+    };
+    try {
+      await auth();
+      await page.goto("/library");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const world = new URL(page.url()).searchParams.get("world")!;
+      await click("共读书架");
+      await expect(
+        page.getByRole("heading", { name: "共读书架", exact: true }),
+      ).toBeVisible();
+      await expect(page.locator("canvas")).toHaveCount(0);
+      await expect(page).toHaveURL(
+        new RegExp(`/books\\?world=${world}&scene=library$`),
+      );
+      await page.locator(".book-card").first().click();
+      const bookUrl = page.url();
+      const draft = `新家园共读 ${randomUUID()}`;
+      await page.locator(".note-editor").fill(draft);
+      const title = await page.locator(".reader-title").textContent();
+      await page.keyboard.press("ArrowRight");
+      await expect(page.locator(".reader-title")).toHaveText(title!);
+      await page.reload();
+      await expect(page.locator(".note-editor")).toHaveValue(draft);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      if (mobile) {
+        expect(
+          (await page.locator(".reader-title").boundingBox())!.width,
+        ).toBeGreaterThan(180);
+        expect(
+          (await page.locator(".left-page").boundingBox())!.width,
+        ).toBeGreaterThan(300);
+        await page
+          .locator(".reader-body")
+          .evaluate((el) => el.scrollTo({ top: 0 }));
+      }
+      await page.screenshot({
+        path: `.local/physics-reading-${mobile ? "touch" : "desktop"}.png`,
+        animations: "disabled",
+      });
+      await page.route("**/api/books/*/notes*", async (route) => {
+        if (route.request().method() === "POST")
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { message: "测试：暂时离线" } }),
+          });
+        else await route.continue();
+      });
+      await click("贴进书页");
+      await expect(
+        page.getByRole("status").filter({ hasText: "笔记尚未保存" }),
+      ).toBeVisible();
+      await page.reload();
+      await expect(page.locator(".note-editor")).toHaveValue(draft);
+      await page.unroute("**/api/books/*/notes*");
+      await click("贴进书页");
+      const note = page.locator(".note-list > li").filter({ hasText: draft });
+      await expect(note).toBeVisible();
+      await expect(page.locator(".note-editor")).toHaveValue("");
+      await note.getByRole("button", { name: "删除笔记" }).click();
+      await expect(note).toHaveCount(0);
+      await page.getByRole("link", { name: "书架", exact: true }).click();
+      await page.getByRole("link", { name: "回书屋", exact: true }).click();
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/library?world=${world}`,
+      );
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const taskId = `test_${randomUUID()}`;
+      let started = false,
+        complete = false,
+        different = false,
+        starts = 0,
+        polls = 0;
+      const output = "https://studio.test/fox.svg";
+      await page.route(output, (route) =>
+        route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#f1d7a2"/><circle cx="160" cy="100" r="45" fill="#dc8339"/></svg>',
+        }),
+      );
+      const task = () => ({
+        taskId,
+        status: complete ? "succeeded" : "running",
+        outputs: complete ? [output] : [],
+        error: null,
+      });
+      await page.route("**/api/studio/**", async (route) => {
+        const request = route.request(),
+          path = new URL(request.url()).pathname;
+        let body: unknown;
+        if (path.endsWith("/status"))
+          body = {
+            configured: true,
+            imageModel: "test",
+            videoModel: "test",
+            voiceover: false,
+          };
+        else if (path.endsWith("/tasks") && request.method() === "POST") {
+          starts++;
+          started = true;
+          body = task();
+        } else if (path.endsWith("/tasks"))
+          body = {
+            tasks:
+              started && !different
+                ? [
+                    {
+                      kind: "image",
+                      prompt: "狐狸提着灯笼",
+                      task: task(),
+                      createdAt: new Date().toISOString(),
+                    },
+                  ]
+                : [],
+          };
+        else {
+          polls++;
+          body = task();
+        }
+        await route.fulfill({
+          status: request.method() === "POST" ? 201 : 200,
+          contentType: "application/json",
+          body: JSON.stringify(body),
+        });
+      });
+      await click("AI 工坊");
+      await expect(
+        page.getByRole("heading", { name: "AI 工坊", exact: true }),
+      ).toBeVisible();
+      await expect(page.locator("canvas")).toHaveCount(0);
+      await page.locator(".studio-prompt").fill("狐狸提着灯笼");
+      await page.reload();
+      await expect(page.locator(".studio-prompt")).toHaveValue("狐狸提着灯笼");
+      await click("开始生成");
+      await expect.poll(() => starts).toBe(1);
+      await expect.poll(() => polls).toBeGreaterThan(0);
+      await page.reload();
+      await expect(
+        page.getByRole("button", { name: "工坊赶工中…", exact: true }),
+      ).toBeDisabled();
+      complete = true;
+      await expect(page.locator(".studio-history .studio-card")).toHaveCount(
+        1,
+        { timeout: 10000 },
+      );
+      expect(starts).toBe(1);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: `.local/physics-activities-${mobile ? "touch" : "desktop"}.png`,
+        animations: "disabled",
+      });
+      await page.getByRole("link", { name: "返回家园", exact: true }).click();
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/library?world=${world}`,
+      );
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await page.goto(bookUrl);
+      await page.locator(".note-editor").fill("只属于原账号的草稿");
+      await auth();
+      different = true;
+      await page.goto("/studio");
+      await expect(page.locator(".studio-prompt")).toHaveValue("");
+      await expect(page.locator(".studio-card")).toHaveCount(0);
+      await page.goto(new URL(bookUrl).pathname);
+      await expect(page.locator(".note-editor")).toHaveValue("");
+      await expect(page.locator("canvas")).toHaveCount(0);
+      await page.goto(bookUrl);
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(page.locator(".note-editor")).toHaveCount(0);
+      expect(legacy).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

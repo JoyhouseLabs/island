@@ -108,6 +108,8 @@ export class InventoryService {
     const parsed = inventoryActSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "INVALID_ACTION", "这个记录动作无法识别。");
+    if (parsed.data.accountId && parsed.data.accountId !== userId)
+      throw new ApiError(409, "ACCOUNT_CHANGED", "账号已切换，请返回原账号同步活动记录。");
     const action = parsed.data.action;
     return this.db.transaction(async (c) => {
       await this.lock(c, userId);

@@ -174,7 +174,16 @@ export class StudioService {
       method: "POST",
       body: JSON.stringify(this.startBody(p)),
     });
-    return this.normalize(json, p.kind);
+    const task = this.normalize(json, p.kind);
+    if (!TASK_ID.test(task.taskId)) throw new ApiError(502, "STUDIO_UPSTREAM", "工坊没有返回可追踪的任务编号。");
+    await this.auth.db.pool.query("INSERT INTO studio_tasks(task_id,user_id,kind,prompt,result) VALUES($1,$2,$3,$4,$5)", [task.taskId,user.id,p.kind,p.prompt,JSON.stringify(task)]);
+    return task;
+  }
+
+  async tasks(req: FastifyRequest) {
+    const user = await this.auth.current(req);
+    const {rows} = await this.auth.db.pool.query("SELECT kind,prompt,result,created_at FROM studio_tasks WHERE user_id=$1 ORDER BY created_at DESC LIMIT 24",[user.id]);
+    return { tasks: rows.map(r => ({ kind:r.kind, prompt:r.prompt, task:r.result, createdAt:new Date(r.created_at).toISOString() })) };
   }
 
   /** Request body mirroring the aiai-v1 gateway schema. */
@@ -204,9 +213,13 @@ export class StudioService {
     kind: "image" | "video",
     taskId: string,
   ): Promise<StudioTask> {
-    await this.auth.current(req);
+    const user = await this.auth.current(req);
     if (!TASK_ID.test(taskId))
       throw new ApiError(400, "INVALID_STUDIO_TASK", "任务编号无效。");
+    const owned = await this.auth.db.pool.query("SELECT result FROM studio_tasks WHERE task_id=$1 AND user_id=$2 AND kind=$3",[taskId,user.id,kind]);
+    if (!owned.rowCount) throw new ApiError(404, "STUDIO_TASK_NOT_FOUND", "找不到自己的生成任务。");
+    const cached = owned.rows[0].result as StudioTask;
+    if (cached.status === "succeeded" || cached.status === "failed") return cached;
     const aiai = this.require();
     if (
       !this.limits.allow(
@@ -220,7 +233,9 @@ export class StudioService {
       kind === "image" ? `/images/${taskId}` : `/video/${taskId}/result`;
     // Polls must answer before the web client's 30s poll timeout does.
     const json = await this.call(aiai, path, { method: "GET" }, 25_000);
-    return this.normalize(json, kind);
+    const result = { ...this.normalize(json, kind), taskId };
+    const updated = await this.auth.db.pool.query("UPDATE studio_tasks SET result=$2,updated_at=now() WHERE task_id=$1 AND kind=$3 AND user_id=$4 AND result->>'status' NOT IN ('succeeded','failed') RETURNING result",[taskId,JSON.stringify(result),kind,user.id]);
+    return updated.rows[0]?.result ?? (await this.auth.db.pool.query("SELECT result FROM studio_tasks WHERE task_id=$1 AND kind=$2 AND user_id=$3",[taskId,kind,user.id])).rows[0].result;
   }
 
   /** The gateway's clips ship silent; this narrates one. The prompt becomes
@@ -516,6 +531,9 @@ export class StudioController {
   status(): StudioStatus {
     return this.studio.status();
   }
+  @Get("tasks")
+  async tasks(@Req() req: FastifyRequest) { return this.studio.tasks(req); }
+
   @Post("tasks")
   async start(@Req() req: FastifyRequest, @Body() body: unknown) {
     return this.studio.start(req, body);
