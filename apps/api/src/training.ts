@@ -1,3 +1,4 @@
+import { trainingProgress } from "./training/progress.js";
 import {
   Body,
   Controller,
@@ -174,41 +175,14 @@ export class TrainingService {
         [id],
       )
     ).rows.map(present);
-    const active = attempts.find((a) => a.status === "active");
-    const latest = attempts.at(-1);
-    let recommendation: TrainingPlan["recommendation"] = null;
-    const next = r.definition.program.tasks.find(
-      (t) => !r.completed_tasks.includes(t.id),
+    const progress = trainingProgress(
+      r.definition.program,
+      attempts,
+      r.completed_tasks,
+      r.preferences,
+      r.paused,
+      r.review_at?.toISOString() ?? null,
     );
-    if (!r.paused) {
-      if (active)
-        recommendation = {
-          taskId: active.activity.task.id,
-          reason: "先接着上次尚未提交的练习，输入会保留。",
-          evidenceIds: [active.id],
-        };
-      else if (latest?.assessment?.status === "revisit")
-        recommendation = {
-          taskId: latest.activity.task.id,
-          reason: "上次有一项需要再看看，换个变式练习；原记录会保留。",
-          evidenceIds: [latest.id],
-        };
-      else if (next)
-        recommendation = {
-          taskId: next.id,
-          reason: `继续计划中的“${next.title}”。每次约 ${Math.min(next.minutes, Number(r.preferences.minutes))} 分钟，时间到了可以先保存。`,
-          evidenceIds: latest ? [latest.id] : [],
-        };
-      else
-        recommendation = {
-          taskId: r.definition.program.tasks.at(-1)!.id,
-          reason:
-            r.review_at && r.review_at.getTime() <= Date.now()
-              ? "现在可以做一次延后回顾，看看这次还能独立完成什么。"
-              : "阶段活动已完成，可以提前试一个变式，也可以等到回顾日期再来。",
-          evidenceIds: latest ? [latest.id] : [],
-        };
-    }
     const skills = r.definition.program.skills.map((skill) => {
       const relevant = attempts.filter((a) =>
         a.assessment?.evidence.some((e) => e.skill === skill.id),
@@ -255,7 +229,7 @@ export class TrainingService {
       completedTaskIds: r.completed_tasks,
       attempts,
       reviewAt: r.review_at?.toISOString() ?? null,
-      recommendation,
+      ...progress,
       skills,
     };
   }
@@ -280,7 +254,8 @@ export class TrainingService {
       throw invalid();
     if (
       b.reviewInDays !== undefined &&
-      (typeof b.reviewInDays !== "number" || ![1, 3, 7].includes(b.reviewInDays))
+      (typeof b.reviewInDays !== "number" ||
+        ![1, 3, 7].includes(b.reviewInDays))
     )
       throw invalid();
     return this.db.transaction(async (c) => {
@@ -360,11 +335,10 @@ export class TrainingService {
         plan.review_at.getTime() <= Date.now();
       const mode = review
         ? "review"
-        : count
+        : task.stage === "reflection" ||
+            (task.stage === "baseline" && count > 0)
           ? "practice"
-          : task.stage === "reflection"
-            ? "practice"
-            : task.stage;
+          : task.stage;
       const r = (
         await c.query<AttemptRow>(
           "INSERT INTO training_attempts(id,plan_id,task_id,ordinal,mode,definition) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
@@ -541,7 +515,14 @@ export class TrainingService {
         input.answer.choices.next === "pause";
       await c.query(
         "UPDATE training_plans SET completed_tasks=$2,paused=$3,revision=revision+1,updated_at=now(),review_at=CASE WHEN $4 AND (review_at IS NULL OR $5) THEN now()+interval '3 days' ELSE review_at END WHERE id=$1",
-        [plan.id, JSON.stringify(completed), pause, done, r.mode === "review"],
+        [
+          plan.id,
+          JSON.stringify(completed),
+          pause,
+          done,
+          r.mode === "review" &&
+            ["demonstrated", "participated"].includes(assessment.status),
+        ],
       );
       return present(saved);
     });

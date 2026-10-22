@@ -407,6 +407,29 @@ export function assess(
       const ok = objective.every((q) =>
         activity.expected[q.id]!.split("|").includes(answer.choices[q.id]!),
       );
+      const missed = objective.filter(
+        (q) =>
+          !activity.expected[q.id]!.split("|").includes(answer.choices[q.id]!),
+      );
+      const labels: Record<string, string> = {
+        shape: "形体辨认",
+        feature: "底面与顶点特征",
+        height: "垂直底面的高度线",
+        invariant: "改变参数后的不变量",
+        roof: "收尖的塔顶",
+        support: "两端同样宽的支撑",
+        fact: "可观察的事实",
+        alternative: "尚未确定的动机",
+      };
+      const reminder: Record<string, string> = {
+        "solid-features": "先数底面与顶点，再比较形体。",
+        "height-vs-slant": "高需要垂直底面，沿侧面的斜线不一定是高。",
+        "parameter-invariance": "只改变尺寸时，底面形状和顶点数保持不变。",
+        "model-reconstruction":
+          "塔顶可以有多种收尖形状；圆形支撑需要两端一样宽。",
+        "fact-interpretation": "原文能确认发生了什么，不能直接确认对方的动机。",
+        "response-options": "可以先澄清，保留不止一种解释。",
+      };
       evidence.push({
         skill,
         outcome: !objective.length
@@ -417,10 +440,8 @@ export function assess(
         detail: !objective.length
           ? "记录了你选择的练习方式，不作为能力或情绪评分。"
           : ok
-            ? "这次任务的结构化选择符合依据。"
-            : activity.task.kind === "scenario"
-              ? "请回到原文，区分可观察事实与动机推测。"
-              : "请核对底面、顶点和垂直关系，再试一个变式。",
+            ? `这次已辨认：${objective.map((q) => labels[q.id] ?? q.prompt).join("、")}。`
+            : `需要再看：${missed.map((q) => labels[q.id] ?? q.prompt).join("、")}。${reminder[skill] ?? "请对照本次任务约束。"}`,
       });
     }
     if (activity.target) {
@@ -428,12 +449,21 @@ export function assess(
         answer.solid === activity.target.solid &&
         Math.abs((answer.height ?? 0) - activity.target.height) <= 0.051 &&
         Math.abs((answer.size ?? 0) - activity.target.size) <= 0.051;
+      const differences = [
+        answer.solid !== activity.target.solid ? "形体种类还不匹配" : "",
+        Math.abs((answer.height ?? 0) - activity.target.height) > 0.051
+          ? `高度偏${(answer.height ?? 0) < activity.target.height ? "低" : "高"}`
+          : "",
+        Math.abs((answer.size ?? 0) - activity.target.size) > 0.051
+          ? `底面大小偏${(answer.size ?? 0) < activity.target.size ? "小" : "大"}`
+          : "",
+      ].filter(Boolean);
       evidence.push({
         skill: "model-reconstruction",
         outcome: ok ? "demonstrated" : "revisit",
         detail: ok
           ? "形体与两个参数满足目标容差。"
-          : "模型尚未满足约束，请依次核对形体、高度和底面大小。",
+          : `${differences.join("；")}。先调整其中一项，再核对目标。`,
       });
     }
   }
@@ -445,7 +475,7 @@ export function assess(
         ? "demonstrated"
         : "participated";
   return {
-    rubricVersion: "pilot-rules-1",
+    rubricVersion: "pilot-rules-2",
     status,
     evidence,
     assistance: supported ? "supported" : "independent",

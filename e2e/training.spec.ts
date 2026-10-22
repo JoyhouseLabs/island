@@ -127,6 +127,7 @@ for (const mobile of [false, true]) {
     await expect(page.getByText(/自选回顾：/)).toBeVisible();
     await page.getByRole("link", { name: "查看阶段报告", exact: true }).click();
     await expect(page).toHaveURL(/\/learn\/reports\//);
+    await expect(page.getByText(/阶段报告 · 证据可追溯/)).toBeVisible();
     await expect(
       page.getByText("多个变式独立完成", { exact: true }).first(),
     ).toBeVisible();
@@ -211,8 +212,134 @@ test("adult fictional scenario: mistake, hint, new variant, skip, report and pau
   await expect(
     page.getByText("尚无证据", { exact: true }).first(),
   ).toBeVisible();
+  await expect(page.getByText(/阶段报告 · 证据可追溯/)).toBeVisible();
   await page.screenshot({
     path: ".local/training-adult-report.png",
     fullPage: true,
   });
+});
+
+test("local/cloud conflict requires an explicit choice and preserves both versions", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await begin(page, "spatial-models-starter");
+  await page.getByRole("button", { name: "接着练习 →", exact: true }).click();
+  await expect(page).toHaveURL(/\/learn\/attempts\//);
+  const attemptId = page.url().split("/").at(-1)!;
+  const path = `/api/learning/attempts/${attemptId}`;
+  const explanation = page.getByLabel("记录你的依据或预测", { exact: false });
+  await explanation.fill("本机：我在观察圆形底面。");
+  const cloud = await (await page.request.get(path)).json();
+  const save = await page.request.put(`${path}/draft`, {
+    headers: { origin },
+    data: {
+      revision: cloud.revision,
+      answer: { choices: {}, explanation: "云端：另一次编辑。" },
+    },
+  });
+  expect(save.status(), await save.text()).toBe(200);
+  await page.reload();
+  const conflict = page.getByRole("region", {
+    name: "草稿冲突处理",
+    exact: true,
+  });
+  await expect(conflict).toBeVisible();
+  await expect(explanation).toHaveValue("云端：另一次编辑。");
+  await expect(
+    page.getByRole("button", { name: "提交这次尝试", exact: true }),
+  ).toBeDisabled();
+  await conflict.getByText("查看本机草稿", { exact: true }).click();
+  await expect(
+    conflict.getByText("本机：我在观察圆形底面。", { exact: true }),
+  ).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await conflict
+    .getByRole("button", { name: "导出本机草稿", exact: true })
+    .click();
+  expect((await downloadPromise).suggestedFilename()).toBe(
+    "training-draft.json",
+  );
+  await page.screenshot({
+    path: ".local/training-draft-conflict-mobile.png",
+    fullPage: true,
+  });
+  await conflict
+    .getByRole("button", { name: "恢复本机草稿继续编辑", exact: true })
+    .click();
+  await expect(explanation).toHaveValue("本机：我在观察圆形底面。");
+  expect((await (await page.request.get(path)).json()).answer.explanation).toBe(
+    "云端：另一次编辑。",
+  );
+  await page.getByRole("button", { name: "保存到云端", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("已保存到云端");
+  expect((await (await page.request.get(path)).json()).answer.explanation).toBe(
+    "本机：我在观察圆形底面。",
+  );
+  // Exercise the other resolution path with a fresh concurrent revision.
+  await explanation.fill("第二份本机草稿");
+  const latest = await (await page.request.get(path)).json();
+  expect(
+    (
+      await page.request.put(`${path}/draft`, {
+        headers: { origin },
+        data: {
+          revision: latest.revision,
+          answer: { choices: {}, explanation: "最终云端内容" },
+        },
+      })
+    ).status(),
+  ).toBe(200);
+  await page.reload();
+  await conflict
+    .getByRole("button", { name: "保留云端内容", exact: true })
+    .click();
+  await page.reload();
+  await expect(explanation).toHaveValue("最终云端内容");
+  await expect(conflict).toHaveCount(0);
+});
+
+test("practice preference recommends supported work and summary keeps skipping separate", async ({
+  page,
+}) => {
+  await login(page);
+  await begin(page, "emotion-awareness-response");
+  await page.getByText("调整学习安排", { exact: true }).click();
+  await expect(
+    page.getByRole("combobox", { name: "几何呈现方式" }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("combobox", { name: "这次的目标" })
+    .selectOption("practice");
+  await page.getByRole("button", { name: "保存我的安排", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("安排已保存。");
+  await page.getByRole("button", { name: "接着练习 →", exact: true }).click();
+  await page
+    .getByRole("button", { name: "跳过这项（不算掌握）", exact: true })
+    .click();
+  await page.getByRole("link", { name: "查看下一步 →", exact: true }).click();
+  await expect(
+    page.getByText("0 / 6 活动已完成", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("1 活动已跳过", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "接着练习 →", exact: true }).click();
+  await page
+    .getByRole("radio", { name: "两小时还没有收到回复", exact: true })
+    .check();
+  await page
+    .getByRole("radio", { name: "原因还不确定，可以先澄清", exact: true })
+    .check();
+  await page.getByRole("button", { name: "需要一点提示", exact: true }).click();
+  await expect(page.getByText("教学引导", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "提交这次尝试", exact: true }).click();
+  await page.getByRole("link", { name: "查看下一步 →", exact: true }).click();
+  await expect(page.locator(".learn-current")).toContainText("你选择了多练习");
+  await expect(
+    page.getByText("1 / 6 活动已完成", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "接着练习 →", exact: true }).click();
+  await expect(
+    page.getByRole("radio", { name: "我说完前，同事开始说话", exact: true }),
+  ).toBeVisible();
 });

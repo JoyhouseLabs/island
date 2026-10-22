@@ -126,16 +126,15 @@ Credit 初始为零，与成长星星独立。支持微信 Native 扫码充值�
 
 生产已应用迁移 `0021_shop.sql`，支付配置见 `.env.example`。隔离浏览器验证：`pnpm test:e2e:shop`；待确认充值核查命令：`pnpm credits:reconcile`。功能、事务约束、服务器只读检查与验证范围见 [岛屿小铺、Credit 与微信充值](docs/20-shop-credit-payments.md)。
 
-
-
 ## 系统化学习与训练（本地实现，未发布）
 
 学习中心新增 `/learn/programs` 训练入口，首批包含学生“空间几何与模型小工坊”和成人“情绪觉察与回应练习”，各六项活动。支持个人计划、多次独立尝试、提示记录、规则评估、补练变式、可调整日期的延后回顾和阶段报告。完成、跳过、使用提示与独立任务证据分别记录，不生成虚假的总能力分数。
 
+整体评估后，推荐会追踪每项活动未解决的问题，按“多练习 / 回顾”偏好调整下一步；计划页分别显示完成、跳过和尝试次数。反馈指出具体特征或参数差异，回顾答错不推迟日期；跨设备冲突可预览、导出并选择恢复本机或保留云端。
+
 学生复用 R3F 三维模型，增加平面示意、参数约束和预设塔顶/支撑组合；成人使用低强度虚构案例，可以跳过或暂停，不收集私人日记。AI 首版只从服务端固定引导中选择提示，不可用时自动保留固定提示，不由模型直接决定进度。文字解释质量、开放 AI 角色扮演、动态训练包管理台、全学段课程及真实训练效果仍待后续开发和试用。
 
-需要迁移 `0022_training.sql` 并同时开启 `LEARNING_ENABLED=true`、`ADAPTIVE_LEARNING_ENABLED=true`。旧课程和学习记录保留。详情见 [首版实现与验证边界](docs/22-training-pilot-implementation.md)、[长期系统设计](docs/20-adaptive-learning-training-system.md) 和 [两个示范包内容规格](docs/21-training-pilot-packages.md)。浏览器专项命令为 `pnpm test:e2e:training`。本地类型检查、127 项单元测试、完整隔离数据库集成套件与构建通过；桌面/手机学生完整流程及成人补练/暂停共 3 项浏览器测试通过。
-
+需要迁移 `0022_training.sql` 并同时开启 `LEARNING_ENABLED=true`、`ADAPTIVE_LEARNING_ENABLED=true`。旧课程和学习记录保留。详情见 [首版实现与验证边界](docs/22-training-pilot-implementation.md)、[长期系统设计](docs/20-adaptive-learning-training-system.md) 和 [两个示范包内容规格](docs/21-training-pilot-packages.md)。浏览器专项命令为 `pnpm test:e2e:training`。本地类型检查、132 项单元测试、67 项隔离数据库集成测试与构建通过；桌面/手机学生完整流程、成人补练/暂停、跨设备草稿冲突恢复与偏好推荐共 5 项浏览器测试通过（手机为视口模拟）。
 
 ## 微信接入状态
 

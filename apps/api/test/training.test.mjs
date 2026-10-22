@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { createApplication } from "../dist/app.js";
 import { learningReturnPath } from "../dist/joyhouse-auth.js";
+import { trainingProgress } from "../dist/training/progress.js";
 import { programs, assess } from "../dist/training/programs.js";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -198,6 +199,7 @@ test("wrong attempts remain immutable; remediation, assistance and idempotent co
   );
   const wrong = results[0].json();
   assert.equal(wrong.assessment.status, "revisit");
+  assert.match(wrong.assessment.evidence[0].detail, /形体辨认/);
   let plan = (await request("GET", `/plans/${p.id}`)).json();
   assert.deepEqual(plan.completedTaskIds, []);
   assert.equal(plan.recommendation.taskId, "observe");
@@ -219,6 +221,8 @@ test("wrong attempts remain immutable; remediation, assistance and idempotent co
   plan = (await request("GET", `/plans/${p.id}`)).json();
   assert.ok(plan.completedTaskIds.includes("observe"));
   assert.equal(plan.skills[0].state, "有提示完成");
+  assert.equal(plan.recommendation.kind, "practice");
+  assert.equal(plan.summary.completedTasks, 1);
   assert.equal(
     (await request("GET", `/attempts/${wrong.id}`)).json().answer.choices.shape,
     "cylinder",
@@ -268,6 +272,13 @@ test("student six activities, target checks, frozen content, pause, variant evid
       assert.equal(r.json().assessment.status, "revisit");
       a = await start(plan, task.id);
     }
+    if (task.id === "transfer") {
+      const bad = await solution(a);
+      bad.choices.roof = "cylinder";
+      assert.equal((await submit(a, bad)).json().assessment.status, "revisit");
+      a = await start(plan, task.id);
+      assert.equal(a.mode, "transfer");
+    }
     const r = await submit(a, await solution(a));
     assert.equal(r.statusCode, 201, r.body);
     assert.equal(r.json().assessment.status, "demonstrated");
@@ -289,11 +300,25 @@ test("student six activities, target checks, frozen content, pause, variant evid
     "UPDATE training_plans SET review_at=now()-interval '1 day' WHERE id=$1",
     [plan.id],
   );
-  const a = await start(plan, "independent");
+  let a = await start(plan, "independent");
   assert.equal(a.mode, "review");
+  const beforeReview = (await request("GET", `/plans/${plan.id}`)).json()
+    .reviewAt;
+  const wrongReview = await solution(a);
+  wrongReview.height = wrongReview.height === 3.2 ? 0.8 : 3.2;
+  assert.equal(
+    (await submit(a, wrongReview)).json().assessment.status,
+    "revisit",
+  );
+  plan = (await request("GET", `/plans/${plan.id}`)).json();
+  assert.equal(plan.reviewAt, beforeReview);
+  assert.equal(plan.summary.reviewDue, true);
+  a = await start(plan, "independent");
   assert.equal((await submit(a, await solution(a))).statusCode, 201);
   plan = (await request("GET", `/plans/${plan.id}`)).json();
   assert.ok(plan.skills.some((s) => s.state === "有延后回顾证据"));
+  assert.equal(plan.summary.reviewDue, false);
+  assert.equal(plan.summary.completedTasks, 6);
 });
 
 test("adult practice supports skipping and pausing; facts have evidence but feelings never have scores", async () => {
@@ -343,6 +368,9 @@ test("adult practice supports skipping and pausing; facts have evidence but feel
   assert.equal(plan.recommendation, null);
   assert.equal(plan.completedTaskIds.length, 6);
   assert.equal(plan.skills[0].state, "尚无证据");
+  assert.equal(plan.summary.completedTasks, 5);
+  assert.equal(plan.summary.skippedTasks, 1);
+  assert.equal(plan.taskProgress[0].status, "skipped");
 });
 
 test("AI can only choose fixed hints; invalid output falls back, reservations prevent duplicate calls", async () => {
@@ -440,4 +468,133 @@ test("every finite variant uses reachable parameters and permits approved multip
       ).status,
       "demonstrated",
     );
+});
+
+// Each latest submission matters; a later success on another task must not hide a gap.
+function record(program, taskId, status, day, assistance = "independent") {
+  return {
+    id: `${taskId}-${day}`,
+    status: "submitted",
+    activity: { task: program.tasks.find((t) => t.id === taskId) },
+    assessment: { status, assistance },
+    submittedAt: `2026-01-${String(day).padStart(2, "0")}T00:00:00Z`,
+  };
+}
+test("recommendations retain unresolved tasks, respect goals and prioritize active work", () => {
+  const program = programs[0].program;
+  const attempts = [
+    record(program, "observe", "demonstrated", 1),
+    record(program, "height", "revisit", 2),
+    record(program, "observe", "demonstrated", 3),
+  ];
+  const derive = (goal, records = attempts) =>
+    trainingProgress(
+      program,
+      records,
+      ["observe"],
+      { ...prefs, goal },
+      false,
+      null,
+    );
+  assert.equal(derive("explore").recommendation.taskId, "height");
+  assert.equal(derive("review").recommendation.kind, "remediate");
+  const supported = [
+    record(program, "observe", "demonstrated", 1, "supported"),
+  ];
+  assert.equal(derive("practice", supported).recommendation.taskId, "observe");
+  assert.equal(derive("explore", supported).recommendation.taskId, "height");
+  const active = {
+    id: "active",
+    status: "active",
+    assessment: null,
+    activity: { task: program.tasks[0] },
+  };
+  assert.equal(
+    derive("review", [...attempts, active]).recommendation.kind,
+    "resume",
+  );
+  assert.equal(
+    trainingProgress(program, attempts, [], prefs, true, null).recommendation,
+    null,
+  );
+});
+
+test("review prefers least recently practiced content and excludes skipped/self-reflection records", () => {
+  const program = programs[1].program;
+  const attempts = [
+    record(program, "goal", "skipped", 1),
+    record(program, "facts", "demonstrated", 2),
+    record(program, "options", "participated", 3),
+    record(program, "facts", "demonstrated", 4),
+    record(program, "reflection", "participated", 5),
+  ];
+  const p = trainingProgress(
+    program,
+    attempts,
+    ["goal", "facts", "options", "reflection"],
+    { ...prefs, goal: "review" },
+    false,
+    null,
+  );
+  assert.equal(p.recommendation.taskId, "options");
+  assert.equal(p.recommendation.kind, "review");
+  assert.deepEqual(p.recommendation.evidenceIds, ["options-3"]);
+  const skipped = program.tasks.map((t, i) =>
+    record(program, t.id, "skipped", i + 1),
+  );
+  const allSkipped = trainingProgress(
+    program,
+    skipped,
+    program.tasks.map((t) => t.id),
+    prefs,
+    false,
+    "2026-01-01T00:00:00Z",
+  );
+  assert.equal(allSkipped.recommendation, null);
+  assert.equal(allSkipped.summary.completedTasks, 0);
+  assert.equal(allSkipped.summary.skippedTasks, 6);
+  const previouslyCompleted = trainingProgress(
+    program,
+    [
+      record(program, "goal", "participated", 1),
+      record(program, "goal", "skipped", 2),
+    ],
+    ["goal"],
+    prefs,
+    false,
+    null,
+  );
+  assert.equal(previouslyCompleted.summary.completedTasks, 1);
+  assert.equal(previouslyCompleted.summary.skippedTasks, 0);
+  assert.equal(previouslyCompleted.taskProgress[0].status, "completed");
+});
+
+test("assessment feedback identifies the specific incorrect choice and parameter direction", () => {
+  const model = programs[0].variants.reconstruct[0];
+  const result = assess(
+    model,
+    {
+      ...model.target,
+      choices: {},
+      explanation: "",
+      height: model.target.height + 0.2,
+    },
+    false,
+    false,
+  );
+  assert.equal(result.status, "revisit");
+  assert.match(result.evidence.at(-1).detail, /高度偏高/);
+  assert.doesNotMatch(
+    result.evidence.at(-1).detail,
+    /形体种类还不匹配|底面大小偏/,
+  );
+  assert.equal(result.rubricVersion, "pilot-rules-2");
+  const height = programs[0].variants.height[0];
+  const wrong = assess(
+    height,
+    { choices: { height: "slant" }, explanation: "" },
+    false,
+    false,
+  );
+  assert.match(wrong.evidence[0].detail, /垂直底面/);
 });
