@@ -1,0 +1,28 @@
+# DRAFT ONLY. Replaces the current Smart Study admin, so do not install with the website.
+# Requires separate validated admin login at this origin and an authorized Island admin.
+server {
+    listen 80;
+    server_name joy-admin.joyhouse.chat;
+    location /.well-known/acme-challenge/ { root /usr/share/nginx/html; }
+    location / { return 301 https://joy-admin.joyhouse.chat$request_uri; }
+}
+server {
+    listen 443 ssl;
+    server_name joy-admin.joyhouse.chat;
+    ssl_certificate /etc/letsencrypt/live/joy-admin.joyhouse.chat/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/joy-admin.joyhouse.chat/privkey.pem;
+    root /var/www/island-admin/current;
+    index index.html;
+    client_max_body_size 120m;
+    location /api/ {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 180s;
+    }
+    location /assets/ { try_files $uri =404; expires 1h; }
+    location = /index.html { expires -1; }
+    location / { try_files $uri $uri/ /index.html; }
+}

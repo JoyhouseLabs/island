@@ -1,0 +1,388 @@
+{
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "browser": "155.0.8059.85",
+    "headless": true,
+    "cpu": "Apple M4",
+    "memoryGiB": 16,
+    "devicePixelRatio": 1,
+    "view": "建造俯瞰，全场景",
+    "viewport": "1440x1000",
+    "seed": 20261017
+  },
+  "counts": {
+    "blocks": 4096,
+    "devices": 64,
+    "documents": 1000
+  },
+  "baseline": {
+    "medianMs": 16.699999999254942,
+    "p95Ms": 18.199999999254942,
+    "frames": 301,
+    "geometries": 89,
+    "textures": 3,
+    "programs": 15,
+    "calls": 125,
+    "triangles": 326156
+  },
+  "loaded": {
+    "medianMs": 16.699999999254942,
+    "p95Ms": 18.300000000745058,
+    "frames": 300,
+    "geometries": 557,
+    "textures": 3,
+    "programs": 15,
+    "calls": 677,
+    "triangles": 290052
+  },
+  "layoutSave": {
+    "p95Ms": 55.242834000000585,
+    "maxRequestBytes": 35716,
+    "snapshotBytes": 133628,
+    "samples": 18
+  },
+  "history": {
+    "beforeEdit": {
+      "checkpoints": {
+        "rows": 19,
+        "uncompressedJsonBytes": 1956563
+      },
+      "layoutReceipts": {
+        "rows": 18,
+        "uncompressedJsonBytes": 1342
+      },
+      "contentHistory": {
+        "rows": 2000,
+        "uncompressedJsonBytes": 1145780
+      },
+      "contentReceipts": {
+        "rows": 100,
+        "uncompressedJsonBytes": 89194
+      }
+    },
+    "afterRemoveAndUndo": {
+      "checkpoints": {
+        "rows": 21,
+        "uncompressedJsonBytes": 2261982
+      },
+      "layoutReceipts": {
+        "rows": 20,
+        "uncompressedJsonBytes": 1492
+      },
+      "contentHistory": {
+        "rows": 2000,
+        "uncompressedJsonBytes": 1145780
+      },
+      "contentReceipts": {
+        "rows": 100,
+        "uncompressedJsonBytes": 89194
+      }
+    },
+    "after20Cycles": {
+      "checkpoints": {
+        "rows": 21,
+        "uncompressedJsonBytes": 2261982
+      },
+      "layoutReceipts": {
+        "rows": 20,
+        "uncompressedJsonBytes": 1492
+      },
+      "contentHistory": {
+        "rows": 2000,
+        "uncompressedJsonBytes": 1145780
+      },
+      "contentReceipts": {
+        "rows": 100,
+        "uncompressedJsonBytes": 89194
+      }
+    }
+  },
+  "initialContentRequests": [],
+  "cycles": [
+    {
+      "cycle": 1,
+      "documents": 1,
+      "nodes": 681,
+      "jsEventListeners": 387,
+      "heapBytes": 77792532,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 2,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 79499800,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 3,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 79685656,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 4,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 80283840,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 5,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 80906364,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 6,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 81278780,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 7,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 81496288,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 8,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 81694672,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 9,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 81756168,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 10,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 82421572,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 11,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 82910920,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 12,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 82744688,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 13,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 82978060,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 14,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 82694344,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 15,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 82825992,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 16,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 83410516,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 17,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 83524144,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 18,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 83475056,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 19,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 83743548,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    },
+    {
+      "cycle": 20,
+      "documents": 1,
+      "nodes": 673,
+      "jsEventListeners": 387,
+      "heapBytes": 83868592,
+      "gpu": {
+        "geometries": 557,
+        "textures": 3,
+        "programs": 15,
+        "calls": 677,
+        "triangles": 290052
+      }
+    }
+  ],
+  "editLongTasksMs": [],
+  "maxEditLongTaskMs": 0,
+  "idleHeapBytes": 82176268,
+  "realMobile": "not tested"
+}

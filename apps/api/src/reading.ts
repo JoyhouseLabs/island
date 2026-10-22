@@ -14,6 +14,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
+  books as builtinBooks,
   bookExplainSchema,
   bookNoteCreateSchema,
   bookProgressSchema,
@@ -63,23 +64,24 @@ export class ReadingService {
     @Inject(CONFIG) private config: Config,
   ) {}
 
-  /** Every reader's notes on one book, newest first. */
-  async notes(bookId: string): Promise<BookNote[]> {
-    const { rows } = await this.db.pool.query(
-      `SELECT n.id, n.book_id, n.page, n.text, n.created_at, u.id AS uid, u.name
-         FROM book_notes n JOIN users u ON u.id = n.user_id
-        WHERE n.book_id = $1
-        ORDER BY n.created_at DESC LIMIT 100`,
-      [bookId],
-    );
-    return rows.map((r) => ({
-      id: r.id,
-      bookId: r.book_id,
-      page: r.page,
-      text: r.text,
-      createdAt: new Date(r.created_at).toISOString(),
-      author: { id: r.uid, name: r.name },
-    }));
+  private async readableBook(req:FastifyRequest,bookId:string){
+    let user:Awaited<ReturnType<AuthService['current']>>|null=null;
+    try{user=await this.auth.current(req);}catch{}
+    const book=user?await this.content.findBook(user.id,bookId):builtinBooks.find(b=>b.id===bookId);
+    if(!book)throw new ApiError(403,"FORBIDDEN","这本书尚未安装或没有阅读权限。");
+    const installed=user?(await this.db.pool.query('SELECT version FROM island_installs WHERE user_id=$1 AND item_id=$2',[user.id,bookId])).rows[0]:null;
+    return {book,version:installed?.version??1};
+  }
+  /** Stable pagination keeps old notes reachable, with explicit edition labels. */
+  async notes(req:FastifyRequest,bookId:string) {
+    await this.readableBook(req,bookId);
+    const q=req.query as Record<string,unknown>,limit=q.limit===undefined?20:Number(q.limit);
+    if(!Number.isInteger(limit)||limit<1||limit>100)throw new ApiError(400,'INVALID_PAGE','每页数量无效。');
+    let cursor:string[]|null=null;
+    if(q.cursor){try{cursor=JSON.parse(Buffer.from(String(q.cursor),'base64url').toString());if(!Array.isArray(cursor)||cursor.length!==2||!Number.isFinite(Date.parse(cursor[0]!))||!/^[0-9a-f-]{36}$/.test(cursor[1]!))throw Error();}catch{throw new ApiError(400,'INVALID_CURSOR','分页位置无效。');}}
+    const {rows}=await this.db.pool.query(`SELECT n.*,u.id AS uid,u.name FROM book_notes n JOIN users u ON u.id=n.user_id WHERE n.book_id=$1 AND ($2::timestamptz IS NULL OR (n.created_at,n.id)<($2,$3::uuid)) ORDER BY n.created_at DESC,n.id DESC LIMIT $4`,[bookId,cursor?.[0]??null,cursor?.[1]??null,limit+1]);
+    const items=rows.slice(0,limit);
+    return {notes:items.map(r=>({id:r.id,bookId:r.book_id,page:r.page,text:r.text,createdAt:new Date(r.created_at).toISOString(),author:{id:r.uid,name:r.name},bookVersion:r.book_version,locationKind:r.location_kind})),nextCursor:rows.length>limit?Buffer.from(JSON.stringify([new Date(items.at(-1).created_at).toISOString(),items.at(-1).id])).toString('base64url'):null};
   }
 
   async createNote(
@@ -88,6 +90,7 @@ export class ReadingService {
     body: unknown,
   ): Promise<BookNote> {
     const user = await this.auth.current(req);
+    const book=await this.readableBook(req,bookId);
     const parsed = bookNoteCreateSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "INVALID_NOTE", "笔记内容或页码不合适。");
@@ -97,10 +100,10 @@ export class ReadingService {
       throw new ApiError(429, "TOO_MANY_NOTES", "先读一会儿，稍后再写吧。");
     const row = (
       await this.db.pool.query(
-        `INSERT INTO book_notes(id, book_id, user_id, page, text)
-         VALUES($1, $2, $3, $4, $5)
-         RETURNING id, book_id, page, text, created_at`,
-        [randomUUID(), bookId, user.id, parsed.data.page, parsed.data.text],
+        `INSERT INTO book_notes(id, book_id, user_id, page, text, book_version, location_kind)
+         VALUES($1, $2, $3, $4, $5, $6, 'page')
+         RETURNING id, book_id, page, text, created_at, book_version, location_kind`,
+        [randomUUID(), bookId, user.id, parsed.data.page, parsed.data.text,book.version],
       )
     ).rows[0];
     return {
@@ -110,6 +113,7 @@ export class ReadingService {
       text: row.text,
       createdAt: new Date(row.created_at).toISOString(),
       author: { id: user.id, name: user.name },
+      bookVersion:row.book_version,locationKind:row.location_kind,
     };
   }
 
@@ -173,7 +177,7 @@ export class ReadingService {
     const parsed = bookExplainSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "INVALID_SPEAK", "这一页的内容没法朗读。");
-    const book = await this.content.findBook(bookId);
+    const book = await this.content.findBook(user.id, bookId);
     if (!book) throw new ApiError(404, "BOOK_NOT_FOUND", "找不到这本书。");
     const llm = this.config.llm;
     if (!llm)
@@ -229,7 +233,7 @@ export class ReadingService {
     const parsed = bookExplainSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "INVALID_EXPLAIN", "这一页的内容没法讲解。");
-    const book = await this.content.findBook(bookId);
+    const book = await this.content.findBook(user.id, bookId);
     if (!book) throw new ApiError(404, "BOOK_NOT_FOUND", "找不到这本书。");
     if (!this.config.llm)
       throw new ApiError(
@@ -266,8 +270,8 @@ export class ReadingController {
   constructor(@Inject(ReadingService) private reading: ReadingService) {}
 
   @Get(":bookId/notes")
-  async notes(@Param("bookId") bookId: string) {
-    return { notes: await this.reading.notes(bookId) };
+  async notes(@Param("bookId") bookId: string,@Req()req:FastifyRequest) {
+    return this.reading.notes(req,bookId);
   }
   @Post(":bookId/notes")
   async createNote(

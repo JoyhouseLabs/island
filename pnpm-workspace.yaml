@@ -1,5 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - open/apps/*
+  - open/packages/*
 onlyBuiltDependencies:
   - esbuild

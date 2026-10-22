@@ -65,6 +65,13 @@ export default function Overview() {
           </strong>
           <small>已发布 / 全部</small>
         </Link>
+        <Link className="card" to="/cards">
+          <span>图鉴卡片</span>
+          <strong>
+            {state.counts?.card.published ?? "—"} / {state.counts?.card.total ?? "—"}
+          </strong>
+          <small>已发布 / 全部</small>
+        </Link>
       </div>
     </>
   );

@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # 开源仓库有新提交时，开一个更新 open/ 指针的拉取请求，由 CI 验证后再合并。
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: weekly

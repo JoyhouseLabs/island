@@ -53,7 +53,7 @@ function PlaceList() {
         </Link>
       </header>
       <p className="muted">
-        发布后的秘境会出现在主岛左侧「更多小天地」，玩家可以进去漫步、和里面的动物聊天。
+        发布后还要在「岛屿配置」里装到具体某个人的岛上，才会出现在那座岛的「更多小天地」。
       </p>
       {error && <p className="error">{error}</p>}
       {!items ? (

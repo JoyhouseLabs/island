@@ -11,7 +11,8 @@
 - Three.js 三维呈现，React + R3F 组织界面与场景组件。
 - TypeScript 世界引擎独立于 React/R3F，负责生成、行为、导航与成长。
 - 后端正式采用 NestJS + Fastify，数据库使用 PostgreSQL。
-- 云保存与在线加载是基础能力；本地为缓存与离线草稿。
+- 云保存与在线加载是基础能力；浏览器里的本地数据是缓存与离线草稿。
+- 本地模式是 Electron 家庭桌面应用，本机带一份 PostgreSQL，跑同一套服务。开发者自行部署和云端也使用 PostgreSQL。岛屿数据不拆到 SQLite。
 - 支持微信扫码登录，并设计与微信内 H5 身份的关联。
 - 场景、动物、树木、物体、纹理、音乐与音效通过内容包扩展；包含编辑器和后续购买能力。
 
@@ -126,26 +127,22 @@ PostgreSQL 保存关系、权限、版本索引与可扩展 JSONB 配置；大�
 
 ## 10. 工程组织
 
-建议使用 pnpm workspace 管理单仓，包管理器具体版本由 P0 锁定：
+2026-10-21 起拆成两个仓库。闭源仓库以子模块 `open/` 引用开源仓库，pnpm workspace 同时包含两边。包管理器锁定为 pnpm 10。
 
 ```text
-apps/
-  web/                    React 游戏、移动适配与编辑器
-  api/                    NestJS + Fastify HTTP 服务
-  worker/                 内容加工任务进程
-packages/
-  contracts/              请求/响应、错误码、运行时 schema
-  world-core/             纯 TypeScript 世界与模拟规则
-  content-schema/         内容包、实体定义与兼容性校验
-  database/               Drizzle schema 与 SQL migration，仅服务端
-  api-client/             生成或维护的类型化客户端
-  creator-sdk/            后续包校验、预览与样板
-infra/                    开发环境与部署配置
-fixtures/                 固定世界、内容包、存档与身份响应样例
-docs/                     设计、接口与验收记录
+open/                       开源仓库 island-open（AGPL-3.0；两个共享包为 Apache-2.0）
+  apps/web/                 React 游戏与移动适配
+  packages/contracts/       请求/响应、错误码、运行时 schema
+  packages/world-core/      纯 TypeScript 世界与模拟规则
+  scripts/prepare-assets.mjs
+apps/api/                   NestJS + Fastify HTTP 服务（闭源）
+apps/admin/                 内容管理台（闭源）
+packages/database/          SQL migration，仅服务端（闭源）
+infra/  scripts/  e2e/  docs/
+data/core-assets/           assets:prepare 复制来的核心素材，API 只读这里
 ```
 
-这是目标目录，尚未创建工程。早期文档中的 src/、server/、jobs/ 是逻辑模块说明，落地时分别归入上述应用/包，避免维护两套重复实现。数据库与服务端配置不可打入浏览器包。
+尚未建立、仍按原计划保留的部分：`apps/worker`、`packages/content-schema`、`packages/api-client`、`packages/creator-sdk`、`fixtures/`。早期文档中的 src/、server/、jobs/ 是逻辑模块说明，落地时归入上述应用/包，不另维护一套实现。数据库、服务端配置与密钥不可进入开源仓库或浏览器包。价格、权益和审核规则放在闭源服务端，不放进开源的 world-core。
 
 ## 11. 实施阶段与并行边界
 

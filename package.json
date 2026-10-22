@@ -8,14 +8,15 @@
     "build": "pnpm build:shared && pnpm --filter @island/api build && pnpm --filter @island/web build",
     "dev": "pnpm build:shared && concurrently -k -n api,web \"pnpm --filter @island/api dev\" \"pnpm --filter @island/web dev\"",
     "dev:admin": "pnpm --filter @island/admin dev",
-    "typecheck": "pnpm build:shared && pnpm --filter @island/api typecheck && pnpm --filter @island/web typecheck",
+    "typecheck": "pnpm build:shared && pnpm --filter @island/api typecheck && pnpm --filter @island/web typecheck && pnpm --filter @island/admin typecheck",
     "test": "pnpm build:shared && vitest run",
-    "test:integration": "pnpm build:shared && pnpm --filter @island/api build && node --env-file-if-exists=.env --test apps/api/test/integration.test.mjs",
+    "test:integration": "pnpm build:shared && pnpm --filter @island/api build && node --env-file-if-exists=.env --test apps/api/test/integration.test.mjs apps/api/test/building.test.mjs",
     "test:e2e": "playwright test",
     "db:local": "node scripts/local-postgres.mjs start",
     "db:stop": "node scripts/local-postgres.mjs stop",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
-    "assets:prepare": "node scripts/prepare-assets.mjs"
+    "assets:prepare": "node open/scripts/prepare-assets.mjs && node scripts/copy-core-assets.mjs",
+    "test:e2e:building": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.building.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

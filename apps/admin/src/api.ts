@@ -1,8 +1,10 @@
+import { knowledgeCardSchema, placeSchema } from "@island/contracts";
 import type {
   AnimalConfig,
   AssetInfo,
   AuthConfig,
   Book,
+  KnowledgeCard,
   PlaceConfig,
   User,
 } from "@island/contracts";
@@ -16,7 +18,10 @@ export class RequestError extends Error {
     super(message);
   }
 }
-export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...options,
     credentials: "same-origin",
@@ -53,7 +58,8 @@ export const devLogin = (name: string) =>
     method: "POST",
     body: JSON.stringify({ name }),
   });
-export const logout = () => api<{ ok: boolean }>("/auth/logout", { method: "POST" });
+export const logout = () =>
+  api<{ ok: boolean }>("/auth/logout", { method: "POST" });
 
 export const listBooks = () => api<ContentItem<Book>[]>("/admin/books");
 export const saveBook = (book: Book) =>
@@ -68,7 +74,8 @@ export const publishBook = (id: string) =>
 export const retireBook = (id: string) =>
   api<{ ok: boolean }>(`/admin/books/${id}/retire`, { method: "POST" });
 
-export const listAnimals = () => api<ContentItem<AnimalConfig>[]>("/admin/animals");
+export const listAnimals = () =>
+  api<ContentItem<AnimalConfig>[]>("/admin/animals");
 export const saveAnimal = (animal: AnimalConfig) =>
   api<{ ok: boolean }>(`/admin/animals/${animal.id}`, {
     method: "PUT",
@@ -81,8 +88,13 @@ export const publishAnimal = (id: string) =>
 export const retireAnimal = (id: string) =>
   api<{ ok: boolean }>(`/admin/animals/${id}/retire`, { method: "POST" });
 
-export const listPlaces = () =>
-  api<ContentItem<PlaceConfig>[]>("/admin/places");
+export const listPlaces = async () => {
+  const items = await api<ContentItem<PlaceConfig>[]>("/admin/places");
+  return items.map((item) => ({
+    ...item,
+    definition: placeSchema.parse(item.definition),
+  }));
+};
 export const savePlace = (place: PlaceConfig) =>
   api<{ ok: boolean }>(`/admin/places/${place.id}`, {
     method: "PUT",
@@ -95,6 +107,25 @@ export const publishPlace = (id: string) =>
 export const retirePlace = (id: string) =>
   api<{ ok: boolean }>(`/admin/places/${id}/retire`, { method: "POST" });
 
+export const listCards = async () => {
+  const items = await api<ContentItem<KnowledgeCard>[]>("/admin/cards");
+  return items.map((item) => ({
+    ...item,
+    definition: knowledgeCardSchema.parse(item.definition),
+  }));
+};
+export const saveCard = (card: KnowledgeCard) =>
+  api<{ ok: boolean }>(`/admin/cards/${card.id}`, {
+    method: "PUT",
+    body: JSON.stringify({ definition: card }),
+  });
+export const publishCard = (id: string) =>
+  api<{ ok: boolean; version: number }>(`/admin/cards/${id}/publish`, {
+    method: "POST",
+  });
+export const retireCard = (id: string) =>
+  api<{ ok: boolean }>(`/admin/cards/${id}/retire`, { method: "POST" });
+
 export const listAssets = () =>
   api<(AssetInfo & { uploaded_at: string })[]>("/admin/assets");
 export const uploadAsset = (file: File) => {
@@ -105,12 +136,37 @@ export const uploadAsset = (file: File) => {
 export const deleteAsset = (id: string) =>
   api<{ ok: boolean }>(`/admin/assets/${id}`, { method: "DELETE" });
 
+export type IslandUser = { id: string; name: string };
+export type IslandInstall = {
+  itemId: string;
+  version: number;
+  kind: string;
+  status: string;
+  name: string;
+};
+export const searchUsers = (q: string) =>
+  api<{ users: IslandUser[] }>(`/admin/users?q=${encodeURIComponent(q)}`);
+export const listInstalls = (userId: string) =>
+  api<{ installs: IslandInstall[] }>(`/admin/users/${userId}/installs`);
+export const installItem = (userId: string, itemId: string) =>
+  api<{ ok: boolean; version: number }>(`/admin/users/${userId}/installs`, {
+    method: "POST",
+    body: JSON.stringify({ itemId }),
+  });
+export const uninstallItem = (userId: string, itemId: string) =>
+  api<{ ok: boolean }>(`/admin/users/${userId}/installs/${itemId}`, {
+    method: "DELETE",
+  });
+
 export const overview = () =>
   api<{
     book: { total: number; published: number };
     animal: { total: number; published: number };
     place: { total: number; published: number };
+    card: { total: number; published: number };
   }>("/admin/overview");
 export const tutorStatus = () =>
-  api<{ chat: boolean; speech: boolean; model: string | null }>("/tutor/status");
+  api<{ chat: boolean; speech: boolean; model: string | null }>(
+    "/tutor/status",
+  );
 export const health = () => api<{ status: string; storage: string }>("/health");

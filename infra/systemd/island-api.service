@@ -1,0 +1,24 @@
+[Unit]
+Description=JoyHouse Island API
+After=network.target postgresql@16-main.service
+
+[Service]
+Type=simple
+User=island
+Group=island
+WorkingDirectory=/opt/island/current
+EnvironmentFile=/etc/island/island.env
+ExecStart=/opt/island/runtime/node-v22.23.3-linux-x64/bin/node apps/api/dist/main.js
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/island
+UMask=0027
+SyslogIdentifier=island-api
+
+[Install]
+WantedBy=multi-user.target

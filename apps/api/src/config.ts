@@ -16,6 +16,7 @@ export interface Config {
   origins: string[];
   production: boolean;
   devAuth: boolean;
+  joyhouseOAuth?: { origin: string; clientId: string } | null;
   port: number;
   host: string;
   websiteId: string;
@@ -33,6 +34,8 @@ export interface Config {
   } | null;
   /** Development-account subjects that get the admin role on login. */
   adminSubjects: string[];
+  /** Browser origins allowed to call /api/admin. Empty in production until set. */
+  adminOrigins: string[];
 }
 export function loadConfig(): Config {
   const production = process.env.NODE_ENV === "production";
@@ -48,25 +51,47 @@ export function loadConfig(): Config {
     .origin;
   if (production && !origin.startsWith("https://"))
     throw new Error("Production PUBLIC_ORIGIN must use HTTPS");
+  const clientId = process.env.JOYHOUSE_OAUTH_CLIENT_ID?.trim();
+  let joyhouseOAuth: Config["joyhouseOAuth"] = null;
+  if (clientId) {
+    const authUrl = new URL(process.env.JOYHOUSE_AUTH_ORIGIN ?? "https://auth.joyhouse.chat");
+    if (authUrl.username || authUrl.password || authUrl.search || authUrl.hash || authUrl.pathname !== "/" ||
+        (authUrl.protocol !== "https:" && (production || authUrl.protocol !== "http:" || !["localhost", "127.0.0.1"].includes(authUrl.hostname))))
+      throw new Error("JOYHOUSE_AUTH_ORIGIN must be an HTTPS origin (loopback HTTP allowed only in development)");
+    joyhouseOAuth = { origin: authUrl.origin, clientId };
+  }
+  const listed = (value: string | undefined) =>
+    (value ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((o) => {
+        try {
+          return o === new URL(o).origin;
+        } catch {
+          return false;
+        }
+      });
+  // 生产环境必须显式配置。开发时默认只放行管理台的两个本地地址，
+  // 游戏页面（5178）不在其中，所以游戏里的会话不能调用管理接口。
+  const configuredAdmin = listed(process.env.ADMIN_ORIGINS);
+  const adminOrigins = configuredAdmin.length
+    ? configuredAdmin
+    : production
+      ? []
+      : ["http://127.0.0.1:5179", "http://localhost:5179"];
   // The game (5178) and the admin console (5179) are separate origins;
-  // EXTRA_ORIGINS adds more in production.
+  // EXTRA_ORIGINS adds more in production. Admin origins are included so
+  // the console's writes pass the same origin check as the game.
   const origins = [
     ...new Set(
       [
         origin,
-        ...(process.env.EXTRA_ORIGINS ?? "")
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
+        ...listed(process.env.EXTRA_ORIGINS),
+        ...adminOrigins,
         ...(production
           ? []
-          : [
-              "http://127.0.0.1:5179",
-              "http://localhost:5179",
-              "http://127.0.0.1:5178",
-              "http://localhost:5178",
-            ]),
-      ].filter((o) => o === new URL(o).origin),
+          : ["http://127.0.0.1:5178", "http://localhost:5178"]),
+      ],
     ),
   ];
   return {
@@ -75,6 +100,7 @@ export function loadConfig(): Config {
     origins,
     production,
     devAuth: !production && process.env.DEV_AUTH_ENABLED === "true",
+    joyhouseOAuth,
     port: Number(process.env.PORT ?? 3001),
     host: process.env.HOST ?? "127.0.0.1",
     websiteId: process.env.WECHAT_WEBSITE_APP_ID ?? "",
@@ -111,6 +137,7 @@ export function loadConfig(): Config {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),
+    adminOrigins,
   };
 }
 export const CONFIG = Symbol("CONFIG");

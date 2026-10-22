@@ -1,0 +1,25 @@
+[Unit]
+Description=JoyHouse Island administration API
+After=network.target postgresql@16-main.service
+
+[Service]
+Type=simple
+User=island
+Group=island
+# Pin the known deployed API; game API switches do not silently change the console.
+WorkingDirectory=/opt/island/releases/20261021-building-v1
+EnvironmentFile=/etc/island/island-admin.env
+ExecStart=/opt/island/runtime/node-v22.23.3-linux-x64/bin/node apps/api/dist/main.js
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/island
+UMask=0027
+SyslogIdentifier=island-admin-api
+
+[Install]
+WantedBy=multi-user.target

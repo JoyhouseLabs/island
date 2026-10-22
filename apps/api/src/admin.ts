@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   Req,
 } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
@@ -18,22 +19,27 @@ import { join, extname } from "node:path";
 import {
   animalConfigSchema,
   bookSchema,
+  knowledgeCardSchema,
   placeSchema,
   type AnimalConfig,
   type AssetInfo,
   type Book,
+  type KnowledgeCard,
   type PlaceConfig,
 } from "@island/contracts";
 import { AuthService } from "./auth.js";
 import { Database } from "./database.js";
-import { ApiError } from "./errors.js";
+import { ApiError, uuid } from "./errors.js";
+import { requireFeature } from "./features.js";
 import { assetStoreDir, ensureAssetStore } from "./content.js";
 
-type ContentKind = "book" | "animal" | "place";
+type ContentKind = "book" | "animal" | "place" | "card";
+const itemIdPattern = /^[a-z0-9-]{2,40}$/;
 const schemas = {
   book: bookSchema,
   animal: animalConfigSchema,
   place: placeSchema,
+  card: knowledgeCardSchema,
 } as const;
 /** Upload whitelist. No SVG: served same-origin, scripts inside would be XSS. */
 const uploadTypes: Record<string, { kind: AssetInfo["kind"]; ext: string }> = {
@@ -55,10 +61,82 @@ export class AdminService {
     @Inject(AuthService) private auth: AuthService,
   ) {}
   async requireAdmin(req: FastifyRequest) {
+    const origin = req.headers.origin;
+    if (!origin || !this.auth.config.adminOrigins.includes(origin))
+      throw new ApiError(403, "ADMIN_ORIGIN", "请从管理台打开。");
     const user = await this.auth.current(req);
-    if (user.role !== "admin")
+    if (user.role !== "admin" || user.provider === "guest")
       throw new ApiError(403, "FORBIDDEN", "需要管理员权限。");
     return user;
+  }
+  async searchUsers(query: string) {
+    const needle = query.trim().slice(0, 40).replace(/[%_\\]/g, "");
+    const { rows } = await this.db.pool.query(
+      `SELECT id, name FROM users
+       WHERE $1 = '' OR name ILIKE '%' || $1 || '%'
+       ORDER BY created_at DESC
+       LIMIT 20`,
+      [needle],
+    );
+    return rows as { id: string; name: string }[];
+  }
+  async listInstalls(userId: string) {
+    const { rows } = await this.db.pool.query(
+      `SELECT n.item_id AS "itemId", n.version, i.kind, i.status,
+              COALESCE(v.definition->>'name', v.definition->>'title', n.item_id) AS name
+       FROM island_installs n
+       JOIN content_items i ON i.id = n.item_id
+       JOIN content_versions v ON v.item_id = n.item_id AND v.version = n.version
+       WHERE n.user_id = $1
+       ORDER BY i.kind, n.item_id`,
+      [uuid(userId)],
+    );
+    return rows as {
+      itemId: string;
+      version: number;
+      kind: string;
+      status: string;
+      name: string;
+    }[];
+  }
+  async installFor(userId: string, itemId: string) {
+    if (!itemIdPattern.test(itemId))
+      throw new ApiError(400, "INVALID_ITEM", "要装上的内容编号无效。");
+    const ownerId = uuid(userId);
+    const { rows } = await this.db.pool.query(
+      "SELECT latest_version, status FROM content_items WHERE id=$1",
+      [itemId],
+    );
+    const item = rows[0] as
+      | { latest_version: number; status: string }
+      | undefined;
+    if (!item || item.status !== "published" || item.latest_version < 1)
+      throw new ApiError(
+        409,
+        "NOT_PUBLISHED",
+        "先发布这一份内容，再装到某个人的岛上。",
+      );
+    const owner = await this.db.pool.query("SELECT 1 FROM users WHERE id=$1", [
+      ownerId,
+    ]);
+    if (!owner.rowCount) throw new ApiError(404, "USER_NOT_FOUND", "找不到这个人。");
+    await this.db.pool.query(
+      `INSERT INTO island_installs(user_id, item_id, version)
+       VALUES($1,$2,$3)
+       ON CONFLICT (user_id, item_id)
+       DO UPDATE SET version = EXCLUDED.version, installed_at = now()`,
+      [ownerId, itemId, item.latest_version],
+    );
+    return { ok: true as const, version: item.latest_version };
+  }
+  async uninstall(userId: string, itemId: string) {
+    if (!itemIdPattern.test(itemId))
+      throw new ApiError(400, "INVALID_ITEM", "要卸下的内容编号无效。");
+    await this.db.pool.query(
+      "DELETE FROM island_installs WHERE user_id=$1 AND item_id=$2",
+      [uuid(userId), itemId],
+    );
+    return { ok: true as const };
   }
   async list(kind: ContentKind) {
     const { rows } = await this.db.pool.query(
@@ -89,7 +167,9 @@ export class AdminService {
       );
     if (parsed.data.id !== id)
       throw new ApiError(400, "ID_MISMATCH", "内容 id 与地址不一致。");
+    if (kind === "card") requireFeature("cards");
     if (kind === "animal") await checkAsset(this.db, parsed.data);
+    if (kind === "card") await checkAsset(this.db, parsed.data);
     const { rowCount } = await this.db.pool.query(
       `INSERT INTO content_items(id,kind,status,latest_version,definition,updated_at)
        VALUES($1,$2,'draft',0,$3,now())
@@ -117,7 +197,9 @@ export class AdminService {
           "INVALID_CONTENT",
           `草稿校验未通过：${parsed.error.issues[0]?.message ?? "格式错误"}`,
         );
+      if (kind === "card") requireFeature("cards");
       if (kind === "animal") await checkAsset(this.db, parsed.data);
+      if (kind === "card") await checkAsset(this.db, parsed.data);
       const version = item.latest_version + 1;
       await c.query(
         "UPDATE content_items SET latest_version=$2, status='published', updated_at=now() WHERE id=$1",
@@ -213,7 +295,7 @@ export class AdminService {
 /** Content asset references must point at uploaded objects that still exist. */
 async function checkAsset(
   db: Database,
-  data: Book | AnimalConfig | PlaceConfig,
+  data: Book | AnimalConfig | PlaceConfig | KnowledgeCard,
 ) {
   if ("species" in data && data.species === "custom" && data.assetId) {
     const { rowCount } = await db.pool.query(
@@ -231,6 +313,14 @@ async function checkAsset(
     if (!rowCount)
       throw new ApiError(400, "ASSET_MISSING", "所选环境声音频不存在。");
   }
+  if ("look" in data && data.image) {
+    const { rowCount } = await db.pool.query(
+      "SELECT 1 FROM asset_objects WHERE id=$1 AND kind='image'",
+      [data.image],
+    );
+    if (!rowCount)
+      throw new ApiError(400, "ASSET_MISSING", "所选卡片图片不存在。");
+  }
 }
 
 @Controller("admin")
@@ -239,7 +329,7 @@ export class AdminController {
   @Get("overview") async overview(@Req() req: FastifyRequest) {
     await this.admin.requireAdmin(req);
     const counts = await Promise.all(
-      (["book", "animal", "place"] as const).map(async (kind) => {
+      (["book", "animal", "place", "card"] as const).map(async (kind) => {
         const items = await this.admin.list(kind);
         return {
           [kind]: {
@@ -265,6 +355,10 @@ export class AdminController {
     await this.admin.requireAdmin(req);
     return this.admin.list("place");
   }
+  @Get("cards") async cards(@Req() req: FastifyRequest) {
+    await this.admin.requireAdmin(req);
+    return this.admin.list("card");
+  }
   @Put("books/:id") saveBook(
     @Req() req: FastifyRequest,
     @Param("id") id: string,
@@ -286,6 +380,13 @@ export class AdminController {
   ) {
     return this.admin.save(req, "place", id, body);
   }
+  @Put("cards/:id") saveCard(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.admin.save(req, "card", id, body);
+  }
   @Post("books/:id/publish") publishBook(
     @Req() req: FastifyRequest,
     @Param("id") id: string,
@@ -303,6 +404,12 @@ export class AdminController {
     @Param("id") id: string,
   ) {
     return this.admin.publish(req, "place", id);
+  }
+  @Post("cards/:id/publish") publishCard(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+  ) {
+    return this.admin.publish(req, "card", id);
   }
   @Post("books/:id/retire") retireBook(
     @Req() req: FastifyRequest,
@@ -322,8 +429,46 @@ export class AdminController {
   ) {
     return this.admin.retire(req, "place", id);
   }
+  @Post("cards/:id/retire") retireCard(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+  ) {
+    return this.admin.retire(req, "card", id);
+  }
   @Post("assets") upload(@Req() req: FastifyRequest) {
     return this.admin.saveAsset(req);
+  }
+  @Get("users") async users(@Req() req: FastifyRequest, @Query("q") q?: string) {
+    await this.admin.requireAdmin(req);
+    const raw = Array.isArray(q) ? q[0] : q;
+    return { users: await this.admin.searchUsers(raw ?? "") };
+  }
+  @Get("users/:id/installs") async installs(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+  ) {
+    await this.admin.requireAdmin(req);
+    return { installs: await this.admin.listInstalls(id) };
+  }
+  @Post("users/:id/installs") async install(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    await this.admin.requireAdmin(req);
+    const itemId =
+      body && typeof body === "object" && "itemId" in body
+        ? String((body as { itemId?: unknown }).itemId ?? "").trim()
+        : "";
+    return this.admin.installFor(id, itemId);
+  }
+  @Delete("users/:id/installs/:itemId") async uninstall(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Param("itemId") itemId: string,
+  ) {
+    await this.admin.requireAdmin(req);
+    return this.admin.uninstall(id, itemId);
   }
   @Get("assets") async assets(@Req() req: FastifyRequest) {
     await this.admin.requireAdmin(req);

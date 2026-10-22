@@ -10,6 +10,7 @@ import pg from "pg";
 import WebSocket from "ws";
 import { createApplication } from "../dist/app.js";
 import { loadConfig } from "../dist/config.js";
+import { placementError } from "../../../open/packages/world-core/dist/index.js";
 
 // Never run destructive setup against the development world database.
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -22,7 +23,8 @@ const origin = "http://localhost:5178";
 const config = {
   databaseUrl,
   origin,
-  origins: [origin],
+  origins: [origin, "http://localhost:5179"],
+  adminOrigins: ["http://localhost:5179"],
   adminSubjects: [],
   production: false,
   devAuth: true,
@@ -117,10 +119,7 @@ test("create, lease, save, replay, reject conflicts and isolate ownership", asyn
     leaseToken: lease.token,
     deviceId: device,
     idempotencyKey: randomUUID(),
-    snapshot: {
-      ...world.snapshot,
-      environment: { hour: 22, season: "winter" },
-    },
+    operations: [{ op: "environment", hour: 22, season: "winter" }],
   };
   const saved = await request("PUT", `/worlds/${world.id}`, payload);
   assert.equal(saved.statusCode, 200);
@@ -129,7 +128,7 @@ test("create, lease, save, replay, reject conflicts and isolate ownership", asyn
   assert.deepEqual(replay.json(), saved.json());
   const mismatch = await request("PUT", `/worlds/${world.id}`, {
     ...payload,
-    snapshot: world.snapshot,
+    operations: [{ op: "environment", hour: 8, season: "spring" }],
   });
   assert.equal(mismatch.json().error.code, "IDEMPOTENCY_MISMATCH");
   const stale = await request("PUT", `/worlds/${world.id}`, {
@@ -167,7 +166,7 @@ test("takeover fences an old device, invalid placement and expired lease cannot 
     leaseToken: lease.token,
     deviceId: device,
     idempotencyKey: randomUUID(),
-    snapshot: world.snapshot,
+    operations: [{ op: "replace", snapshot: world.snapshot }],
   };
   assert.equal(
     (await request("PUT", `/worlds/${world.id}`, p)).json().error.code,
@@ -175,23 +174,28 @@ test("takeover fences an old device, invalid placement and expired lease cannot 
   );
   p.leaseToken = taken.token;
   p.deviceId = nextDevice;
-  p.snapshot = {
-    ...world.snapshot,
-    entities: [
-      ...world.snapshot.entities,
-      { id: "illegal", kind: "tree", x: 0, z: 10, seed: 1, growth: 1 },
-    ],
-  };
+  p.operations = [
+    {
+      op: "replace",
+      snapshot: {
+        ...world.snapshot,
+        entities: [
+          ...world.snapshot.entities,
+          { id: "illegal", kind: "tree", x: 0, z: 10, seed: 1, growth: 1 },
+        ],
+      },
+    },
+  ];
   assert.equal(
     (await request("PUT", `/worlds/${world.id}`, p)).json().error.code,
     "INVALID_PLACEMENT",
   );
-  p.snapshot = { ...world.snapshot, seed: 42 };
+  p.operations = [{ op: "replace", snapshot: { ...world.snapshot, seed: 42 } }];
   assert.equal(
     (await request("PUT", `/worlds/${world.id}`, p)).json().error.code,
     "IMMUTABLE_SEED",
   );
-  p.snapshot = world.snapshot;
+  p.operations = [{ op: "replace", snapshot: world.snapshot }];
   await pool.query(
     "UPDATE world_leases SET expires_at=now()-interval '1 second' WHERE world_id=$1",
     [world.id],
@@ -209,7 +213,7 @@ test("concurrent writes from the same revision produce one winner", async () => 
     baseRevision: 2,
     leaseToken: l.token,
     deviceId: device,
-    snapshot: world.snapshot,
+    operations: [{ op: "environment", hour: 9, season: "spring" }],
   };
   const results = await Promise.all([
     request("PUT", `/worlds/${world.id}`, {
@@ -223,6 +227,62 @@ test("concurrent writes from the same revision produce one winner", async () => 
   ]);
   assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409]);
 });
+test("two small plantings from the same revision both land without a lease", async () => {
+  const created = await request("POST", "/worlds", { name: "一起种", seed: 3 });
+  assert.equal(created.statusCode, 201);
+  const id = created.json().id;
+  const spots = [];
+  const occupied = [...created.json().snapshot.entities];
+  for (let x = -100; x <= 100 && spots.length < 2; x += 4) {
+    for (let z = -80; z <= 80 && spots.length < 2; z += 4) {
+      const entity = {
+        id: `co-${spots.length}`,
+        kind: "flower",
+        x,
+        z,
+        seed: 1,
+        growth: 1,
+      };
+      if (!placementError({ x, z }, occupied, undefined, "flower")) {
+        spots.push(entity);
+        occupied.push(entity);
+      }
+    }
+  }
+  assert.equal(spots.length, 2);
+  const results = await Promise.all(
+    spots.map((entity) =>
+      request("PUT", `/worlds/${id}`, {
+        baseRevision: 1,
+        deviceId: randomUUID(),
+        idempotencyKey: randomUUID(),
+        operations: [{ op: "place", entity }],
+      }),
+    ),
+  );
+  assert.deepEqual(
+    results.map((r) => r.statusCode).sort(),
+    [200, 200],
+    JSON.stringify(results.map((r) => r.json().error?.code ?? r.statusCode)),
+  );
+  const saved = (await request("GET", `/worlds/${id}`)).json();
+  assert.equal(saved.revision, 3);
+  assert.equal(
+    saved.snapshot.entities.some((e) => e.id === "co-0"),
+    true,
+  );
+  assert.equal(
+    saved.snapshot.entities.some((e) => e.id === "co-1"),
+    true,
+  );
+  const ops = await pool.query(
+    "SELECT operations FROM world_revisions WHERE world_id=$1 AND revision>1 ORDER BY revision",
+    [id],
+  );
+  assert.equal(ops.rows.length, 2);
+  assert.equal(ops.rows[0].operations[0].op, "place");
+  assert.equal(ops.rows[1].operations[0].op, "place");
+});
 test("server rejects meadow occupation and legacy world formats", async () => {
   const current = (await request("GET", `/worlds/${world.id}`)).json();
   const l = (
@@ -233,30 +293,32 @@ test("server rejects meadow occupation and legacy world formats", async () => {
     deviceId: device,
     leaseToken: l.token,
     idempotencyKey: randomUUID(),
-    snapshot: current.snapshot,
   };
   for (const kind of ["tree", "flower", "bench"]) {
-    const snapshot = {
-      ...current.snapshot,
-      entities: [
-        ...current.snapshot.entities,
-        { id: "blocked-meadow", kind, x: 20, z: 69, seed: 1, growth: 1 },
-      ],
-    };
     const result = await request("PUT", `/worlds/${world.id}`, {
       ...payload,
-      snapshot,
+      operations: [
+        {
+          op: "place",
+          entity: { id: "blocked-meadow", kind, x: 20, z: 69, seed: 1, growth: 1 },
+        },
+      ],
     });
     assert.equal(result.statusCode, 422);
     assert.equal(result.json().error.code, "INVALID_PLACEMENT");
   }
   const legacy = await request("PUT", `/worlds/${world.id}`, {
     ...payload,
-    snapshot: {
-      ...current.snapshot,
-      schemaVersion: 1,
-      generatorVersion: "1.0.0",
-    },
+    operations: [
+      {
+        op: "replace",
+        snapshot: {
+          ...current.snapshot,
+          schemaVersion: 1,
+          generatorVersion: "1.0.0",
+        },
+      },
+    ],
   });
   assert.equal(legacy.statusCode, 400);
   assert.equal(
@@ -372,13 +434,12 @@ test("scene entry is idempotent and owned; child save persists independently fro
     leaseToken: gardenLease.token,
     deviceId: gardenDevice,
     idempotencyKey: randomUUID(),
-    snapshot: {
-      ...garden.snapshot,
-      entities: [
-        ...garden.snapshot.entities,
-        { id: "my-flower", kind: "flower", x: 18, z: 21, seed: 41, growth: 1 },
-      ],
-    },
+    operations: [
+      {
+        op: "place",
+        entity: { id: "my-flower", kind: "flower", x: 18, z: 21, seed: 41, growth: 1 },
+      },
+    ],
   };
   const saved = await request("PUT", `/worlds/${garden.id}`, payload);
   assert.equal(saved.statusCode, 200, saved.body);
@@ -410,7 +471,12 @@ test("scene entry is idempotent and owned; child save persists independently fro
         ...payload,
         baseRevision: 2,
         idempotencyKey: randomUUID(),
-        snapshot: { ...garden.snapshot, scene: "island", entities: [] },
+        operations: [
+          {
+            op: "replace",
+            snapshot: { ...garden.snapshot, scene: "island", entities: [] },
+          },
+        ],
       })
     ).json().error.code,
     "IMMUTABLE_SCENE",
@@ -419,12 +485,12 @@ test("scene entry is idempotent and owned; child save persists independently fro
     ...payload,
     baseRevision: 2,
     idempotencyKey: randomUUID(),
-    snapshot: {
-      ...garden.snapshot,
-      entities: [
-        { id: "blocked", kind: "tree", x: 0, z: 30, seed: 1, growth: 1 },
-      ],
-    },
+    operations: [
+      {
+        op: "place",
+        entity: { id: "blocked", kind: "tree", x: 0, z: 30, seed: 1, growth: 1 },
+      },
+    ],
   };
   assert.equal(
     (await request("PUT", `/worlds/${garden.id}`, blocked)).json().error.code,
@@ -1193,3 +1259,619 @@ test(
     }
   },
 );
+
+function cookieHeader(response) {
+  return response.cookies
+    .map((item) => `${item.name}=${item.value}`)
+    .join("; ");
+}
+
+test("guest can visit, keeps one island, and cannot open the admin console", async () => {
+  const created = await request("POST", "/auth/guest", { name: "小石头" }, "");
+  assert.equal(created.statusCode, 201);
+  assert.equal(created.json().provider, "guest");
+  const cookie = cookieHeader(created);
+  assert.match(cookie, /island_guest=/);
+  const again = await http.inject({
+    method: "POST",
+    url: "/api/auth/guest",
+    headers: { origin, cookie },
+    payload: { name: "小石头" },
+  });
+  assert.equal(again.statusCode, 201);
+  assert.equal(again.json().id, created.json().id);
+  const session = cookieHeader(again);
+  const island = await http.inject({
+    method: "POST",
+    url: "/api/worlds",
+    headers: { origin, cookie: session },
+    payload: { name: "访客的岛", seed: 7 },
+  });
+  assert.equal(island.statusCode, 201);
+  const second = await http.inject({
+    method: "POST",
+    url: "/api/worlds",
+    headers: { origin, cookie: session },
+    payload: { name: "第二座", seed: 8 },
+  });
+  assert.equal(second.json().error.code, "GUEST_LIMIT");
+  assert.equal(
+    (
+      await http.inject({
+        method: "GET",
+        url: "/api/admin/overview",
+        headers: { origin, cookie: session },
+      })
+    ).json().error.code,
+    "ADMIN_ORIGIN",
+  );
+  assert.equal(
+    (
+      await http.inject({
+        method: "GET",
+        url: "/api/admin/overview",
+        headers: { origin: "http://localhost:5179", cookie: session },
+      })
+    ).json().error.code,
+    "FORBIDDEN",
+  );
+});
+
+test("production keeps guest login and refuses the development entrance", async () => {
+  const prod = await createApplication({
+    ...config,
+    devAuth: false,
+    production: true,
+    origin: "https://island.example",
+    origins: ["https://island.example"],
+    adminOrigins: ["https://admin.example"],
+  });
+  try {
+    const http2 = prod.getHttpAdapter().getInstance();
+    assert.equal(
+      (
+        await http2.inject({
+          method: "POST",
+          url: "/api/auth/development",
+          headers: { origin: "https://island.example" },
+          payload: { name: "demo" },
+        })
+      ).statusCode,
+      404,
+    );
+    const guest = await http2.inject({
+      method: "POST",
+      url: "/api/auth/guest",
+      headers: { origin: "https://island.example" },
+      payload: { name: "小林" },
+    });
+    assert.equal(guest.statusCode, 201);
+    assert.equal(guest.json().provider, "guest");
+  } finally {
+    await prod.close();
+  }
+});
+
+test("save history stays bounded and a lost response can still be replayed", async () => {
+  const created = await request("POST", "/worlds", { name: "很多版本", seed: 9 });
+  assert.equal(created.statusCode, 201);
+  const id = created.json().id;
+  const deviceId = randomUUID();
+  const held = (
+    await request("POST", `/worlds/${id}/lease`, { deviceId })
+  ).json();
+  let revision = 1;
+  for (let i = 0; i < 40; i++) {
+    const payload = {
+      baseRevision: revision,
+      leaseToken: held.token,
+      deviceId,
+      idempotencyKey: randomUUID(),
+      operations: [
+        {
+          op: "environment",
+          hour: (i % 23) + 0.1,
+          season: "summer",
+        },
+      ],
+    };
+    const saved = await request("PUT", `/worlds/${id}`, payload);
+    assert.equal(saved.statusCode, 200);
+    revision = saved.json().revision;
+    if (i === 39) {
+      const replay = await request("PUT", `/worlds/${id}`, payload);
+      assert.deepEqual(replay.json(), saved.json());
+    }
+  }
+  const rows = await pool.query(
+    "SELECT count(*) FROM world_revisions WHERE world_id=$1",
+    [id],
+  );
+  assert.equal(Number(rows.rows[0].count), 30);
+  const keys = await pool.query(
+    "SELECT count(*) FROM idempotency_records WHERE world_id=$1",
+    [id],
+  );
+  assert.equal(Number(keys.rows[0].count), 3);
+});
+
+test("grant-admin writes an audit row and refuses a guest", async () => {
+  const exec = promisify(execFile);
+  const guest = await request("POST", "/auth/guest", { name: "不能当管理员" }, "");
+  assert.equal(guest.statusCode, 201);
+  await assert.rejects(
+    exec(process.execPath, ["scripts/grant-admin.mjs", guest.json().id], {
+      env: { ...process.env, DATABASE_URL: databaseUrl },
+    }),
+    (error) => /访客不能成为管理员/.test(String(error.stderr ?? error.message)),
+  );
+  const name = `keeper_${randomUUID().slice(0, 8)}`;
+  const keeper = await request("POST", "/auth/development", { name }, "");
+  assert.equal(keeper.statusCode, 201);
+  const granted = await exec(
+    process.execPath,
+    ["scripts/grant-admin.mjs", keeper.json().id],
+    { env: { ...process.env, DATABASE_URL: databaseUrl } },
+  );
+  assert.match(granted.stdout, /已授予管理员/);
+  assert.equal(
+    (await pool.query("SELECT role FROM users WHERE id=$1", [keeper.json().id]))
+      .rows[0].role,
+    "admin",
+  );
+  assert.equal(
+    (
+      await pool.query("SELECT action FROM admin_audit WHERE subject=$1", [
+        keeper.json().id,
+      ])
+    )    .rows[0].action,
+    "grant-admin",
+  );
+});
+
+test("inventory records a pickup once and keeps stars on the server", async () => {
+  assert.equal((await request("GET", "/inventory", null, "")).statusCode, 401);
+  const catalog = (await request("GET", "/items", null, "")).json();
+  assert.equal(
+    catalog.items.some((item) => item.id === "petal" && item.kind === "forage"),
+    true,
+  );
+  assert.equal(
+    catalog.items.some((item) => item.id === "hat-starcrown" && item.stack === null),
+    true,
+  );
+  const empty = (await request("GET", "/inventory")).json();
+  assert.equal(empty.fresh, true);
+  assert.equal(empty.stars, 0);
+  const key = randomUUID();
+  const picked = await request("POST", "/inventory/act", {
+    idempotencyKey: key,
+    action: { op: "collect", itemId: "petal" },
+  });
+  assert.equal(picked.statusCode, 200, picked.body);
+  assert.equal(picked.json().stars, 1);
+  assert.equal(picked.json().collected.petal, 1);
+  const replay = await request("POST", "/inventory/act", {
+    idempotencyKey: key,
+    action: { op: "collect", itemId: "petal" },
+  });
+  assert.equal(replay.json().stars, 1);
+  assert.equal(replay.json().collected.petal, 1);
+  const again = await request("POST", "/inventory/act", {
+    idempotencyKey: randomUUID(),
+    action: { op: "collect", itemId: "petal" },
+  });
+  assert.equal(again.json().stars, 1);
+  assert.equal(again.json().collected.petal, 2);
+  const bought = await request("POST", "/inventory/act", {
+    idempotencyKey: randomUUID(),
+    action: { op: "buy", itemId: "hat-starcrown" },
+  });
+  assert.equal(bought.json().error.code, "NOT_ENOUGH_STARS");
+  const walked = await request("POST", "/inventory/act", {
+    idempotencyKey: randomUUID(),
+    action: { op: "event", type: "avatar.walked" },
+  });
+  assert.equal(walked.statusCode, 200, walked.body);
+  assert.equal(walked.json().stars, 2);
+  assert.equal(walked.json().done["first-steps"], true);
+  const repeated = await request("POST", "/inventory/act", {
+    idempotencyKey: randomUUID(),
+    action: { op: "event", type: "avatar.walked" },
+  });
+  assert.equal(repeated.json().stars, 2);
+  const me = (await request("GET", "/auth/me")).json();
+  const rows = await pool.query(
+    "SELECT quantity FROM inventory_items WHERE user_id=$1 AND item_id='petal'",
+    [me.id],
+  );
+  assert.equal(Number(rows.rows[0].quantity), 2);
+  const brought = await request(
+    "POST",
+    "/inventory/import",
+    {
+      stars: 3,
+      counts: {},
+      done: {},
+      deeds: [],
+      owned: {},
+      collected: { shell: 1 },
+    },
+    other,
+  );
+  assert.equal(brought.statusCode, 200, brought.body);
+  assert.equal(brought.json().stars, 3);
+  const blocked = await request(
+    "POST",
+    "/inventory/import",
+    {
+      stars: 9,
+      counts: {},
+      done: {},
+      deeds: [],
+      owned: {},
+      collected: {},
+    },
+    other,
+  );
+  assert.equal(blocked.json().error.code, "ALREADY_STARTED");
+});
+
+test("published content stays on the island it was installed for", async () => {
+  const placeId = `cfg${randomUUID().slice(0, 8)}`;
+  const definition = {
+    id: placeId,
+    name: "私人谷",
+    tagline: "只属于一座岛",
+    accent: "#6f8d63",
+    ground: { shape: "disc", size: 60, color: "#a8b58c" },
+    sky: { day: "#c5d5bb", night: "#172d39", stars: 100 },
+  };
+  await pool.query(
+    `INSERT INTO content_items(id, kind, status, latest_version, definition)
+     VALUES ($1, 'place', 'published', 1, $2::jsonb)`,
+    [placeId, JSON.stringify(definition)],
+  );
+  await pool.query(
+    `INSERT INTO content_versions(item_id, version, definition) VALUES ($1, 1, $2::jsonb)`,
+    [placeId, JSON.stringify(definition)],
+  );
+  assert.equal((await request("GET", "/content/places", null, "")).statusCode, 401);
+  const beforeInstall = await request("GET", "/content/places");
+  assert.equal(beforeInstall.statusCode, 200, beforeInstall.body);
+  assert.equal(
+    beforeInstall.json().places.some((place) => place.id === placeId),
+    false,
+  );
+  const me = (await request("GET", "/auth/me")).json();
+  const name = `keeper_${randomUUID().slice(0, 8)}`;
+  const keeper = await request("POST", "/auth/development", { name }, "");
+  assert.equal(keeper.statusCode, 201, keeper.body);
+  const exec = promisify(execFile);
+  await exec(process.execPath, ["scripts/grant-admin.mjs", keeper.json().id], {
+    env: { ...process.env, DATABASE_URL: databaseUrl },
+  });
+  const denied = await http.inject({
+    method: "POST",
+    url: `/api/admin/users/${me.id}/installs`,
+    headers: { origin, cookie: cookieHeader(keeper) },
+    payload: { itemId: placeId },
+  });
+  assert.equal(denied.json().error.code, "ADMIN_ORIGIN");
+  const installed = await http.inject({
+    method: "POST",
+    url: `/api/admin/users/${me.id}/installs`,
+    headers: {
+      origin: "http://localhost:5179",
+      cookie: cookieHeader(keeper),
+    },
+    payload: { itemId: placeId },
+  });
+  assert.equal(installed.statusCode, 201, installed.body);
+  const mine = await request("GET", "/content/places");
+  assert.equal(mine.json().places.some((place) => place.id === placeId), true);
+  const theirs = await request("GET", "/content/places", null, other);
+  assert.equal(theirs.json().places.some((place) => place.id === placeId), false);
+  const worlds = (await request("GET", "/worlds")).json();
+  const shared = await request("PUT", `/worlds/${worlds[0].id}/sharing`, {
+    sharing: "link",
+  });
+  assert.equal(shared.statusCode, 200, shared.body);
+  const token = shared.json().shareToken;
+  const visiting = await request(
+    "GET",
+    `/content/places?world=${worlds[0].id}&t=${encodeURIComponent(token)}`,
+    null,
+    other,
+  );
+  assert.equal(visiting.statusCode, 200, visiting.body);
+  assert.equal(visiting.json().places.some((place) => place.id === placeId), true);
+  const peeked = await request(
+    "GET",
+    `/content/places?world=${worlds[0].id}`,
+    null,
+    other,
+  );
+  assert.equal(peeked.statusCode, 403);
+});
+
+test("knowledge cards: built-ins serve, installs override, visits follow the token, flag gates", async () => {
+  const flagBefore = process.env.KNOWLEDGE_CARDS_ENABLED;
+  try {
+    // Switched off, the endpoint refuses before anything else.
+    delete process.env.KNOWLEDGE_CARDS_ENABLED;
+    assert.equal((await request("GET", "/content/cards")).statusCode, 403);
+
+    process.env.KNOWLEDGE_CARDS_ENABLED = "true";
+    assert.equal(
+      (await request("GET", "/content/cards", null, "")).statusCode,
+      401,
+    );
+    const base = (await request("GET", "/content/cards")).json();
+    assert.equal(base.cards.length, 12);
+    const builtinCrab = base.cards.find((c) => c.subject === "forage:crab");
+    assert.equal(builtinCrab.title, "螃蟹");
+    assert.ok(builtinCrab.facts.length >= 1);
+
+    // A published install with the same id overrides the built-in card.
+    const override = {
+      ...builtinCrab,
+      title: "小螃蟹",
+      look: "测试覆盖的正文。",
+    };
+    await pool.query(
+      `INSERT INTO content_items(id, kind, status, latest_version, definition)
+       VALUES ('forage-crab', 'card', 'published', 1, $1::jsonb)`,
+      [JSON.stringify(override)],
+    );
+    await pool.query(
+      `INSERT INTO content_versions(item_id, version, definition)
+       VALUES ('forage-crab', 1, $1::jsonb)`,
+      [JSON.stringify(override)],
+    );
+    const me = (await request("GET", "/auth/me")).json();
+    await pool.query(
+      `INSERT INTO island_installs(user_id, item_id, version)
+       VALUES ($1, 'forage-crab', 1)
+       ON CONFLICT (user_id, item_id) DO UPDATE SET version = 1`,
+      [me.id],
+    );
+    const mine = (await request("GET", "/content/cards")).json();
+    const mineCrab = mine.cards.find((c) => c.subject === "forage:crab");
+    assert.equal(mineCrab.title, "小螃蟹");
+    // Another island keeps the built-in version.
+    const theirs = (await request("GET", "/content/cards", null, other)).json();
+    assert.equal(
+      theirs.cards.find((c) => c.subject === "forage:crab").title,
+      "螃蟹",
+    );
+
+    // Visitors read the owner's installed card through the share token.
+    const worlds = (await request("GET", "/worlds")).json();
+    const shared = await request("PUT", `/worlds/${worlds[0].id}/sharing`, {
+      sharing: "link",
+    });
+    const token = shared.json().shareToken;
+    const visiting = await request(
+      "GET",
+      `/content/cards?world=${worlds[0].id}&t=${encodeURIComponent(token)}`,
+      null,
+      other,
+    );
+    assert.equal(visiting.statusCode, 200, visiting.body);
+    assert.equal(
+      visiting.json().cards.find((c) => c.subject === "forage:crab").title,
+      "小螃蟹",
+    );
+    // Without the token the peek is refused.
+    assert.equal(
+      (
+        await request(
+          "GET",
+          `/content/cards?world=${worlds[0].id}`,
+          null,
+          other,
+        )
+      ).statusCode,
+      403,
+    );
+
+    // Retire + uninstall falls back to the built-in card.
+    await pool.query(
+      "UPDATE content_items SET status='retired' WHERE id='forage-crab'",
+    );
+    const fallback = (await request("GET", "/content/cards")).json();
+    assert.equal(
+      fallback.cards.find((c) => c.subject === "forage:crab").title,
+      "螃蟹",
+    );
+  } finally {
+    if (flagBefore === undefined) delete process.env.KNOWLEDGE_CARDS_ENABLED;
+    else process.env.KNOWLEDGE_CARDS_ENABLED = flagBefore;
+    await pool.query("DELETE FROM island_installs WHERE item_id='forage-crab'");
+    await pool.query("DELETE FROM content_versions WHERE item_id='forage-crab'");
+    await pool.query("DELETE FROM content_items WHERE id='forage-crab'");
+  }
+});
+
+test("speaking entities: species, residents and sign devices resolve behind their flag", async () => {
+  // The mock upstream captures each request's system prompt.
+  let prompts = [];
+  const upstream = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const { messages } = JSON.parse(body);
+      prompts.push(messages[0].content);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write('data: {"choices":[{"delta":{"content":"好"}}]}\n\n');
+      res.write('data: {"choices":[{"finish_reason":"stop"}]}\n\n');
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+  await new Promise((r) => upstream.listen(0, "127.0.0.1", r));
+  const llmApp = await createApplication({
+    ...config,
+    llm: {
+      baseUrl: `http://127.0.0.1:${upstream.address().port}`,
+      apiKey: "test-key",
+      model: "test-model",
+      ttsModel: "test-tts",
+      ttsVoice: null,
+    },
+  });
+  const llm = llmApp.getHttpAdapter().getInstance();
+  const npc = (payload, cookie = owner) =>
+    llm.inject({
+      method: "POST",
+      url: "/api/npc/chat",
+      headers: { origin, ...(cookie ? { cookie } : {}) },
+      payload,
+    });
+  const flagBefore = process.env.SPEAKING_ENTITIES_ENABLED;
+  try {
+    // Flag off: new subject families refuse, and refuse before any LLM work.
+    delete process.env.SPEAKING_ENTITIES_ENABLED;
+    assert.equal(
+      (await npc({ speakerId: "species:fox", message: "你好" })).json()
+        .error.code,
+      "FEATURE_DISABLED",
+    );
+
+    process.env.SPEAKING_ENTITIES_ENABLED = "true";
+    prompts = [];
+    let r = await npc({ speakerId: "species:fox", message: "你好" });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.match(prompts[0], /小狐狸/);
+    assert.match(prompts[0], /机灵、热情/);
+    const { rows: foxMemory } = await pool.query(
+      "SELECT 1 FROM npc_memories WHERE user_id=$1 AND speaker_id='species:fox'",
+      [(await llm.inject({ method: "GET", url: "/api/auth/me", headers: { origin, cookie: owner } })).json().id],
+    );
+    assert.equal(foxMemory.length, 1);
+
+    r = await npc({ speakerId: "resident:团团", message: "你好" });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.match(prompts.at(-1), /团团/);
+
+    assert.equal(
+      (await npc({ speakerId: "resident:不存在", message: "你好" })).json()
+        .error.code,
+      "NPC_NOT_FOUND",
+    );
+    assert.equal(
+      (await npc({ speakerId: "nonsense:x", message: "你好" })).json().error
+        .code,
+      "NPC_NOT_FOUND",
+    );
+
+    // A talking sign needs a placed island:sign on a readable island.
+    const parent = (
+      await llm.inject({
+        method: "POST",
+        url: "/api/worlds",
+        headers: { origin, cookie: owner },
+        payload: { name: "说话牌测试", seed: 20261017 },
+      })
+    ).json();
+    const room = (
+      await llm.inject({
+        method: "POST",
+        url: `/api/worlds/${parent.id}/scenes/library`,
+        headers: { origin, cookie: owner },
+        payload: {},
+      })
+    ).json();
+    const devId = randomUUID(),
+      leaseDevice = randomUUID();
+    const lease = (
+      await llm.inject({
+        method: "POST",
+        url: `/api/worlds/${room.id}/lease`,
+        headers: { origin, cookie: owner },
+        payload: { deviceId: leaseDevice },
+      })
+    ).json();
+    const sign = {
+      id: devId,
+      definitionId: "island:sign",
+      definitionVersion: 1,
+      dataVersion: 1,
+      placement: {
+        state: "placed",
+        x: 17,
+        y: 0,
+        z: -10,
+        rotation: 0,
+        support: { type: "ground" },
+      },
+      payload: {
+        kind: "sign",
+        lines: ["欢迎来到书屋", "慢慢走", "轻轻说", "读完放回去"],
+      },
+    };
+    const saved = await llm.inject({
+      method: "PUT",
+      url: `/api/worlds/${room.id}`,
+      headers: { origin, cookie: owner },
+      payload: {
+        baseRevision: room.revision,
+        deviceId: leaseDevice,
+        idempotencyKey: randomUUID(),
+        capabilities: ["constructionV1", "devicesV1", "sceneContentV1"],
+        leaseToken: lease.token,
+        operations: [{ op: "device.put", expected: null, device: sign }],
+      },
+    });
+    assert.equal(saved.statusCode, 200, saved.body);
+
+    // A sign on someone else's island cannot be addressed without a token.
+    assert.equal(
+      (await npc({ speakerId: `device:${devId}`, message: "你好" })).json()
+        .error.code,
+      "NPC_NOT_FOUND",
+    );
+    prompts = [];
+    r = await npc({
+      speakerId: `device:${devId}`,
+      message: "你好",
+      world: room.id,
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.match(prompts[0], /告示牌/);
+    assert.match(prompts[0], /欢迎来到书屋/);
+
+    // Sharing the island lets a visitor chat with the same sign.
+    const shared = (
+      await llm.inject({
+        method: "PUT",
+        url: `/api/worlds/${parent.id}/sharing`,
+        headers: { origin, cookie: owner },
+        payload: { sharing: "link" },
+      })
+    ).json();
+    r = await npc(
+      {
+        speakerId: `device:${devId}`,
+        message: "你好",
+        world: room.id,
+        token: shared.shareToken,
+      },
+      other,
+    );
+    assert.equal(r.statusCode, 200, r.body);
+
+    // Legacy bare slugs keep their old failure mode (nothing installed).
+    assert.equal(
+      (await npc({ speakerId: "moon-cat", message: "你好" })).json().error
+        .code,
+      "NPC_NOT_FOUND",
+    );
+  } finally {
+    if (flagBefore === undefined) delete process.env.SPEAKING_ENTITIES_ENABLED;
+    else process.env.SPEAKING_ENTITIES_ENABLED = flagBefore;
+    await llmApp.close();
+    upstream.close();
+  }
+});

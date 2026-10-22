@@ -26,6 +26,9 @@ import { resolve } from "node:path";
 import { CONFIG, loadConfig, type Config } from "./config.js";
 import { Database } from "./database.js";
 import { AuthService, AuthController } from "./auth.js";
+import { JoyhouseAuthController } from "./joyhouse-auth.js";
+import { SceneContentService, SceneContentController } from "./scene-content.js";
+import { CapabilitiesController } from "./building.js";
 import { WorldsService, WorldsController } from "./worlds.js";
 import { ContentService, ContentController } from "./content.js";
 import { AdminService, AdminController } from "./admin.js";
@@ -34,24 +37,18 @@ import { NpcService, NpcController, IntelligenceController } from "./npc.js";
 import { TutorService, TutorController } from "./tutor.js";
 import { ReadingService, ReadingController } from "./reading.js";
 import { StudioService, StudioController } from "./studio.js";
+import { InventoryService, InventoryController } from "./inventory.js";
 import { registerPresence, PresenceHub } from "./presence.js";
 import { ApiError } from "./errors.js";
 import type { AssetManifest } from "@island/contracts";
-const assetRoot = fileURLToPath(
-  new URL("../../web/public/assets/", import.meta.url),
-);
-const assetFiles: Record<string, string> = {
-  fox: "fox.glb",
-  shore: "shore.wav",
-  rain: "rain.wav",
-  wind: "wind.wav",
-  thunder: "thunder.wav",
-  "voice-panda": "voice-panda.wav",
-  "voice-giraffe": "voice-giraffe.wav",
-  "voice-wolf": "voice-wolf.wav",
-  "voice-fox": "voice-fox.wav",
-  "voice-friend": "voice-friend.wav",
-};
+/**
+ * 核心素材不从开源子模块目录读取。`pnpm assets:prepare` 生成客户端
+ * 素材后，复制到本仓库 data/core-assets（或 CORE_ASSETS_DIR），
+ * 部署时只需带上这个目录。
+ */
+const assetRoot = process.env.CORE_ASSETS_DIR
+  ? resolve(process.env.CORE_ASSETS_DIR)
+  : fileURLToPath(new URL("../../../data/core-assets/", import.meta.url));
 @Controller()
 class HealthContentController {
   constructor(@Inject(Database) private db: Database) {}
@@ -78,10 +75,9 @@ class HealthContentController {
   ) {
     const manifest = (await this.manifest()) as AssetManifest;
     const a = manifest.assets.find((a) => a.id === id);
-    if (!a) throw new ApiError(404, "ASSET_NOT_FOUND", "资源不存在。");
-    const filename = assetFiles[id] ?? null;
-    if (!filename) throw new ApiError(404, "ASSET_NOT_FOUND", "资源不存在。");
-    const path = resolve(assetRoot, filename);
+    if (!a || !/^[\w.-]+$/.test(a.file))
+      throw new ApiError(404, "ASSET_NOT_FOUND", "资源不存在。");
+    const path = resolve(assetRoot, a.file);
     await stat(path);
     reply
       .header("Cache-Control", "public, max-age=3600")
@@ -121,7 +117,9 @@ class ErrorFilter implements ExceptionFilter {
 export async function createApplication(config: Config = loadConfig()) {
   @Module({
     controllers: [
+      CapabilitiesController, SceneContentController,
       AuthController,
+      JoyhouseAuthController,
       WorldsController,
       HealthContentController,
       TutorController,
@@ -131,8 +129,10 @@ export async function createApplication(config: Config = loadConfig()) {
       IntelligenceController,
       ReadingController,
       StudioController,
+      InventoryController,
     ],
     providers: [
+      SceneContentService,
       { provide: CONFIG, useValue: config },
       PresenceHub,
       Database,
@@ -145,12 +145,15 @@ export async function createApplication(config: Config = loadConfig()) {
       NpcService,
       ReadingService,
       StudioService,
+      InventoryService,
     ],
   })
   class AppModule {}
   const adapter = new FastifyAdapter({
     bodyLimit: 2 * 1024 * 1024,
     logger: false,
+    // Production is bound to loopback behind Nginx; never trust arbitrary peers.
+    trustProxy: config.production ? ["127.0.0.1", "::1"] : false,
   });
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,

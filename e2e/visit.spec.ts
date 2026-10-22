@@ -16,7 +16,8 @@ async function login(request: APIRequestContext, name: string) {
 }
 
 async function openWalk(page: Page) {
-  await page.getByLabel("化身行走").click();
+  const start = page.getByLabel("化身行走");
+  if (await start.isVisible()) await start.click();
   await page.waitForTimeout(2500);
 }
 
@@ -32,7 +33,7 @@ test("shared island visit, co-presence and quick-phrase hello", async ({
 
   // Host signs in and reaches the island.
   await hostContext.addCookies([
-    { name: cookieName(hostCookie), value: cookieValue(hostCookie), url: "http://127.0.0.1:5178" },
+    { name: cookieName(hostCookie), value: cookieValue(hostCookie), url: String(test.info().project.use.baseURL) },
   ]);
   await host.goto("/island");
   await host.waitForTimeout(6000);
@@ -67,7 +68,7 @@ test("shared island visit, co-presence and quick-phrase hello", async ({
   await guestContext.addInitScript(`localStorage.setItem("island-avatar-v1", '${AVATAR}');`);
   const guest = await guestContext.newPage();
   await guestContext.addCookies([
-    { name: cookieName(guestCookie), value: cookieValue(guestCookie), url: "http://127.0.0.1:5178" },
+    { name: cookieName(guestCookie), value: cookieValue(guestCookie), url: String(test.info().project.use.baseURL) },
   ]);
   await guest.goto(new URL(shareUrl).pathname + new URL(shareUrl).search);
   await guest.waitForTimeout(6000);

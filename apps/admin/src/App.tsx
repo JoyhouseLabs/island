@@ -14,6 +14,8 @@ import Books from "./pages/Books";
 import Animals from "./pages/Animals";
 import Assets from "./pages/Assets";
 import Places from "./pages/Places";
+import Cards from "./pages/Cards";
+import Islands from "./pages/Islands";
 
 type Session = {
   user: User | null;
@@ -35,11 +37,13 @@ function Login() {
   const [name, setName] = useState("admin"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [config, setConfig] = useState<Awaited<ReturnType<typeof authConfig>> | null>(
-      null,
-    );
+    [config, setConfig] = useState<Awaited<
+      ReturnType<typeof authConfig>
+    > | null>(null);
   useEffect(() => {
-    authConfig().then(setConfig).catch(() => {});
+    authConfig()
+      .then(setConfig)
+      .catch(() => setError("无法读取登录配置，请稍后刷新重试。"));
   }, []);
   const submit = async () => {
     setBusy(true);
@@ -63,7 +67,7 @@ function Login() {
         }}
       >
         <h1>心灵家园 · 管理台</h1>
-        <p>配置书籍、动物与素材，发布后进入每个玩家的小岛。</p>
+        <p>配置书籍、动物与素材。发布后按人装到对应的岛上。</p>
         {config?.development && (
           <>
             <label>
@@ -80,13 +84,26 @@ function Login() {
             </button>
           </>
         )}
-        {config?.website && (
+        {config?.joyhouse && (
+          <>
+            <a
+              className="button primary"
+              href="/api/auth/joyhouse/start?mode=scan"
+            >
+              微信扫码登录
+            </a>
+            <a className="button" href="/api/auth/joyhouse/start?mode=h5">
+              微信内授权登录
+            </a>
+          </>
+        )}
+        {!config?.joyhouse && config?.website && (
           <a className="button" href="/api/auth/wechat/website/start">
             微信扫码登录
           </a>
         )}
         {error && <p className="error">{error}</p>}
-        <small>账号需在服务端 ADMIN_DEV_SUBJECTS 名单内才会获得管理员权限。</small>
+        <small>使用家园统一账号登录，只有已获授权的管理员可以进入。</small>
       </form>
     </main>
   );
@@ -145,10 +162,11 @@ function NoPermission() {
       <form className="login-card">
         <h1>还没有管理员权限</h1>
         <p>
-          当前账号是 {user?.name}。请让服务端把该账号加入
-          ADMIN_DEV_SUBJECTS 后重新登录，或换管理员账号。
+          当前账号是 {user?.name}
+          ，尚未获得后台权限。请联系管理员授权，或切换已获授权的账号。
         </p>
         <button
+          type="button"
           className="button"
           onClick={() => {
             void signOut().then(() => navigate("/login"));
@@ -173,7 +191,9 @@ function Shell() {
           <Link to="/books">书籍</Link>
           <Link to="/animals">动物</Link>
           <Link to="/places">场景</Link>
+          <Link to="/cards">图鉴卡片</Link>
           <Link to="/assets">素材库</Link>
+          <Link to="/islands">岛屿配置</Link>
         </nav>
         <footer>
           <span>{user?.name}</span>
@@ -189,13 +209,17 @@ function Shell() {
       <div className="content">
         <Routes>
           <Route path="/" element={<Overview />} />
+          <Route path="/island" element={<Navigate to="/" replace />} />
           <Route path="/books" element={<Books />} />
           <Route path="/books/:id" element={<Books />} />
           <Route path="/animals" element={<Animals />} />
           <Route path="/animals/:id" element={<Animals />} />
           <Route path="/places" element={<Places />} />
           <Route path="/places/:id" element={<Places />} />
+          <Route path="/cards" element={<Cards />} />
+          <Route path="/cards/:id" element={<Cards />} />
           <Route path="/assets" element={<Assets />} />
+          <Route path="/islands" element={<Islands />} />
         </Routes>
       </div>
     </div>

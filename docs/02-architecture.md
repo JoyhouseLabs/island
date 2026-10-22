@@ -20,7 +20,7 @@
 
 Three.js 场景树是数据的呈现，不是存档本体。世界逻辑应能在没有 WebGL 上下文的环境中运行，以验证生成、成长与路径约束。
 
-以下是逻辑模块目录；实际单仓应用/包位置以 00-master-plan.md 的 apps/web、apps/api、apps/worker 和 packages 布局为准，不重复维护两套实现：
+以下是逻辑模块目录。物理位置以 00-master-plan.md 第 10 节为准：客户端与 contracts、world-core 在开源仓库，服务端、管理台与数据库在闭源仓库。不重复维护两套实现：
 
 ```text
 src/

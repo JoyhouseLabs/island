@@ -4,9 +4,11 @@ import {
   Inject,
   Injectable,
   Param,
+  Query,
+  Req,
   Res,
 } from "@nestjs/common";
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { stat, mkdir } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -15,14 +17,20 @@ import {
   animalConfigSchema,
   bookSchema,
   books as builtinBooks,
+  builtinCards,
   findChapter,
+  knowledgeCardSchema,
   placeSchema,
   type AnimalConfig,
   type Book,
+  type KnowledgeCard,
   type PlaceConfig,
 } from "@island/contracts";
 import { Database } from "./database.js";
-import { ApiError } from "./errors.js";
+import { AuthService } from "./auth.js";
+import { WorldsService } from "./worlds.js";
+import { ApiError, uuid } from "./errors.js";
+import { requireFeature } from "./features.js";
 
 /** Uploaded asset files live outside the app packages: <repo>/data/assets. */
 export const assetStoreDir = fileURLToPath(
@@ -32,30 +40,28 @@ export async function ensureAssetStore() {
   await mkdir(assetStoreDir, { recursive: true });
 }
 
-/** Reads the published content feed. Published versions are immutable rows
- *  in content_versions; drafts on content_items stay invisible until then. */
+/** Reads the content installed on one owner's island. Definitions stay in
+ *  content_versions; which version an island uses is island_installs. */
 @Injectable()
 export class ContentService {
   constructor(@Inject(Database) private db: Database) {}
-  private async published(kind: "book" | "animal" | "place") {
+  private async installed(ownerId: string, kind: "book" | "animal" | "place" | "card") {
     const { rows } = await this.db.pool.query(
-      `SELECT v.item_id AS id, v.definition FROM content_versions v
-       JOIN content_items i ON i.id = v.item_id
-       WHERE i.kind=$1 AND i.status='published'
-         AND v.version = (SELECT max(version) FROM content_versions WHERE item_id = i.id)
-       ORDER BY v.published_at, v.item_id`,
-      [kind],
+      `SELECT v.item_id AS id, v.definition
+       FROM island_installs n
+       JOIN content_items i ON i.id = n.item_id
+       JOIN content_versions v ON v.item_id = n.item_id AND v.version = n.version
+       WHERE n.user_id = $1 AND i.kind = $2 AND i.status = 'published'
+       ORDER BY n.item_id`,
+      [ownerId, kind],
     );
     return rows as { id: string; definition: unknown }[];
   }
-  /** Published books override built-ins with the same id; new ids append. */
-  async publishedBooks(): Promise<Book[]> {
-    const rows = await this.published("book");
-    const parsed = rows
+  /** Installed books override built-ins with the same id; classics stay. */
+  async booksFor(ownerId: string): Promise<Book[]> {
+    const parsed = (await this.installed(ownerId, "book"))
       .map((r) => bookSchema.safeParse(r.definition))
-      .filter(
-        (r): r is { success: true; data: Book } => r.success,
-      )
+      .filter((r): r is { success: true; data: Book } => r.success)
       .map((r) => r.data);
     const byId = new Map(parsed.map((b) => [b.id, b]));
     return [
@@ -63,41 +69,47 @@ export class ContentService {
       ...parsed.filter((b) => !builtinBooks.some((x) => x.id === b.id)),
     ];
   }
-  async publishedAnimals(): Promise<AnimalConfig[]> {
-    const rows = await this.published("animal");
-    return rows
+  async animalsFor(ownerId: string): Promise<AnimalConfig[]> {
+    return (await this.installed(ownerId, "animal"))
       .map((r) => animalConfigSchema.safeParse(r.definition))
-      .filter(
-        (r): r is { success: true; data: AnimalConfig } => r.success,
-      )
+      .filter((r): r is { success: true; data: AnimalConfig } => r.success)
       .map((r) => r.data);
   }
-  async publishedPlaces(): Promise<PlaceConfig[]> {
-    const rows = await this.published("place");
-    return rows
+  async placesFor(ownerId: string): Promise<PlaceConfig[]> {
+    return (await this.installed(ownerId, "place"))
       .map((r) => placeSchema.safeParse(r.definition))
       .filter((r): r is { success: true; data: PlaceConfig } => r.success)
       .map((r) => r.data);
   }
-  /** One published animal by id, for NPC persona lookup. */
-  async animalById(id: string): Promise<AnimalConfig | null> {
-    return (await this.publishedAnimals()).find((a) => a.id === id) ?? null;
+  /** Installed cards override built-ins with the same id, like books. */
+  async cardsFor(ownerId: string): Promise<KnowledgeCard[]> {
+    const parsed = (await this.installed(ownerId, "card"))
+      .map((r) => knowledgeCardSchema.safeParse(r.definition))
+      .filter((r): r is { success: true; data: KnowledgeCard } => r.success)
+      .map((r) => r.data);
+    const byId = new Map(parsed.map((c) => [c.id, c]));
+    return [
+      ...builtinCards.map((c) => byId.get(c.id) ?? c),
+      ...parsed.filter((c) => !builtinCards.some((x) => x.id === c.id)),
+    ];
   }
-  /** Chapter grounding for the tutor: published books first, built-in fallback. */
-  /** One book by id: published overrides first, built-in fallback. */
-  async findBook(bookId: string): Promise<Book | null> {
-    const all = await this.publishedBooks();
-    return all.find((b) => b.id === bookId) ?? null;
+  /** One animal installed on this owner's island, for NPC persona lookup. */
+  async animalFor(ownerId: string, id: string): Promise<AnimalConfig | null> {
+    return (await this.animalsFor(ownerId)).find((a) => a.id === id) ?? null;
   }
-  async getChapter(bookId: string, chapterId: string) {
-    for (const book of await this.publishedBooks()) {
+  /** One book this owner can read: an install overrides a built-in of the same id. */
+  async findBook(ownerId: string, bookId: string): Promise<Book | null> {
+    return (await this.booksFor(ownerId)).find((b) => b.id === bookId) ?? null;
+  }
+  async chapterFor(ownerId: string | null, bookId: string, chapterId: string) {
+    if (!ownerId) return findChapter(bookId, chapterId);
+    for (const book of await this.booksFor(ownerId)) {
       if (book.id !== bookId) continue;
       const index = book.chapters.findIndex((c) => c.id === chapterId);
       const chapter = book.chapters[index];
-      if (chapter) return { book, chapter, index };
-      return null;
+      return chapter ? { book, chapter, index } : null;
     }
-    return findChapter(bookId, chapterId);
+    return null;
   }
   async assetById(id: string) {
     const { rows } = await this.db.pool.query(
@@ -118,17 +130,62 @@ export class ContentService {
   }
 }
 
+function one(value: string | string[] | undefined) {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
 @Controller("content")
 export class ContentController {
-  constructor(@Inject(ContentService) private content: ContentService) {}
-  @Get("books") async books() {
-    return { books: await this.content.publishedBooks() };
+  constructor(
+    @Inject(ContentService) private content: ContentService,
+    @Inject(AuthService) private auth: AuthService,
+    @Inject(WorldsService) private worlds: WorldsService,
+  ) {}
+  private async owner(req: FastifyRequest, world?: string, token?: string) {
+    const user = await this.auth.current(req);
+    const worldId = one(world);
+    return this.worlds.readableOwner(
+      user.id,
+      worldId ? uuid(worldId) : undefined,
+      one(token),
+    );
   }
-  @Get("animals") async animals() {
-    return { animals: await this.content.publishedAnimals() };
+  @Get("books") async books(
+    @Req() req: FastifyRequest,
+    @Query("world") world?: string,
+    @Query("t") token?: string,
+  ) {
+    return { books: await this.content.booksFor(await this.owner(req, world, token)) };
   }
-  @Get("places") async places() {
-    return { places: await this.content.publishedPlaces() };
+  @Get("animals") async animals(
+    @Req() req: FastifyRequest,
+    @Query("world") world?: string,
+    @Query("t") token?: string,
+  ) {
+    return {
+      animals: await this.content.animalsFor(await this.owner(req, world, token)),
+    };
+  }
+  @Get("places") async places(
+    @Req() req: FastifyRequest,
+    @Query("world") world?: string,
+    @Query("t") token?: string,
+  ) {
+    return {
+      places: await this.content.placesFor(await this.owner(req, world, token)),
+    };
+  }
+  @Get("cards") async cards(
+    @Req() req: FastifyRequest,
+    @Query("world") world?: string,
+    @Query("t") token?: string,
+  ) {
+    requireFeature("cards");
+    return {
+      cards: await this.content.cardsFor(await this.owner(req, world, token)),
+    };
   }
   @Get("asset/:assetId") async asset(
     @Param("assetId") id: string,

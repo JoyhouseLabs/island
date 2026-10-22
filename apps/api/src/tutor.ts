@@ -105,7 +105,14 @@ export class TutorService {
         "INVALID_TUTOR_REQUEST",
         "这个问题老师没听清，换一种问法试试。",
       );
-    const ctx = await this.content.getChapter(
+    let ownerId: string | null = null;
+    try {
+      ownerId = (await this.auth.current(req)).id;
+    } catch {
+      ownerId = null;
+    }
+    const ctx = await this.content.chapterFor(
+      ownerId,
       parsed.data.bookId,
       parsed.data.chapterId,
     );

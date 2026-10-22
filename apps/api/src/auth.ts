@@ -18,6 +18,7 @@ import { ApiError } from "./errors.js";
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const cookieName = "island_session";
+const guestCookie = "island_guest";
 @Injectable()
 export class AuthService {
   constructor(
@@ -36,7 +37,12 @@ export class AuthService {
       throw new ApiError(401, "SESSION_EXPIRED", "登录已过期，请重新登录。");
     return rows[0] as User;
   }
-  async issue(user: User, reply: FastifyReply, oldToken?: string) {
+  async issue(
+    user: User,
+    reply: FastifyReply,
+    oldToken?: string,
+    days = 14,
+  ) {
     const token = randomBytes(32).toString("base64url");
     await this.db.transaction(async (c) => {
       if (oldToken)
@@ -44,8 +50,8 @@ export class AuthService {
           hash(oldToken),
         ]);
       await c.query(
-        "INSERT INTO sessions(token_hash,user_id,provider,expires_at) VALUES($1,$2,$3,now()+interval '14 days')",
-        [hash(token), user.id, user.provider],
+        "INSERT INTO sessions(token_hash,user_id,provider,expires_at) VALUES($1,$2,$3,now() + make_interval(days => $4::int))",
+        [hash(token), user.id, user.provider, days],
       );
     });
     reply.setCookie(cookieName, token, {
@@ -53,14 +59,65 @@ export class AuthService {
       secure: this.config.production,
       sameSite: "lax",
       path: "/",
-      maxAge: 14 * 86400,
+      maxAge: days * 86400,
     });
   }
+  /** Same browser keeps the same guest. New guests are rate-limited per IP. */
+  private guestHits = new Map<string, number[]>();
+  private allowNewGuest(ip: string) {
+    const now = Date.now();
+    const times = (this.guestHits.get(ip) ?? []).filter(
+      (t) => now - t < 3_600_000,
+    );
+    if (times.length >= 20) return false;
+    times.push(now);
+    this.guestHits.set(ip, times);
+    return true;
+  }
+  async enterGuest(name: string, subject: string | null, ip: string) {
+    const existing = subject
+      ? (
+          await this.db.pool.query(
+            "SELECT user_id FROM auth_identities WHERE provider='guest' AND app_id='local' AND subject=$1",
+            [subject],
+          )
+        ).rows[0]
+      : undefined;
+    if (!existing && !this.allowNewGuest(ip))
+      throw new ApiError(
+        429,
+        "TOO_MANY_GUESTS",
+        "今天来的新朋友有点多，等一会儿再试试。",
+      );
+    const nextSubject = existing ? subject! : randomUUID();
+    const user = await this.db.transaction(async (c) => {
+      let userId = existing?.user_id as string | undefined;
+      if (!userId) {
+        userId = randomUUID();
+        await c.query("INSERT INTO users(id,name) VALUES($1,$2)", [
+          userId,
+          name,
+        ]);
+        await c.query(
+          "INSERT INTO auth_identities(id,user_id,provider,app_id,subject) VALUES($1,$2,'guest','local',$3)",
+          [randomUUID(), userId, nextSubject],
+        );
+      } else {
+        await c.query("UPDATE users SET name=$2 WHERE id=$1", [userId, name]);
+      }
+      const row = (
+        await c.query("SELECT id,name,role FROM users WHERE id=$1", [userId])
+      ).rows[0];
+      return { ...row, provider: "guest" as const } satisfies User;
+    });
+    return { user, subject: nextSubject };
+  }
   async resolve(
-    provider: "development" | "wechat",
+    provider: "development" | "wechat" | "joyhouse",
     appId: string,
     subject: string,
     unionId?: string,
+    displayName?: string,
   ): Promise<User> {
     return this.db.transaction(async (c) => {
       await c.query(
@@ -92,7 +149,7 @@ export class AuthService {
         userId = randomUUID();
         await c.query("INSERT INTO users(id,name) VALUES($1,$2)", [
           userId,
-          provider === "development" ? `旅人 · ${subject}` : "岛屿旅人",
+          provider === "development" ? `旅人 · ${subject}` : displayName || "岛屿旅人",
         ]);
       }
       if (!existing)
@@ -119,6 +176,8 @@ export class AuthController {
     const c = this.auth.config;
     return {
       development: c.devAuth,
+      joyhouse: !!c.joyhouseOAuth,
+      guest: true,
       website: !!(c.websiteId && c.websiteSecret),
       h5: !!(c.h5Id && c.h5Secret),
       storage: "postgresql",
@@ -155,6 +214,37 @@ export class AuthController {
     }
     await this.auth.issue(user, reply, req.cookies[cookieName]);
     return user;
+  }
+  @Post("guest") async guest(
+    @Body() body: unknown,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const raw =
+      typeof body === "object" && body !== null && "name" in body
+        ? (body as { name: unknown }).name
+        : "";
+    const name = typeof raw === "string" ? raw.trim() : "";
+    if (name.length < 1 || name.length > 12 || /[\u0000-\u001f]/.test(name))
+      throw new ApiError(400, "INVALID_NAME", "名字用 1 到 12 个字就好。");
+    const cookie = req.cookies[guestCookie];
+    const subject =
+      typeof cookie === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        cookie,
+      )
+        ? cookie
+        : null;
+    const entered = await this.auth.enterGuest(name, subject, req.ip || "local");
+    reply.setCookie(guestCookie, entered.subject, {
+      httpOnly: true,
+      secure: this.auth.config.production,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 30 * 86400,
+    });
+    await this.auth.issue(entered.user, reply, req.cookies[cookieName], 1);
+    return entered.user;
   }
   @Post("logout") async logout(
     @Req() req: FastifyRequest,

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://joyhouse.chat/sitemap.xml

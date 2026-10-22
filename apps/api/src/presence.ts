@@ -82,6 +82,9 @@ export class PresenceHub {
   }
   /** Tell a room its world changed (owner save or visitor planting), so
    *  clients can refresh their snapshots. Silently ignored pre-bind. */
+  content(parent:string,scene:string,world:string,revision:number){
+    this.registry?.broadcast(`${parent}:${scene}`,{type:"content",world,scene,revision});
+  }
   notify(worldId: string, scene: string, revision: number) {
     this.registry?.broadcast(`${worldId}:${scene}`, {
       type: "world",

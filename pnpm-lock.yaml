@@ -37,7 +37,7 @@ importers:
     dependencies:
       '@island/contracts':
         specifier: workspace:*
-        version: link:../../packages/contracts
+        version: link:../../open/packages/contracts
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -77,13 +77,13 @@ importers:
         version: 11.3.4
       '@island/contracts':
         specifier: workspace:*
-        version: link:../../packages/contracts
+        version: link:../../open/packages/contracts
       '@island/database':
         specifier: workspace:*
         version: link:../../packages/database
       '@island/world-core':
         specifier: workspace:*
-        version: link:../../packages/world-core
+        version: link:../../open/packages/world-core
       '@nestjs/common':
         specifier: 12.1.3
         version: 12.1.3(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -113,7 +113,7 @@ importers:
         specifier: ^8.22.0
         version: 8.22.0
 
-  apps/web:
+  open/apps/web:
     dependencies:
       '@island/contracts':
         specifier: workspace:*
@@ -162,11 +162,17 @@ importers:
         specifier: 8.3.4
         version: 8.3.4(@types/node@22.20.5)
 
-  packages/contracts:
+  open/packages/contracts:
     dependencies:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  open/packages/world-core:
+    dependencies:
+      '@island/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/database:
     dependencies:
@@ -180,12 +186,6 @@ importers:
       '@types/pg':
         specifier: ^8.15.0
         version: 8.23.1
-
-  packages/world-core:
-    dependencies:
-      '@island/contracts':
-        specifier: workspace:*
-        version: link:../contracts
 
 packages:
 
