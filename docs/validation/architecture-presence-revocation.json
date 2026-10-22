@@ -1,0 +1,6 @@
+{
+  "environment": "isolated localhost test database",
+  "httpAfterRevocation": 403,
+  "websocketOpenAfterRevocation": true,
+  "receivedBubbleAfterRevocation": true
+}

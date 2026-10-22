@@ -1,0 +1,8 @@
+{
+  "environment": "in-memory IndexedDB failure/recovery fixture",
+  "opens": 1,
+  "results": [
+    "temporary storage failure",
+    "temporary storage failure"
+  ]
+}

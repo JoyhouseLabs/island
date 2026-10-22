@@ -1,0 +1,57 @@
+// Anonymous, read-only checks against the exact staged Web release.
+import assert from "node:assert/strict";
+import { readFile, mkdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chromium, expect } from "@playwright/test";
+const release = process.argv[2];
+if (!release) throw Error("Pass the verified local Web release directory");
+const origin = "https://app.joyhouse.chat";
+const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const index = await readFile(`${release}/web/index.html`, "utf8");
+for (const path of ["/island", "/library", "/learn"]) {
+  const response = await fetch(origin + path);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), index);
+}
+for (const match of index.matchAll(/(?:src|href)="(\/assets\/[^\"]+)"/g)) {
+  const path = match[1];
+  const response = await fetch(origin + path);
+  assert.equal(response.status, 200);
+  assert.equal(hash(Buffer.from(await response.arrayBuffer())), hash(await readFile(`${release}/web${path}`)));
+}
+const sourcePath = "/source/island-open-20261021.tar.gz";
+const source = await fetch(origin + sourcePath);
+assert.equal(source.status, 200);
+assert.equal(hash(Buffer.from(await source.arrayBuffer())), hash(await readFile(`${release}/web${sourcePath}`)));
+await mkdir(".local", { recursive: true });
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+try {
+  for (const [name, width, height, touch] of [["desktop", 1440, 1000, false], ["mobile", 390, 844, true]]) {
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch });
+    const page = await context.newPage();
+    const errors = [], writes = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (r.url().includes("/api/worlds") && ["POST", "PUT", "PATCH", "DELETE"].includes(r.method())) writes.push(r.method());
+    });
+    await page.goto(origin + "/library");
+    await page.getByRole("button", { name: "布置书屋", exact: true }).click();
+    await page.getByRole("button", { name: "建造", exact: true }).click();
+    const panel = page.getByLabel("建造与整理");
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("button", { name: "石块", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "装置", exact: true }).click();
+    await panel.getByRole("button", { name: "展开物件与说明", exact: true }).click();
+    await panel.getByRole("button", { name: "告示牌", exact: true }).click();
+    await expect(panel.locator(".item-preview canvas")).toBeVisible();
+    await page.screenshot({ path: `.local/device-hotfix-production-${name}.png` });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(writes, []);
+    await context.close();
+    console.log(`Verified ${name}: build/device controls, preview, no overflow, page errors or world writes`);
+  }
+} finally {
+  await browser.close();
+}
+console.log("Verified live HTML, entry assets and corresponding client source archive hashes");

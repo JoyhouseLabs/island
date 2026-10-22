@@ -15,6 +15,17 @@ test("four device labels open; visitors see published text only; revoked links s
     }),
     page = await host.newPage(),
     visitor = await guest.newPage();
+  const errors = [];
+  for (const surface of [page, visitor]) {
+    surface.on("pageerror", (e) => errors.push(e.message));
+    surface.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        /unmount a root|removeChild|页面渲染失败/.test(message.text())
+      )
+        errors.push(message.text());
+    });
+  }
   const api = async (context, method, path, data) => {
     const r = await context.request.fetch("/api" + path, {
       method,
@@ -126,6 +137,8 @@ test("four device labels open; visitors see published text only; revoked links s
       sharing: "link",
     });
     await visitor.goto(`/visit/${parent.id}/library?t=${share.shareToken}`);
+    await expect(page.locator(".name-tag")).toHaveCount(1);
+    await expect(visitor.locator(".name-tag")).toHaveCount(1);
     await visitor
       .getByRole("button", { name: "书屋装置", exact: true })
       .click();
@@ -156,6 +169,11 @@ test("four device labels open; visitors see published text only; revoked links s
     await expect(
       visitor.getByText("可以阅读的正文", { exact: true }),
     ).toHaveCount(0, { timeout: 15000 });
+    // Exercise a client-side scene teardown while a remote name is mounted.
+    await visitor.getByRole("link", { name: "回到岛上", exact: true }).click();
+    await expect(page.locator(".name-tag")).toHaveCount(0);
+    await expect(visitor.locator(".name-tag")).toHaveCount(0);
+    expect(errors).toEqual([]);
   } finally {
     await host.close();
     await guest.close();
