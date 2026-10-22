@@ -8,7 +8,7 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const cookie = "island_joyhouse_oauth";
 const path = "/api/auth/joyhouse";
 export function learningReturnPath(value: unknown): string {
-  return typeof value === "string" && /^\/learn(?:\/sessions\/[0-9a-f-]{36}|\/lessons\/[a-z0-9-]{2,40})?$/.test(value) ? value : "/island";
+  return typeof value === "string" && /^\/learn(?:\/(?:sessions|plans|attempts|reports)\/[0-9a-f-]{36}|\/(?:lessons|programs)\/[a-z0-9-]{2,40}|\/programs)?$/.test(value) ? value : "/island";
 }
 const opaque = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.length >= 20 && value.length <= max && /^[A-Za-z0-9._~-]+$/.test(value);

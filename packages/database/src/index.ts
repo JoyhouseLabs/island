@@ -12,6 +12,7 @@ import {
   bigint,
   boolean,
   unique,
+  uniqueIndex,
   primaryKey,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -403,3 +404,26 @@ export const wechatPaymentEvents = pgTable("wechat_payment_events", {
     .notNull()
     .defaultNow(),
 });
+
+
+// Versioned pilot training; definitions and rubrics are frozen per enrollment.
+export const trainingPlans = pgTable("training_plans", {
+  id: uuid().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  programId: text("program_id").notNull(),
+  programVersion: integer("program_version").notNull(),
+  definition: jsonb().notNull(), preferences: jsonb().notNull(),
+  revision: integer().notNull().default(1), paused: boolean().notNull().default(false),
+  completedTasks: jsonb("completed_tasks").notNull().default([]),
+  reviewAt: timestamp("review_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [unique().on(t.userId, t.programId, t.programVersion), index("training_plan_owner").on(t.userId, t.updatedAt), check("training_program_version", sql`${t.programVersion}>0`)]);
+export const trainingAttempts = pgTable("training_attempts", {
+  id: uuid().primaryKey(), planId: uuid("plan_id").notNull().references(() => trainingPlans.id, { onDelete: "cascade" }),
+  taskId: text("task_id").notNull(), ordinal: integer().notNull(), mode: text().notNull(), definition: jsonb().notNull(),
+  revision: integer().notNull().default(1), answer: jsonb().notNull().default({ choices: {}, explanation: "" }), hint: jsonb(),
+  submissionId: uuid("submission_id").unique(), submissionPayload: jsonb("submission_payload"), assessment: jsonb(),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [unique().on(t.planId, t.taskId, t.ordinal), uniqueIndex("training_one_active_attempt").on(t.planId).where(sql`${t.submittedAt} IS NULL`), index("training_attempt_plan").on(t.planId, t.createdAt), check("training_ordinal", sql`${t.ordinal}>0`), check("training_mode", sql`${t.mode} IN ('baseline','practice','transfer','independent','review')`), check("training_submission_state", sql`(${t.submissionId} IS NULL) = (${t.submittedAt} IS NULL)`), check("training_assessment_state", sql`(${t.assessment} IS NULL) = (${t.submittedAt} IS NULL)`)]);

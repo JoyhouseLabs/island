@@ -1,3 +1,4 @@
+import { TrainingController, TrainingService } from "./training.js";
 import { CreditsService, CreditsController, AdminCreditsController } from "./credits.js";
 import { WechatPay } from "./wechat-pay.js";
 import { ShopService, ShopController } from "./shop.js";
@@ -125,6 +126,7 @@ export async function createApplication(config: Config = loadConfig()) {
       CapabilitiesController, SceneContentController,
       AuthController,
       LearningController,
+      TrainingController,
       JoyhouseAuthController,
       WorldsController,
       ExplorationController,
@@ -146,6 +148,7 @@ export async function createApplication(config: Config = loadConfig()) {
       Database,
       AuthService,
       LearningService,
+      TrainingService,
       WorldsService,
       ExplorationService,
       TutorService,
