@@ -1,7 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 import pg from "pg";
 import { createApplication } from "../dist/app.js";
 import { BUILDING_CAPABILITIES } from "../../../open/packages/contracts/dist/index.js";
@@ -97,22 +97,7 @@ const shelf = (x = 17, z = -10) => ({
   payload: { kind: "bookshelf", collectionId: randomUUID() },
 });
 before(async () => {
-  for (const file of (
-    await readdir(
-      new URL("../../../packages/database/migrations/", import.meta.url),
-    )
-  )
-    .filter((f) => f.endsWith(".sql"))
-    .sort())
-    await pool.query(
-      await readFile(
-        new URL(
-          "../../../packages/database/migrations/" + file,
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    );
+  await migrateTestDatabase(pool);
   app = await createApplication({
     databaseUrl,
     origin,

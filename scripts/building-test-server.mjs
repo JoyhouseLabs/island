@@ -1,14 +1,11 @@
 import { createApplication } from "../apps/api/dist/app.js";
-import { readFile, readdir } from "node:fs/promises";
+import { migrateTestDatabase } from "./migrate-test-database.mjs";
 import pg from "pg";
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
   throw Error("test db required");
 const pool = new pg.Pool({ connectionString: databaseUrl });
-for (const f of (await readdir("packages/database/migrations"))
-  .filter((f) => f.endsWith(".sql"))
-  .sort())
-  await pool.query(await readFile("packages/database/migrations/" + f, "utf8"));
+await migrateTestDatabase(pool);
 await pool.end();
 process.env.BUILDING_ENABLED = "true";
 const app = await createApplication({

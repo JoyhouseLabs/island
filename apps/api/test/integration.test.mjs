@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { readdirSync } from "node:fs";
+import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 import { readFile, rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import pg from "pg";
 import WebSocket from "ws";
 import { createApplication } from "../dist/app.js";
 import { loadConfig } from "../dist/config.js";
-import { placementError } from "../../../open/packages/world-core/dist/index.js";
+import { placementError, dinosaurPlacementError } from "../../../open/packages/world-core/dist/index.js";
 
 // Never run destructive setup against the development world database.
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -56,12 +56,7 @@ async function login(name) {
   return r.headers["set-cookie"].split(";")[0];
 }
 before(async () => {
-  // Apply every migration in order, the way scripts/migrate.mjs does; each
-  // file must stay idempotent because the test database persists.
-  const dir = new URL("../../../packages/database/migrations/", import.meta.url);
-  for (const name of readdirSync(dir).filter((n) => n.endsWith(".sql")).sort()) {
-    await pool.query(await readFile(new URL(name, dir), "utf8"));
-  }
+  await migrateTestDatabase(pool);
   app = await createApplication(config);
   http = app.getHttpAdapter().getInstance();
   const suffix = randomUUID().slice(0, 8);
@@ -1874,4 +1869,35 @@ test("speaking entities: species, residents and sign devices resolve behind thei
     await llmApp.close();
     upstream.close();
   }
+});
+
+test("dinosaur park is an owned, independently saved scene with protected habitats", async () => {
+  const parent = (await request("POST", "/worlds", { seed: 717, name: "恐龙公园测试" })).json();
+  const before = (await request("GET", `/worlds/${parent.id}`)).json();
+  const url = `/worlds/${parent.id}/scenes/dinosaur`;
+  assert.equal((await request("POST", url, {}, other)).statusCode, 404);
+  const opened = await Promise.all([request("POST", url, {}), request("POST", url, {})]);
+  assert.equal(opened[0].statusCode, 201, opened[0].body);
+  const park = opened[0].json();
+  assert.equal(park.id, opened[1].json().id);
+  assert.equal(park.snapshot.scene, "dinosaur");
+  const id = randomUUID();
+  const lease = (await request("POST", `/worlds/${park.id}/lease`, { deviceId: id })).json();
+  const edit = { baseRevision: 1, leaseToken: lease.token, deviceId: id, idempotencyKey: randomUUID(), operations: [{ op: "place", entity: { id: "park-flower", kind: "flower", x: -75, z: 55, seed: 11, growth: 1 } }] };
+  // Pick an empty legal spot in case this seed already planted the first candidate.
+  for (let x = -82; x <= -68; x += 2) {
+    for (let z = 44; z <= 66; z += 2) {
+      if (dinosaurPlacementError({ x, z }, park.snapshot.entities, undefined, "flower") === null) {
+        edit.operations[0].entity.x = x; edit.operations[0].entity.z = z;
+      }
+    }
+  }
+  const saved = await request("PUT", `/worlds/${park.id}`, edit);
+  assert.equal(saved.statusCode, 200, saved.body);
+  assert.equal(saved.json().revision, 2);
+  assert.deepEqual((await request("POST", url, {})).json(), saved.json());
+  assert.deepEqual((await request("GET", `/worlds/${parent.id}`)).json(), before);
+  const rejected = await request("PUT", `/worlds/${park.id}`, { ...edit, baseRevision: 2, idempotencyKey: randomUUID(), operations: [{ op: "place", entity: { ...edit.operations[0].entity, id: "blocked-nest", x: 43, z: -32 } }] });
+  assert.equal(rejected.statusCode, 422, rejected.body);
+  assert.equal((await request("GET", `/worlds/${park.id}`, null, other)).statusCode, 404);
 });
