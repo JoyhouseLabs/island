@@ -2284,6 +2284,16 @@ for (const mobile of [false, true])
       });
       const page = await context.newPage(),
         errors: string[] = [];
+      const welcomes: Array<{
+        scene: { id: string };
+        checkpointRevision: number;
+      }> = [];
+      page.on("websocket", (socket) =>
+        socket.on("framereceived", ({ payload }) => {
+          const message = JSON.parse(String(payload));
+          if (message.type === "welcome") welcomes.push(message);
+        }),
+      );
       page.on("pageerror", (e) => errors.push(e.message));
       const state = async () =>
         JSON.parse(
@@ -2411,10 +2421,17 @@ for (const mobile of [false, true])
         await expect(page.getByTestId("physics-save-status")).toContainText(
           "已保存",
         );
+        const savedScene = (await state()).scene;
+        welcomes.length = 0;
         await page.reload();
-        await expect(page.getByTestId("physics-save-status")).toContainText(
-          "已恢复保存",
-        );
+        // A periodic checkpoint may replace the recovery label immediately.
+        await expect
+          .poll(() => welcomes.at(-1)?.checkpointRevision ?? 0)
+          .toBeGreaterThan(0);
+        expect(welcomes.at(-1)?.scene.id).toBe(savedScene.id);
+        await expect
+          .poll(async () => (await state()).scene)
+          .toEqual(savedScene);
         expect(
           (await state()).scene.objects.find(
             (o: { id: string }) => o.id === plant.id,
@@ -3772,5 +3789,234 @@ for (const mobile of [false, true])
       await pool.query("DELETE FROM content_versions WHERE item_id=$1", [id]);
       await pool.query("DELETE FROM content_items WHERE id=$1", [id]);
       await pool.end();
+    }
+  });
+
+for (const mobile of [false, true])
+  test(`account backpack records trusted play, recovers purchases and isolates offline tabs (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { hasTouch: true, isMobile: true } : {}),
+    });
+    const name = `pack_${randomUUID().slice(0, 12)}`;
+    const login = async (n: string) => {
+      const response = await context.request.post("/api/auth/development", {
+        headers: { origin: "http://127.0.0.1:5207" },
+        data: { name: n },
+      });
+      expect(response.ok()).toBe(true);
+      return response.json();
+    };
+    const user = await login(name),
+      page = await context.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const click = async (label: string) => {
+      const target = page.getByRole("button", { name: label, exact: true });
+      if (mobile) await target.tap();
+      else await target.click();
+    };
+    const inventory = async () => {
+      const response = await context.request.get(
+        `/api/inventory?accountId=${user.id}`,
+      );
+      expect(response.ok()).toBe(true);
+      return response.json();
+    };
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    try {
+      await page.goto("/island");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await page.locator("canvas").click();
+      await page.keyboard.down("w");
+      await expect
+        .poll(async () => (await inventory()).done["first-steps"])
+        .toBe(true);
+      await page.keyboard.up("w");
+      await click("我的背包");
+      let dialog = page.getByRole("dialog", { name: "我的背包" });
+      await expect(dialog.locator(".backpack-balance")).toContainText("星星 1");
+      await context.route("**/api/inventory?accountId=*", (route) =>
+        route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: { code: "OFFLINE", message: "背包读取暂时离线" },
+          }),
+        }),
+      );
+      await click("同步背包");
+      await expect(dialog.getByRole("alert")).toContainText("暂时离线");
+      await expect(dialog.locator(".backpack-sync")).toContainText(
+        "同步未完成",
+      );
+      await context.unroute("**/api/inventory?accountId=*");
+      await click("同步背包");
+      await expect(dialog.getByRole("alert")).toHaveCount(0);
+      await page.waitForTimeout(200);
+      const before = (await state()).frame.players[0].position;
+      await page.keyboard.down("w");
+      await page.waitForTimeout(300);
+      await page.keyboard.up("w");
+      const after = (await state()).frame.players[0].position;
+      expect(Math.hypot(before.x - after.x, before.z - after.z)).toBeLessThan(
+        0.1,
+      );
+      await click("关闭背包");
+      const world =
+        (await state()).worldId ??
+        (
+          await (
+            await context.request.post("/api/physics/home", {
+              headers: { origin: "http://127.0.0.1:5207" },
+              data: {},
+            })
+          ).json()
+        ).id;
+      for (const scene of ["garden", "library"]) {
+        await page.goto(`/${scene}?world=${world}`);
+        await expect(page.getByTestId("physics-online-status")).toHaveText(
+          "在线 · 1 人",
+        );
+      }
+      await expect
+        .poll(async () => (await inventory()).done.wanderer)
+        .toBe(true);
+      await click("我的背包");
+      await expect(dialog.locator(".backpack-balance")).toContainText("星星 3");
+      await click("兑换");
+      let lost = false;
+      const purchaseKeys: string[] = [];
+      await context.route("**/api/inventory/act", async (route) => {
+        const body = route.request().postDataJSON();
+        if (body.action.op === "buy") {
+          purchaseKeys.push(body.idempotencyKey);
+          if (!lost) {
+            lost = true;
+            const response = await route.fetch();
+            expect(response.ok()).toBe(true);
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({
+                error: { code: "TEMPORARY", message: "结果尚未确认，请重试" },
+              }),
+            });
+            return;
+          }
+        }
+        await route.continue();
+      });
+      await click("兑换星星冠 · 3★");
+      await expect(dialog.getByRole("alert")).toContainText("结果尚未确认");
+      expect((await inventory()).owned["hat-starcrown"]).toBe(true);
+      await page.reload();
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await click("我的背包");
+      await click("兑换");
+      await expect(
+        dialog.getByRole("button", { name: "已拥有星星冠" }),
+      ).toBeDisabled();
+      await expect(dialog.locator(".backpack-balance")).toContainText("星星 0");
+      expect(new Set(purchaseKeys).size).toBe(1);
+      expect(purchaseKeys.length).toBeGreaterThanOrEqual(2);
+      await click("去我的形象穿戴");
+      await click("星星冠");
+      await click("保存形象");
+      await expect(
+        page.getByRole("dialog", { name: "我的形象" }).getByRole("status"),
+      ).toContainText("已保存");
+      await click("关闭装扮");
+      expect(
+        (await (await context.request.get("/api/physics/avatar")).json()).avatar
+          .hat,
+      ).toBe("starcrown");
+      await context.unroute("**/api/inventory/act");
+      // Two tabs append distinct offline records into the same account outbox.
+      await context.route("**/api/inventory/act", (route) =>
+        route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: { code: "OFFLINE", message: "离线测试" },
+          }),
+        }),
+      );
+      const a = await context.newPage(),
+        b = await context.newPage();
+      for (const p of [a, b]) {
+        p.on("pageerror", (e) => errors.push(e.message));
+        await p.goto(`/books/qianziwen?world=${world}&scene=library`);
+        await expect(p.locator(".reader-title")).toBeVisible();
+        await p.getByRole("button", { name: "下一页", exact: true }).click();
+      }
+      const prefix = `island-account-action-v2:${user.id}:`;
+      const pending = async () =>
+        page.evaluate(
+          (prefix) =>
+            Object.keys(localStorage).filter((k) => k.startsWith(prefix))
+              .length,
+          prefix,
+        );
+      await expect.poll(pending).toBeGreaterThanOrEqual(4);
+      const requestsBefore = await page.evaluate(
+        (prefix) =>
+          Object.keys(localStorage)
+            .filter((k) => k.startsWith(prefix))
+            .map((k) => JSON.parse(localStorage.getItem(k)!).request),
+        prefix,
+      );
+      await a.close();
+      await b.close();
+      const outsider = await login(`pack_other_${randomUUID().slice(0, 8)}`);
+      await context.unroute("**/api/inventory/act");
+      await page.goto("/island");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await click("我的背包");
+      await expect(dialog.locator(".backpack-balance")).toContainText("星星 0");
+      const theirs = await (
+        await context.request.get(`/api/inventory?accountId=${outsider.id}`)
+      ).json();
+      expect(theirs.owned).toEqual({});
+      expect(theirs.counts["book.page_read:qianziwen"]).toBeUndefined();
+      expect(await pending()).toBeGreaterThanOrEqual(4);
+      const denied = await context.request.post("/api/inventory/act", {
+        headers: { origin: "http://127.0.0.1:5207" },
+        data: requestsBefore[0],
+      });
+      expect(denied.status()).toBe(409);
+      await login(name);
+      await page.goto(`/library?world=${world}`);
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await expect.poll(pending).toBe(0);
+      expect((await inventory()).counts["book.page_read:qianziwen"]).toBe(2);
+      await click("我的背包");
+      await expect(dialog.locator(".backpack-balance")).toContainText("星星 1");
+      await page.screenshot({
+        path: `.local/physics-backpack-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      expect(await dialog.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(
+        true,
+      );
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
     }
   });

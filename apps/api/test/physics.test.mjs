@@ -3448,6 +3448,20 @@ test("published places follow account installation and withdrawal without creati
       ),
       false,
     );
+    const visitPath = `/physics/activities/places/${id}`;
+    ok(await req("POST", visitPath, { accountId: me.id }, cookie));
+    ok(await req("POST", visitPath, { accountId: me.id }, cookie));
+    assert.equal(
+      ok(await req("GET", "/inventory", undefined, cookie)).counts[
+        `scene.visited:${id}`
+      ],
+      1,
+    );
+    assert.equal(
+      (await req("POST", visitPath, { accountId: randomUUID() }, cookie))
+        .statusCode,
+      409,
+    );
     await pool.query(
       "DELETE FROM island_installs WHERE user_id=$1 AND item_id=$2",
       [me.id, id],
@@ -3481,4 +3495,246 @@ test("published places follow account installation and withdrawal without creati
     await pool.query("DELETE FROM content_versions WHERE item_id=$1", [id]);
     await pool.query("DELETE FROM content_items WHERE id=$1", [id]);
   }
+});
+
+test("account inventory retains receipts beyond 20 actions, binds keys and rejects unsupported client rewards", async () => {
+  const cookie = await login(),
+    user = ok(await req("GET", "/auth/me", undefined, cookie));
+  const request = {
+    accountId: user.id,
+    idempotencyKey: randomUUID(),
+    action: { op: "event", type: "book.page_read", detail: "qianziwen" },
+  };
+  const first = ok(await req("POST", "/inventory/act", request, cookie));
+  for (let i = 0; i < 25; i++)
+    ok(
+      await req(
+        "POST",
+        "/inventory/act",
+        {
+          ...request,
+          idempotencyKey: randomUUID(),
+          action: { op: "event", type: "book.opened", detail: "qianziwen" },
+        },
+        cookie,
+      ),
+    );
+  assert.deepEqual(
+    ok(await req("POST", "/inventory/act", request, cookie)),
+    first,
+  );
+  const current = ok(
+    await req("GET", `/inventory?accountId=${user.id}`, undefined, cookie),
+  );
+  assert.equal(current.counts["book.page_read:qianziwen"], 1);
+  assert.equal(current.counts["book.opened:qianziwen"], 25);
+  assert.equal(
+    (
+      await req(
+        "POST",
+        "/inventory/act",
+        { ...request, action: { op: "event", type: "note.written" } },
+        cookie,
+      )
+    ).json().error.code,
+    "IDEMPOTENCY_KEY_REUSED",
+  );
+  assert.equal(
+    (
+      await req(
+        "GET",
+        `/inventory?accountId=${randomUUID()}`,
+        undefined,
+        cookie,
+      )
+    ).statusCode,
+    409,
+  );
+  assert.equal(
+    (
+      await req(
+        "POST",
+        "/inventory/import",
+        { ...current, stars: 9999 },
+        cookie,
+      )
+    ).statusCode,
+    410,
+  );
+  assert.equal(
+    (
+      await req(
+        "GET",
+        `/physics/avatar?accountId=${randomUUID()}`,
+        undefined,
+        cookie,
+      )
+    ).statusCode,
+    409,
+  );
+  const profile = ok(await req("GET", "/physics/avatar", undefined, cookie));
+  assert.equal(
+    (
+      await req(
+        "PUT",
+        "/physics/avatar",
+        {
+          avatar: profile.avatar,
+          expectedRevision: profile.revision,
+          accountId: randomUUID(),
+        },
+        cookie,
+      )
+    ).statusCode,
+    409,
+  );
+  for (const action of [
+    { op: "event", type: "avatar.walked" },
+    { op: "event", type: "tree.planted" },
+    { op: "event", type: "scene.visited", detail: "garden" },
+    { op: "collect", itemId: "shell" },
+  ])
+    assert.equal(
+      (
+        await req(
+          "POST",
+          "/inventory/act",
+          { ...request, idempotencyKey: randomUUID(), action },
+          cookie,
+        )
+      ).statusCode,
+      403,
+    );
+  assert.equal(
+    (
+      await req(
+        "POST",
+        "/inventory/act",
+        {
+          ...request,
+          idempotencyKey: randomUUID(),
+          action: { op: "buy", itemId: "decor-lantern" },
+        },
+        cookie,
+      )
+    ).statusCode,
+    422,
+  );
+  assert.deepEqual(
+    ok(await req("GET", "/inventory", undefined, cookie)),
+    current,
+  );
+});
+
+test("concurrent star purchases cannot overspend and uncertain retries remain idempotent", async () => {
+  const cookie = await login(),
+    user = ok(await req("GET", "/auth/me", undefined, cookie));
+  await pool.query("INSERT INTO growth_journals(user_id,stars) VALUES($1,5)", [
+    user.id,
+  ]);
+  const requests = ["hat-starcrown", "hat-copter"].map((itemId) => ({
+    accountId: user.id,
+    idempotencyKey: randomUUID(),
+    action: { op: "buy", itemId },
+  }));
+  const responses = await Promise.all(
+    requests.map((r) => req("POST", "/inventory/act", r, cookie)),
+  );
+  assert.deepEqual(responses.map((r) => r.statusCode).sort(), [200, 422]);
+  const index = responses.findIndex((r) => r.statusCode === 200);
+  assert.deepEqual(
+    ok(await req("POST", "/inventory/act", requests[index], cookie)),
+    responses[index].json(),
+  );
+  const state = ok(await req("GET", "/inventory", undefined, cookie));
+  assert.equal(Object.keys(state.owned).length, 1);
+  assert.equal(state.stars, index === 0 ? 2 : 0);
+});
+
+test("rooms award actual movement and distinct visits once, with planting committed atomically", async () => {
+  owner = await login();
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const host = await connect(scene),
+    hello = await host.next("welcome");
+  assert.equal(
+    ok(await req("GET", "/inventory")).counts["scene.visited:playground"],
+    1,
+  );
+  const again = await connect(scene);
+  await again.next("welcome");
+  assert.equal(
+    ok(await req("GET", "/inventory")).counts["scene.visited:playground"],
+    1,
+  );
+  let sequence = 0;
+  const timer = setInterval(() => host.send(input(++sequence, -1, 0)), 35);
+  try {
+    await host.next("frame", (f) =>
+      f.frame.players.some(
+        (p) =>
+          p.id === hello.you &&
+          p.position.x <
+            hello.frame.players.find((p) => p.id === hello.you).position.x -
+              1.2,
+      ),
+    );
+  } finally {
+    clearInterval(timer);
+    host.send(input(++sequence));
+  }
+  for (
+    let i = 0;
+    i < 30 && !ok(await req("GET", "/inventory")).done["first-steps"];
+    i++
+  )
+    await new Promise((r) => setTimeout(r, 30));
+  assert.equal(ok(await req("GET", "/inventory")).counts["avatar.walked"], 1);
+  await acquire(host);
+  const object = {
+    id: randomUUID(),
+    definitionId: "core:plant-oak-1",
+    definitionVersion: 1,
+    position: { x: 6, y: 0, z: 6 },
+    rotation: { x: 0, y: 0, z: 0, w: 1 },
+  };
+  const edit = {
+    commandId: randomUUID(),
+    expectedRevision: 1,
+    operation: { type: "place", object },
+  };
+  host.send({ type: "edit", edit });
+  await host.next("edited", (e) => e.commandId === edit.commandId);
+  assert.equal(ok(await req("GET", "/inventory")).counts["tree.planted"], 1);
+  host.send({ type: "edit", edit });
+  await host.next("edited", (e) => e.commandId === edit.commandId);
+  assert.equal(ok(await req("GET", "/inventory")).counts["tree.planted"], 1);
+  const invalid = {
+    commandId: randomUUID(),
+    expectedRevision: 2,
+    operation: {
+      type: "place",
+      object: {
+        ...object,
+        id: randomUUID(),
+        position: { x: 9999, y: 0, z: 0 },
+      },
+    },
+  };
+  host.send({ type: "edit", edit: invalid });
+  await host.next("error", (e) => e.requestId === invalid.commandId);
+  assert.equal(ok(await req("GET", "/inventory")).counts["tree.planted"], 1);
+  host.ws.close();
+  again.ws.close();
+  await Promise.all([host.closed, again.closed]);
+  for (const key of ["library", "garden"]) {
+    const meta = ok(
+      await req("POST", `/physics/worlds/${world.id}/scenes/${key}`, {}),
+    );
+    const c = await connect(meta.scenes.find((s) => s.key === key).id);
+    await c.next("welcome");
+    c.ws.close();
+    await c.closed;
+  }
+  assert.equal(ok(await req("GET", "/inventory")).done.wanderer, true);
 });

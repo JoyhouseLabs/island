@@ -7,7 +7,9 @@ import {
   Injectable,
   Post,
   Req,
+  Query,
 } from "@nestjs/common";
+import { createHash } from "node:crypto";
 import type { FastifyRequest } from "fastify";
 import type { PoolClient } from "@island/database";
 import {
@@ -72,19 +74,22 @@ export class InventoryService {
   }
 
   async read(userId: string): Promise<Stored> {
-    const journal = (
-      await this.db.pool.query("SELECT * FROM growth_journals WHERE user_id=$1", [
-        userId,
-      ])
-    ).rows[0];
-    if (!journal) return { ...blank(), fresh: true };
-    const items = (
-      await this.db.pool.query(
-        "SELECT item_id, quantity FROM inventory_items WHERE user_id=$1",
-        [userId],
-      )
-    ).rows;
-    return { ...compose(journal, items), fresh: false };
+    return this.db.transaction(async (c) => {
+      await this.lock(c, userId);
+      const journal = (
+        await c.query("SELECT * FROM growth_journals WHERE user_id=$1", [
+          userId,
+        ])
+      ).rows[0];
+      if (!journal) return { ...blank(), fresh: true };
+      const items = (
+        await c.query(
+          "SELECT item_id, quantity FROM inventory_items WHERE user_id=$1",
+          [userId],
+        )
+      ).rows;
+      return { ...compose(journal, items), fresh: false };
+    });
   }
 
   /** The browser's existing journal may move up once, while the cloud copy is still empty. */
@@ -97,7 +102,11 @@ export class InventoryService {
     return this.db.transaction(async (c) => {
       const current = await this.lock(c, userId);
       if (!current.fresh)
-        throw new ApiError(409, "ALREADY_STARTED", "云端已经有一份背包，没有覆盖它。");
+        throw new ApiError(
+          409,
+          "ALREADY_STARTED",
+          "云端已经有一份背包，没有覆盖它。",
+        );
       await this.write(c, userId, parsed.data);
       return parsed.data;
     });
@@ -109,42 +118,84 @@ export class InventoryService {
     if (!parsed.success)
       throw new ApiError(400, "INVALID_ACTION", "这个记录动作无法识别。");
     if (parsed.data.accountId && parsed.data.accountId !== userId)
-      throw new ApiError(409, "ACCOUNT_CHANGED", "账号已切换，请返回原账号同步活动记录。");
-    const action = parsed.data.action;
-    return this.db.transaction(async (c) => {
-      await this.lock(c, userId);
-      const prior = (
-        await c.query(
-          "SELECT result FROM inventory_ops WHERE user_id=$1 AND key=$2",
-          [userId, parsed.data.idempotencyKey],
-        )
-      ).rows[0];
-      if (prior) return prior.result as InventoryState;
-      const journal = (
-        await c.query("SELECT * FROM growth_journals WHERE user_id=$1", [userId])
-      ).rows[0];
-      const items = (
-        await c.query(
-          "SELECT item_id, quantity FROM inventory_items WHERE user_id=$1",
-          [userId],
-        )
-      ).rows;
-      const next = applyAction(journal ? compose(journal, items) : blank(), action);
-      if (Object.keys(next.counts).length > 200)
-        throw new ApiError(422, "TOO_MANY_EVENTS", "记录的事情已经太多了。");
-      await this.write(c, userId, next);
-      await c.query(
-        "INSERT INTO inventory_ops(user_id,key,result) VALUES($1,$2,$3)",
-        [userId, parsed.data.idempotencyKey, JSON.stringify(next)],
+      throw new ApiError(
+        409,
+        "ACCOUNT_CHANGED",
+        "账号已切换，请返回原账号同步活动记录。",
       );
+    return this.db.transaction((c) =>
+      this.apply(c, userId, parsed.data.idempotencyKey, parsed.data.action),
+    );
+  }
+
+  /** Server-witnessed events use a stable source identity and may join an existing layout transaction. */
+  async record(
+    userId: string,
+    source: string,
+    event: { type: string; detail?: string },
+    transaction?: PoolClient,
+  ) {
+    const hex = createHash("sha256")
+      .update(`physics-growth:${source}`)
+      .digest("hex")
+      .slice(0, 32)
+      .split("");
+    hex[12] = "5";
+    hex[16] = "8";
+    const h = hex.join(""),
+      key = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+    const action = { op: "event" as const, ...event };
+    return transaction
+      ? this.apply(transaction, userId, key, action)
+      : this.db.transaction((c) => this.apply(c, userId, key, action));
+  }
+
+  private async apply(
+    c: PoolClient,
+    userId: string,
+    key: string,
+    action: InventoryAction,
+  ): Promise<InventoryState> {
+    await this.lock(c, userId);
+    const hash = createHash("sha256")
+      .update(JSON.stringify(action))
+      .digest("hex");
+    const prior = (
       await c.query(
-        `DELETE FROM inventory_ops WHERE user_id=$1 AND key NOT IN (
-           SELECT key FROM inventory_ops WHERE user_id=$1 ORDER BY created_at DESC, key DESC LIMIT 20
-         )`,
+        "SELECT result,request_hash FROM inventory_ops WHERE user_id=$1 AND key=$2",
+        [userId, key],
+      )
+    ).rows[0];
+    if (prior) {
+      if (prior.request_hash && prior.request_hash !== hash)
+        throw new ApiError(
+          409,
+          "IDEMPOTENCY_KEY_REUSED",
+          "这个操作编号已用于另一项记录，请重新操作。",
+        );
+      return prior.result as InventoryState;
+    }
+    const journal = (
+      await c.query("SELECT * FROM growth_journals WHERE user_id=$1", [userId])
+    ).rows[0];
+    const items = (
+      await c.query(
+        "SELECT item_id, quantity FROM inventory_items WHERE user_id=$1",
         [userId],
-      );
-      return next;
-    });
+      )
+    ).rows;
+    const next = applyAction(
+      journal ? compose(journal, items) : blank(),
+      action,
+    );
+    if (Object.keys(next.counts).length > 200)
+      throw new ApiError(422, "TOO_MANY_EVENTS", "记录的事情已经太多了。");
+    await this.write(c, userId, next);
+    await c.query(
+      "INSERT INTO inventory_ops(user_id,key,result,request_hash) VALUES($1,$2,$3,$4)",
+      [userId, key, JSON.stringify(next), hash],
+    );
+    return next;
   }
 
   private limit(userId: string) {
@@ -175,25 +226,29 @@ export class InventoryService {
         throw new ApiError(400, "UNKNOWN_ITEM", "背包里有不认识的小东西。");
     for (const [id, qty] of Object.entries(state.collected)) {
       const cap = builtinItems().find((item) => item.id === id)?.stack ?? 1;
-      if (qty > cap) throw new ApiError(422, "STACK_FULL", "这一种已经装不下了。");
+      if (qty > cap)
+        throw new ApiError(422, "STACK_FULL", "这一种已经装不下了。");
     }
   }
 
-  private async lock(c: PoolClient, userId: string): Promise<{ fresh: boolean }> {
+  private async lock(
+    c: PoolClient,
+    userId: string,
+  ): Promise<{ fresh: boolean }> {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [
       `inventory:${userId}`,
     ]);
     const journal = (
-      await c.query("SELECT stars, counts, done FROM growth_journals WHERE user_id=$1", [
-        userId,
-      ])
+      await c.query(
+        "SELECT stars, counts, done FROM growth_journals WHERE user_id=$1",
+        [userId],
+      )
     ).rows[0];
     const items = Number(
       (
-        await c.query(
-          "SELECT count(*) FROM inventory_items WHERE user_id=$1",
-          [userId],
-        )
+        await c.query("SELECT count(*) FROM inventory_items WHERE user_id=$1", [
+          userId,
+        ])
       ).rows[0].count,
     );
     if (!journal) return { fresh: true };
@@ -225,7 +280,9 @@ export class InventoryService {
     );
     await c.query("DELETE FROM inventory_items WHERE user_id=$1", [userId]);
     const rows = [
-      ...Object.entries(state.collected).map(([id, quantity]) => [id, quantity] as const),
+      ...Object.entries(state.collected).map(
+        ([id, quantity]) => [id, quantity] as const,
+      ),
       ...Object.keys(state.owned).map((id) => [id, 1] as const),
     ];
     for (const [itemId, quantity] of rows)
@@ -249,7 +306,12 @@ function blank(): InventoryState {
 }
 
 function compose(
-  journal: { stars: number; counts: Record<string, number>; done: Record<string, boolean>; deeds: InventoryState["deeds"] },
+  journal: {
+    stars: number;
+    counts: Record<string, number>;
+    done: Record<string, boolean>;
+    deeds: InventoryState["deeds"];
+  },
   items: { item_id: string; quantity: number }[],
 ): InventoryState {
   const owned: InventoryState["owned"] = {};
@@ -273,7 +335,10 @@ function compose(
   };
 }
 
-function applyAction(state: InventoryState, action: InventoryAction): InventoryState {
+function applyAction(
+  state: InventoryState,
+  action: InventoryAction,
+): InventoryState {
   const current = toGrowth(state);
   if (action.op === "event") {
     const next = applyGrowthEvent(current, {
@@ -283,14 +348,18 @@ function applyAction(state: InventoryState, action: InventoryAction): InventoryS
     return fromGrowth(next);
   }
   if (action.op === "collect") {
-    const known = builtinItems().find((item) => item.id === action.itemId && item.kind === "forage");
+    const known = builtinItems().find(
+      (item) => item.id === action.itemId && item.kind === "forage",
+    );
     if (!known) throw new ApiError(404, "UNKNOWN_ITEM", "没有这个小东西。");
     const next = collectItem(current, action.itemId, known.name).state;
     if ((next.collected[action.itemId] ?? 0) > (known.stack ?? 1))
       throw new ApiError(422, "STACK_FULL", "这一种已经装不下了。");
     return fromGrowth(next);
   }
-  const known = builtinItems().find((item) => item.id === action.itemId && item.kind === "unlock");
+  const known = builtinItems().find(
+    (item) => item.id === action.itemId && item.kind === "unlock",
+  );
   if (!known) throw new ApiError(404, "UNKNOWN_ITEM", "没有这个小物件。");
   const bought = buyUnlock(current, action.itemId);
   if (!bought.ok)
@@ -316,8 +385,10 @@ function toGrowth(state: InventoryState): GrowthState {
 function fromGrowth(state: GrowthState): InventoryState {
   const owned: InventoryState["owned"] = {};
   const collected: InventoryState["collected"] = {};
-  for (const [id, yes] of Object.entries(state.owned)) if (yes) owned[id] = true;
-  for (const [id, qty] of Object.entries(state.collected)) if (qty > 0) collected[id] = qty;
+  for (const [id, yes] of Object.entries(state.owned))
+    if (yes) owned[id] = true;
+  for (const [id, qty] of Object.entries(state.collected))
+    if (qty > 0) collected[id] = qty;
   return {
     stars: state.stars,
     counts: state.counts,
@@ -347,8 +418,17 @@ export class InventoryController {
   }
 
   @Get("inventory")
-  async read(@Req() req: FastifyRequest) {
+  async read(
+    @Req() req: FastifyRequest,
+    @Query("accountId") accountId?: string,
+  ) {
     const user = await this.auth.current(req);
+    if (accountId && accountId !== user.id)
+      throw new ApiError(
+        409,
+        "ACCOUNT_CHANGED",
+        "账号已切换，请重新打开背包。",
+      );
     return this.inventory.read(user.id);
   }
 
@@ -356,6 +436,12 @@ export class InventoryController {
   @HttpCode(200)
   async import(@Req() req: FastifyRequest, @Body() body: unknown) {
     const user = await this.auth.current(req);
+    if (this.auth.config.physicsEnabled)
+      throw new ApiError(
+        410,
+        "INVENTORY_IMPORT_REMOVED",
+        "新家园使用账号背包，不再导入旧浏览器记录。",
+      );
     return this.inventory.import(user.id, body);
   }
 
@@ -363,6 +449,36 @@ export class InventoryController {
   @HttpCode(200)
   async act(@Req() req: FastifyRequest, @Body() body: unknown) {
     const user = await this.auth.current(req);
+    if (this.auth.config.physicsEnabled) {
+      const parsed = inventoryActSchema.safeParse(body);
+      if (parsed.success) {
+        const a = parsed.data.action;
+        if (
+          a.op === "collect" ||
+          (a.op === "event" &&
+            ![
+              "book.opened",
+              "book.page_read",
+              "note.written",
+              "studio.created",
+            ].includes(a.type))
+        )
+          throw new ApiError(
+            403,
+            "SERVER_ACTIVITY_REQUIRED",
+            "请在场景中完成这项活动。",
+          );
+        if (
+          a.op === "buy" &&
+          !["hat-starcrown", "hat-copter"].includes(a.itemId)
+        )
+          throw new ApiError(
+            422,
+            "REWARD_UNAVAILABLE",
+            "这件奖励稍后开放兑换。",
+          );
+      }
+    }
     return this.inventory.act(user.id, body);
   }
 }

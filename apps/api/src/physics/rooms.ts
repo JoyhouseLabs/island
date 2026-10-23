@@ -1,3 +1,4 @@
+import { InventoryService } from "../inventory.js";
 import { PhysicsAvatars } from "./avatars.js";
 import { PhysicsBundles } from "./bundles.js";
 import { PhysicsContent } from "./content.js";
@@ -48,6 +49,9 @@ interface Connection {
   expiry?: NodeJS.Timeout;
   heartbeat?: NodeJS.Timeout;
   alive: boolean;
+  growthOrigin?: { x: number; z: number };
+  growthWalked?: boolean;
+  growthRetryAt?: number;
 }
 interface ActiveRoom {
   row: PhysicsSceneRow;
@@ -80,6 +84,7 @@ export class PhysicsRooms {
   private maintenance = new Set<string>();
   constructor(
     @Inject(PhysicsStore) private store: PhysicsStore,
+    @Inject(InventoryService) private inventory: InventoryService,
     @Inject(PhysicsAvatars) private avatars: PhysicsAvatars,
     @Inject(PhysicsAssets) private assets: PhysicsAssets,
     @Inject(PhysicsContent) private content: PhysicsContent,
@@ -334,6 +339,26 @@ export class PhysicsRooms {
         void this.sync(conn);
         continue;
       }
+      const actor = frame.players.find((p) => p.id === conn.id);
+      if (
+        actor &&
+        conn.growthOrigin &&
+        !conn.growthWalked &&
+        Date.now() >= (conn.growthRetryAt ?? 0) &&
+        Math.hypot(
+          actor.position.x - conn.growthOrigin.x,
+          actor.position.z - conn.growthOrigin.z,
+        ) >= 1
+      ) {
+        conn.growthWalked = true;
+        void this.inventory
+          .record(conn.userId, "first-walk", { type: "avatar.walked" })
+          .catch(() => {
+            conn.growthWalked = false;
+            conn.growthRetryAt = Date.now() + 15000;
+            this.logger.warn("Movement growth record will retry");
+          });
+      }
       this.send(conn, { type: "frame", frame });
     }
   }
@@ -499,6 +524,13 @@ export class PhysicsRooms {
           })) as PhysicsFrame;
           room.players.add(conn.id);
           conn.joined = true;
+          conn.growthOrigin = frame.players.find(
+            (p) => p.id === conn.id,
+          )?.position;
+          await this.inventory.record(conn.userId, `scene:${row.id}`, {
+            type: "scene.visited",
+            detail: row.scene_key,
+          });
           if (conn.closed) return;
           clearTimeout(conn.expiry);
           conn.expiry = setTimeout(
@@ -830,6 +862,19 @@ export class PhysicsRooms {
           result.checkpoint.layoutRevision,
         ],
       );
+      if (operation.type === "place" && definition?.plant) {
+        await this.inventory.record(
+          conn.userId,
+          `plant:${operation.object.id}`,
+          {
+            type:
+              definition.plant.species === "oak"
+                ? "tree.planted"
+                : "flower.planted",
+          },
+          room.lock,
+        );
+      }
       commitAttempted = true;
       await room.lock.query("COMMIT");
       inTransaction = false;

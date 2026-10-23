@@ -1,3 +1,4 @@
+import { ApiError } from "../errors.js";
 import { PhysicsAvatars } from "./avatars.js";
 import { physicsSceneDefinitions } from "@island/physics-core";
 import { PhysicsBundles } from "./bundles.js";
@@ -40,9 +41,19 @@ export class PhysicsController {
   ) {
     return this.store.home(await this.auth.current(req), body);
   }
-  @Get("avatar") async avatar(@Req() req: FastifyRequest) {
+  @Get("avatar") async avatar(
+    @Req() req: FastifyRequest,
+    @Query("accountId") accountId?: string,
+  ) {
     this.store.enabled();
-    return this.avatars.read((await this.auth.current(req)).id);
+    const user = await this.auth.current(req);
+    if (accountId && accountId !== user.id)
+      throw new ApiError(
+        409,
+        "ACCOUNT_CHANGED",
+        "账号已切换，请重新打开装扮。",
+      );
+    return this.avatars.read(user.id);
   }
   @Put("avatar") async saveAvatar(
     @Req() req: FastifyRequest,

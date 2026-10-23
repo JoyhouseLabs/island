@@ -48,6 +48,12 @@ export class PhysicsAvatars {
     const parsed = saveAvatarSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "INVALID_AVATAR", "请选择有效的形象、颜色和帽饰");
+    if (parsed.data.accountId && parsed.data.accountId !== userId)
+      throw new ApiError(
+        409,
+        "ACCOUNT_CHANGED",
+        "账号已切换，请重新打开装扮。",
+      );
     const { avatar, expectedRevision } = parsed.data;
     await this.db.transaction(async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [

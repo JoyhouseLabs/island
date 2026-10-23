@@ -1,3 +1,4 @@
+import { PhysicsActivitiesController } from "./physics/activities.js";
 import { PhysicsExplorations, PhysicsExplorationController } from "./physics/exploration.js";
 import { PhysicsAvatars } from "./physics/avatars.js";
 import { PhysicsBundles } from "./physics/bundles.js";
@@ -133,6 +134,7 @@ export async function createApplication(config: Config = loadConfig()) {
   @Module({
     controllers: [
       PhysicsController,
+      PhysicsActivitiesController,
       CapabilitiesController, SceneContentController,
       AuthController,
       LearningController,
