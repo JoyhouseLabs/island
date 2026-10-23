@@ -856,8 +856,12 @@ for (const mobile of [false, true])
       ).toHaveCount(0);
       await click("正文库");
       await click("我的岛屿日记 · v2");
+      // Scope to the account-version region: the editing textarea can hold
+      // the same text and would trip strict mode.
       await expect(
-        library.getByText("这是第二版", { exact: true }),
+        library
+          .getByRole("region", { name: "账号正文版本" })
+          .getByText("这是第二版", { exact: true }),
       ).toBeVisible();
       await click("关闭正文库");
       expect(
@@ -3317,6 +3321,175 @@ for (const mobile of [false, true])
       await expect(page.getByTestId("physics-online-status")).toHaveText(
         "在线 · 1 人",
       );
+      expect(legacy).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+for (const mobile of [false, true])
+  test(`wilderness forage collects on foot into account receipts (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const auth = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `wild_find_${randomUUID().slice(0, 12)}` },
+    });
+    expect(auth.ok()).toBe(true);
+    const user = await auth.json();
+    const page = await context.newPage(),
+      errors: string[] = [],
+      legacy: string[] = [];
+    await page.addInitScript(() => {
+      const w = window as typeof window & { __wildAudio: AudioContext[] };
+      w.__wildAudio = [];
+      const Base = window.AudioContext;
+      window.AudioContext = class extends Base {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          w.__wildAudio.push(this);
+        }
+      };
+    });
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+    });
+    const world = page.getByTestId("wilderness");
+    try {
+      await page.goto("/dinosaur");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const id = new URL(page.url()).searchParams.get("world")!,
+        offers = async () =>
+          (
+            await context.request.get(
+              `/api/physics/worlds/${id}/exploration/forage?accountId=${user.id}&chunk=0,0`,
+            )
+          ).json();
+      const available = await offers();
+      expect(available.spots.length).toBeGreaterThan(0);
+      await page.getByRole("button", { name: "探索外围", exact: true }).click();
+      await expect(page).toHaveURL(
+        `http://127.0.0.1:5207/dinosaur/explore?world=${id}`,
+      );
+      await expect(world).toHaveAttribute("data-physics-ready", "true");
+      await page
+        .getByRole("button", { name: "拾取提示音", exact: true })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "关闭拾取提示音", exact: true }),
+      ).toBeEnabled();
+      // Departure spawn sits at (48, 40) in absolute exploration coordinates.
+      const target = available.spots.sort(
+        (a: any, b: any) =>
+          Math.hypot(a.position.x - 48, a.position.z - 40) -
+          Math.hypot(b.position.x - 48, b.position.z - 40),
+      )[0];
+      const session = mobile ? await context.newCDPSession(page) : null;
+      const buttons: Record<string, string> = {
+        w: "向前",
+        s: "向后",
+        a: "向左",
+        d: "向右",
+      };
+      let held = "";
+      const release = async () => {
+        if (!held) return;
+        if (session)
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+        else await page.keyboard.up(held);
+        held = "";
+      };
+      const begin = Date.now();
+      try {
+        while (Date.now() - begin < 40000) {
+          const x = Number(await world.getAttribute("data-x")),
+            z = Number(await world.getAttribute("data-z")),
+            dx = target.position.x - x,
+            dz = target.position.z - z;
+          if (Math.hypot(dx, dz) < 0.65) break;
+          // The follow camera keeps its initial (0, +20) offset.
+          const forward = -20 * dz,
+            right = 20 * dx;
+          const key =
+            Math.abs(forward) > Math.abs(right)
+              ? forward > 0
+                ? "w"
+                : "s"
+              : right > 0
+                ? "d"
+                : "a";
+          if (key !== held) {
+            await release();
+            if (session) {
+              const button = page.getByRole("button", {
+                name: buttons[key],
+                exact: true,
+              });
+              await button.scrollIntoViewIfNeeded();
+              const box = (await button.boundingBox())!;
+              await session.send("Input.dispatchTouchEvent", {
+                type: "touchStart",
+                touchPoints: [
+                  { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+                ],
+              });
+            } else await page.keyboard.down(key);
+            held = key;
+          }
+          await page.waitForTimeout(120);
+        }
+      } finally {
+        await release();
+        await session?.detach();
+      }
+      const inventory = async () =>
+        (
+          await context.request.get(`/api/inventory?accountId=${user.id}`)
+        ).json();
+      await expect
+        .poll(async () => (await inventory()).collected[target.kind] ?? 0, {
+          timeout: 8000,
+        })
+        .toBeGreaterThan(0);
+      await expect(page.getByTestId("forage-message")).toContainText(
+        "已放入背包",
+      );
+      const after = await offers(),
+        cooled = after.spots.find((s: any) => s.id === target.id);
+      expect(cooled.readyAt).toBeGreaterThan(Date.now() + 150000);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (
+                window as typeof window & { __wildAudio: AudioContext[] }
+              ).__wildAudio.at(-1)?.state,
+          ),
+        )
+        .toBe("running");
+      await page.reload();
+      await expect(world).toHaveAttribute("data-physics-ready", "true");
+      expect(
+        (await offers()).spots.find((s: any) => s.id === target.id).readyAt,
+      ).toBe(cooled.readyAt);
+      await page.screenshot({
+        path: `.local/physics-wild-forage-${mobile ? "touch" : "desktop"}.png`,
+        animations: "disabled",
+      });
       expect(legacy).toEqual([]);
       expect(errors).toEqual([]);
     } finally {

@@ -11,7 +11,7 @@ import {
 } from "@nestjs/common";
 import type { FastifyRequest } from "fastify";
 import {
-  collectPlaceForageSchema,
+  collectAccountForageSchema,
   placeForageContextSchema,
   visitPublishedPlaceSchema,
 } from "@island/contracts";
@@ -95,7 +95,7 @@ export class PhysicsActivitiesController {
     @Param("id") id: string,
     @Body() input: unknown,
   ) {
-    const parsed = collectPlaceForageSchema.safeParse(input);
+    const parsed = collectAccountForageSchema.safeParse(input);
     if (!parsed.success)
       throw new ApiError(400, "INVALID_ACTION", "请重新打开这处小天地");
     const claim = parsed.data,

@@ -382,16 +382,19 @@ export class InventoryService {
 }
 
 /** Forage receipts live per scope: physics scenes in their own table, published
- * places beside the content they belong to. Identifiers come from this fixed
- * whitelist, never from request input. */
+ * places beside their content, exploration beside its world. Identifiers come
+ * from this fixed whitelist, never from request input. */
 export type ForageScope =
   | { kind: "scene"; id: string }
-  | { kind: "place"; id: string };
+  | { kind: "place"; id: string }
+  | { kind: "exploration"; id: string };
 
 function forageClaims(scope: ForageScope) {
   return scope.kind === "scene"
     ? { table: "physics_forage_claims", column: "scene_id" }
-    : { table: "physics_place_forage_claims", column: "place_id" };
+    : scope.kind === "place"
+      ? { table: "physics_place_forage_claims", column: "place_id" }
+      : { table: "physics_exploration_forage_claims", column: "world_id" };
 }
 
 // The next offer is stable across tabs/reloads; a lost response cannot create a new pickup.

@@ -3681,6 +3681,123 @@ test("published place forage uses the server spot catalog with cooldowns, receip
   }
 });
 
+test("exploration forage regenerates the same chunks per world with scoped receipts and cooldowns", async () => {
+  owner = await login();
+  const me = ok(await req("GET", "/auth/me")),
+    stranger = await login();
+  const home = ok(await req("POST", "/physics/home", {})),
+    path = `/physics/worlds/${home.id}/exploration/forage`;
+  try {
+    assert.equal(
+      (
+        await req(
+          "GET",
+          `${path}?accountId=${me.id}&chunk=not-a-chunk`,
+        )
+      ).statusCode,
+      400,
+    );
+    assert.equal(
+      (await req("GET", `${path}?accountId=${randomUUID()}&chunk=0,0`))
+        .statusCode,
+      409,
+    );
+    const strangerId = ok(
+      await req("GET", "/auth/me", undefined, stranger),
+    ).id;
+    assert.equal(
+      (
+        await req(
+          "GET",
+          `${path}?accountId=${strangerId}&chunk=0,0`,
+          undefined,
+          stranger,
+        )
+      ).statusCode,
+      404,
+    );
+    // Find a settled ring with spots; the world has plenty more.
+    let chunk = "",
+      available = null;
+    for (const candidate of ["0,0", "2,2", "3,1", "-2,3", "4,4"]) {
+      const offers = ok(
+        await req("GET", `${path}?accountId=${me.id}&chunk=${candidate}`),
+      );
+      if (offers.spots.length > 0) {
+        chunk = candidate;
+        available = offers;
+        break;
+      }
+    }
+    assert.ok(available, "no forage spots found in candidate chunks");
+    assert.ok(available.spots.length <= 24);
+    assert.ok(
+      available.spots.every(
+        (s) =>
+          /^wfind:-?\d+:-?\d+:[01]$/.test(s.id) &&
+          s.readyAt === 0 &&
+          s.claimId &&
+          ["petal", "pinecone", "mushroom", "pebble"].includes(s.kind),
+      ),
+    );
+    assert.deepEqual(
+      ok(await req("GET", `${path}?accountId=${me.id}&chunk=${chunk}`)).spots,
+      available.spots,
+    );
+    const target = available.spots[0],
+      claim = { accountId: me.id, spotId: target.id, claimId: target.claimId };
+    assert.equal(
+      (await req("POST", path, { ...claim, spotId: "wfind:9:9:9" })).json()
+        .error.code,
+      "FORAGE_CHANGED",
+    );
+    const receipt = ok(await req("POST", path, claim));
+    assert.equal(receipt.itemId, target.kind);
+    assert.ok(receipt.readyAt > Date.now() + 170000);
+    const count = () =>
+      req("GET", "/inventory").then((r) => ok(r).collected[target.kind]);
+    assert.equal(await count(), 1);
+    assert.deepEqual(ok(await req("POST", path, claim)), receipt);
+    assert.equal(await count(), 1);
+    const next = ok(
+      await req("GET", `${path}?accountId=${me.id}&chunk=${chunk}`),
+    ).spots.find((s) => s.id === target.id);
+    assert.notEqual(next.claimId, target.claimId);
+    assert.ok(next.readyAt > Date.now() + 150000);
+    assert.equal(
+      (await req("POST", path, { ...claim, claimId: next.claimId })).json()
+        .error.code,
+      "FORAGE_COOLDOWN",
+    );
+    await pool.query(
+      "UPDATE physics_exploration_forage_claims SET ready_at=now()-interval '1 second' WHERE user_id=$1 AND world_id=$2",
+      [me.id, home.id],
+    );
+    const second = ok(
+      await req("POST", path, { ...claim, claimId: next.claimId }),
+    );
+    assert.equal(second.itemId, receipt.itemId);
+    assert.equal(await count(), 2);
+    for (const table of [
+      "physics_forage_claims",
+      "physics_place_forage_claims",
+    ])
+      assert.equal(
+        (
+          await pool.query(`SELECT count(*) FROM ${table} WHERE user_id=$1`, [
+            me.id,
+          ])
+        ).rows[0].count,
+        "0",
+      );
+  } finally {
+    await pool.query(
+      "DELETE FROM physics_exploration_forage_claims WHERE user_id=$1",
+      [me.id],
+    );
+  }
+});
+
 test("account inventory retains receipts beyond 20 actions, binds keys and rejects unsupported client rewards", async () => {
   const cookie = await login(),
     user = ok(await req("GET", "/auth/me", undefined, cookie));
