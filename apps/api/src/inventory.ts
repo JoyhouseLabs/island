@@ -586,7 +586,7 @@ export class InventoryController {
           );
         if (
           a.op === "buy" &&
-          !["hat-starcrown", "hat-copter"].includes(a.itemId)
+          !["hat-starcrown", "hat-copter", "resident-wolf"].includes(a.itemId)
         )
           throw new ApiError(
             422,

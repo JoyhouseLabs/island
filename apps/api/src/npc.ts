@@ -50,7 +50,9 @@ const signPersona = {
 
 function speakerSystemPrompt(
   profile: SpeakerProfile,
-  env: { weather: string; season: string; hour: number } | undefined,
+  env:
+    | { weather: string; season?: string; hour: number }
+    | undefined,
   summary: string,
 ): string {
   const weatherName: Record<string, string> = {
@@ -71,7 +73,7 @@ function speakerSystemPrompt(
       : `你是「${profile.name}」，孩子小岛上的一只动物伙伴，${profile.appearance}。孩子大约 6 到 12 岁。`;
   const scene = [
     env
-      ? `现在岛上是${seasonName[env.season] ?? env.season}，${weatherName[env.weather] ?? env.weather}，${env.hour < 6 || env.hour > 19 ? "夜晚" : "白天"}。`
+      ? `现在岛上${env.season ? `是${seasonName[env.season] ?? env.season}，` : ""}${weatherName[env.weather] ?? env.weather}，${env.hour < 6 || env.hour > 19 ? "夜晚" : "白天"}。`
       : "",
     profile.knows?.length
       ? `你身上正写着这些字，可以自然地提起：${profile.knows.filter(Boolean).join("／")}`

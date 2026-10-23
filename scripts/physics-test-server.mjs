@@ -21,6 +21,7 @@ const app = await createApplication({
   production: false,
   devAuth: true,
   physicsEnabled: true,
+  physicsMaxRooms: 8,
   host: "127.0.0.1",
   port,
   websiteId: "",

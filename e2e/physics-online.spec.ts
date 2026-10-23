@@ -761,6 +761,10 @@ for (const mobile of [false, true])
       if (!mobile) {
         let lost = false;
         await page.route("**/api/physics/texts", async (route) => {
+          if (route.request().method() !== "POST") {
+            await route.continue();
+            return;
+          }
           const response = await route.fetch();
           if (!lost && route.request().method() === "POST" && response.ok()) {
             lost = true;
@@ -3522,6 +3526,19 @@ for (const mobile of [false, true])
     });
     // The LLM itself is not exercised here; a canned SSE reply proves the
     // client stream, panel and input flow end to end.
+    await page.route("**/api/intelligence/status", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          tutor: false,
+          npc: true,
+          speech: false,
+          asr: false,
+          model: "mock",
+        }),
+      });
+    });
     await page.route("**/api/npc/chat", async (route) => {
       expect(route.request().method()).toBe("POST");
       await route.fulfill({
@@ -3631,6 +3648,11 @@ for (const mobile of [false, true])
       }
       await expect(button).toBeVisible();
       await click("和团团说说话");
+      // The scripted greeting plays first; its 「再多聊聊」 opens deep chat.
+      const greeting = page.getByRole("dialog", { name: "与团团对话" });
+      await expect(greeting).toBeVisible();
+      await page.keyboard.press("Space");
+      await click("再多聊聊");
       const chat = page.getByRole("dialog", { name: "和团团聊天" });
       await expect(chat).toBeVisible();
       await chat.locator("input").fill("你还记得我吗？");
@@ -3673,6 +3695,19 @@ for (const mobile of [false, true])
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("request", (r) => {
       if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+    });
+    await page.route("**/api/intelligence/status", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          tutor: false,
+          npc: true,
+          speech: false,
+          asr: false,
+          model: "mock",
+        }),
+      });
     });
     await page.route("**/api/npc/chat", async (route) => {
       await route.fulfill({
@@ -3744,6 +3779,10 @@ for (const mobile of [false, true])
       expect(Math.abs(foxAfter[1] - foxBefore[1])).toBeGreaterThan(1);
       expect(Math.abs(foxAfter[0] - after.frame.players[0].position.x)).toBeLessThan(6);
       await click("小狐狸");
+      const greeting = page.getByRole("dialog", { name: "与小狐狸对话" });
+      await expect(greeting).toBeVisible();
+      await page.keyboard.press("Space");
+      await click("再多聊聊");
       const chat = page.getByRole("dialog", { name: "和小狐狸聊天" });
       await expect(chat).toBeVisible();
       await chat.locator("input").fill("你去哪儿了？");
@@ -3759,6 +3798,281 @@ for (const mobile of [false, true])
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  });
+
+for (const mobile of [false, true])
+  test(`room weather preview drives visuals and the deep-chat env (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const auth = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `weather_${randomUUID().slice(0, 12)}` },
+    });
+    expect(auth.ok()).toBe(true);
+    const page = await context.newPage(),
+      errors: string[] = [],
+      legacy: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+    });
+    let seenEnv: Record<string, unknown> | null = null;
+    await page.route("**/api/intelligence/status", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          tutor: false,
+          npc: true,
+          speech: false,
+          asr: false,
+          model: "mock",
+        }),
+      });
+    });
+    await page.route("**/api/npc/chat", async (route) => {
+      seenEnv = route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: [
+          'event: delta\ndata: {"text":"听，"}\n\n',
+          'event: delta\ndata: {"text":"雨点也在说话。"}\n\n',
+          'event: done\ndata: {"finish":"stop"}\n\n',
+        ].join(""),
+      });
+    });
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    try {
+      await page.goto("/meadow");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await expect(page.locator("main")).toHaveAttribute("data-weather", "sun");
+      await page.getByTestId("weather-preview").selectOption("thunder");
+      await expect(page.locator("main")).toHaveAttribute(
+        "data-weather",
+        "thunder",
+      );
+      await click("小狐狸");
+      const greeting = page.getByRole("dialog", { name: "与小狐狸对话" });
+      await expect(greeting).toBeVisible();
+      await page.keyboard.press("Space");
+      await click("再多聊聊");
+      const chat = page.getByRole("dialog", { name: "和小狐狸聊天" });
+      await expect(chat).toBeVisible();
+      await chat.locator("input").fill("外面在下雨吗？");
+      await page.keyboard.press("Enter");
+      await expect(chat.locator(".npc-chat-log")).toContainText("雨点也在说话");
+      expect(seenEnv).not.toBeNull();
+      expect((seenEnv as { env?: { weather?: string } }).env?.weather).toBe(
+        "thunder",
+      );
+      expect((seenEnv as { env?: { season?: string } }).env?.season).toBe(
+        undefined,
+      );
+      await page.screenshot({
+        path: `.local/physics-weather-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      await page.getByRole("button", { name: "结束聊天" }).click();
+      expect(legacy).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+for (const mobile of [false, true])
+  test(`room quick phrases reach every player as floating bubbles (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const hostContext = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const guestContext = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+    });
+    for (const context of [hostContext, guestContext])
+      expect(
+        (
+          await context.request.post("/api/auth/development", {
+            headers: { origin: "http://127.0.0.1:5207" },
+            data: {
+              name: `phrase_${randomUUID().slice(0, 8)}`,
+            },
+          })
+        ).ok(),
+      ).toBe(true);
+    const host = await hostContext.newPage(),
+      guest = await guestContext.newPage(),
+      errors: string[] = [];
+    host.on("pageerror", (e) => errors.push(e.message));
+    guest.on("pageerror", (e) => errors.push(e.message));
+    const click = async (page: typeof host, name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const document_text = async (page: typeof host) =>
+      page.evaluate(() => document.body.innerText ?? "");
+    try {
+      await host.goto("/physics/online");
+      await click(host, "创建物理世界");
+      await expect(host.getByTestId("physics-online-status")).toContainText(
+        "在线",
+      );
+      await host.getByText("分享与互动", { exact: true }).click();
+      await host
+        .getByRole("checkbox", { name: "开放参观", exact: true })
+        .check();
+      await guest.goto(
+        await host.getByRole("textbox", { name: "参观链接" }).inputValue(),
+      );
+      for (const page of [host, guest])
+        await expect(page.getByTestId("physics-online-status")).toHaveText(
+          "在线 · 2 人",
+        );
+      await host.getByText("分享与互动", { exact: true }).click();
+      await host.bringToFront();
+      await click(host, "和朋友打招呼");
+      const panel = host.getByRole("dialog", { name: /^和.+对话$/ });
+      await expect(panel).toBeVisible();
+      await click(host, "你好！");
+      await expect(panel).toHaveCount(0);
+      await expect
+        .poll(async () =>
+          host
+            .locator(".bubble-chip.self")
+            .allTextContents()
+            .then((list) => list.join("|")),
+        )
+        .toContain("你好！");
+      await expect
+        .poll(async () =>
+          guest
+            .locator(".bubble-chip:not(.self)")
+            .allTextContents()
+            .then((list) => list.join("|")),
+        )
+        .toContain("你好！");
+      // The per-connection cooldown surfaces as a room error message.
+      await click(host, "和朋友打招呼");
+      await click(host, "再见");
+      await click(host, "和朋友打招呼");
+      await click(host, "你好！");
+      await expect
+        .poll(async () => document_text(host))
+        .toContain("慢慢说，再说一次");
+      // The guest can answer in kind.
+      await guest.getByRole("button", { name: "和朋友打招呼", exact: true }).click();
+      await guest.getByRole("button", { name: "一起玩吧", exact: true }).click();
+      await expect
+        .poll(async () =>
+          host
+            .locator(".bubble-chip:not(.self)")
+            .allTextContents()
+            .then((list) => list.join("|")),
+        )
+        .toContain("一起玩吧");
+      await host.screenshot({
+        path: `.local/physics-phrase-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await hostContext.close();
+      await guestContext.close();
+    }
+  });
+
+for (const mobile of [false, true])
+  test(`wolf redemption moves 风哨 into the island roster (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const { readFileSync } = await import("node:fs"),
+      { parseEnv } = await import("node:util"),
+      { default: pg } = await import("pg");
+    const databaseUrl =
+      process.env.TEST_DATABASE_URL ??
+      parseEnv(readFileSync(".env", "utf8")).TEST_DATABASE_URL;
+    if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
+      throw Error("isolated test database required");
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const auth = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `wolf_${randomUUID().slice(0, 12)}` },
+    });
+    expect(auth.ok()).toBe(true);
+    const user = await auth.json(),
+      page = await context.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    try {
+      await pool.query(
+        "INSERT INTO growth_journals(user_id, stars) VALUES($1, 20) ON CONFLICT (user_id) DO UPDATE SET stars=20",
+        [user.id],
+      );
+      await page.goto("/island");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const canvas = page.locator("canvas");
+      await expect
+        .poll(async () => (await canvas.getAttribute("data-residents")) ?? "")
+        .toContain("团团");
+      await expect
+        .poll(async () => (await canvas.getAttribute("data-residents")) ?? "")
+        .not.toContain("风哨");
+      const click = async (name: string) => {
+        const b = page.getByRole("button", { name, exact: true });
+        if (mobile) await b.tap();
+        else await b.click();
+      };
+      await click("我的背包");
+      const pack = page.getByRole("dialog", { name: "我的背包" });
+      await pack.getByRole("button", { name: "兑换", exact: true }).click();
+      await page
+        .getByRole("button", { name: "兑换风哨（小狼） · 8★", exact: true })
+        .click();
+      await expect(pack).toContainText("风哨已经搬来");
+      await click("关闭背包");
+      await expect
+        .poll(async () => (await canvas.getAttribute("data-residents")) ?? "", {
+          timeout: 10000,
+        })
+        .toContain("风哨");
+      await page.screenshot({
+        path: `.local/physics-wolf-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+      await pool.end();
     }
   });
 
@@ -4870,3 +5184,41 @@ for (const mobile of [false, true])
       await context.close();
     }
   });
+
+test('a second accepted phrase replaces the first bubble promptly', async ({ browser }) => {
+  const owner = await browser.newContext({baseURL:'http://127.0.0.1:5207'});
+  const visitor = await browser.newContext({baseURL:'http://127.0.0.1:5207'});
+  try {
+    for (const context of [owner,visitor]) {
+      expect((await context.request.post('/api/auth/development',{
+        headers:{origin:'http://127.0.0.1:5207'},data:{name:'review_'+randomUUID().slice(0,10)}
+      })).ok()).toBe(true);
+    }
+    const page = await owner.newPage(), guest = await visitor.newPage();
+    const sent: any[] = [];
+    page.on('websocket', socket => socket.on('framereceived', event => {
+      try { const message = JSON.parse(String(event.payload)); if(message.type === 'bubble') sent.push(message); } catch {}
+    }));
+    await page.goto('/physics/online');
+    await page.getByRole('button',{name:'创建物理世界',exact:true}).click();
+    await expect(page.getByTestId('physics-online-status')).toContainText('在线');
+    await page.getByText('分享与互动',{exact:true}).click();
+    await page.getByRole('checkbox',{name:'开放参观',exact:true}).check();
+    await guest.goto(await page.getByRole('textbox',{name:'参观链接'}).inputValue());
+    await expect(page.getByTestId('physics-online-status')).toHaveText('在线 · 2 人');
+    await page.getByText('分享与互动',{exact:true}).click();
+    await page.bringToFront();
+    const say = async (name: string) => {
+      await page.getByRole('button',{name:'和朋友打招呼',exact:true}).click();
+      await page.getByRole('button',{name,exact:true}).click();
+    };
+    await say('你好！');
+    await expect(page.locator('.bubble-chip.self')).toContainText('你好！');
+    await page.waitForTimeout(1700);
+    await say('一起玩吧');
+    await expect.poll(() => sent.filter(m => m.phrase === 'play').length).toBe(1);
+    console.log('Server accepted both phrases:', JSON.stringify(sent));
+    await expect(page.locator('.bubble-chip.self')).toContainText('一起玩吧',{timeout:1000});
+    await expect(guest.locator('.bubble-chip:not(.self)')).toContainText('一起玩吧',{timeout:1000});
+  } finally { await owner.close(); await visitor.close(); }
+});

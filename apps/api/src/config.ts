@@ -21,6 +21,9 @@ export interface AsrConfig {
 }
 export interface Config {
   physicsEnabled?: boolean;
+  physicsMaxRooms?: number;
+  physicsMaintenance?: boolean;
+  legacyWorldWritesDisabled?: boolean;
   wechatPay?: WechatPayConfig | null;
   databaseUrl: string;
   origin: string;
@@ -108,8 +111,14 @@ export function loadConfig(): Config {
       ],
     ),
   ];
+  const physicsMaxRooms = Number(process.env.PHYSICS_MAX_ROOMS ?? 2);
+  if (!Number.isInteger(physicsMaxRooms) || physicsMaxRooms < 1 || physicsMaxRooms > 8)
+    throw new Error("PHYSICS_MAX_ROOMS must be an integer from 1 to 8");
   return {
     physicsEnabled: process.env.PHYSICS_ENABLED === "true",
+    physicsMaxRooms,
+    physicsMaintenance: process.env.PHYSICS_MAINTENANCE === "true",
+    legacyWorldWritesDisabled: process.env.PHYSICS_ENABLED === "true",
     wechatPay: loadWechatPay(origin),
     databaseUrl: process.env.DATABASE_URL,
     origin,

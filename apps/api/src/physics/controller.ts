@@ -68,6 +68,8 @@ export class PhysicsController {
   @Get("config") configStatus() {
     return {
       enabled: !!this.config.physicsEnabled,
+      maintenance: !!this.config.physicsMaintenance,
+      maxRooms: this.config.physicsMaxRooms ?? 2,
       schemaVersion: 4,
       physicsVersion: PHYSICS_RULES_VERSION,
       budgets: physicsBudgets,

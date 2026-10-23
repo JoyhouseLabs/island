@@ -22,6 +22,7 @@ const config = {
   production: false,
   devAuth: true,
   physicsEnabled: true,
+  physicsMaxRooms: 8,
   host: "127.0.0.1",
   port: 0,
   websiteId: "",
@@ -155,6 +156,39 @@ after(async () => {
   for (const socket of sockets) socket.terminate();
   await app?.close();
   await pool.end();
+});
+
+test("release gates retire old writes, keep payments available in maintenance and enforce room admission", async () => {
+  const account = await login();
+  const settings = { ...config, legacyWorldWritesDisabled: true, physicsMaintenance: true, physicsMaxRooms: 1 };
+  const isolated = await createApplication(settings);
+  await isolated.listen(0, "127.0.0.1");
+  const server = isolated.getHttpAdapter().getInstance();
+  const call = (method, url, payload) => server.inject({method, url:"/api"+url, headers:{origin,cookie:account}, ...(payload === undefined ? {} : {payload})});
+  let joined, rejected;
+  try {
+    assert.equal((await call("POST", "/worlds", {seed:42})).json().error.code,"WORLD_UPGRADE_REQUIRED");
+    assert.equal((await call("PUT", `/worlds/${randomUUID()}`, {})).statusCode,409);
+    assert.equal((await call("GET", "/physics/worlds")).json().error.code,"PHYSICS_MAINTENANCE");
+    const info = (await call("GET", "/physics/config")).json();
+    assert.equal(info.enabled,true);
+    assert.equal(info.maintenance,true);
+    assert.equal(info.maxRooms,1);
+    assert.equal((await call("GET", "/health")).statusCode,200);
+    assert.equal((await call("GET", "/shop")).statusCode,200);
+    assert.equal((await call("GET", "/credits/options")).statusCode,200);
+    settings.physicsMaintenance = false;
+    const first = ok(await call("POST", "/physics/worlds", {id:randomUUID(),name:"容量一"}),201);
+    const second = ok(await call("POST", "/physics/worlds", {id:randomUUID(),name:"容量二"}),201);
+    joined = await connect(first.scenes[0].id,account,undefined,server.server.address().port);
+    await joined.next("welcome");
+    rejected = await connect(second.scenes[0].id,account,undefined,server.server.address().port);
+    assert.equal((await rejected.next("error")).code,"ROOM_CAPACITY");
+    assert.equal((await rejected.closed).code,4403);
+  } finally {
+    joined?.ws.terminate(); rejected?.ws.terminate();
+    await isolated.close();
+  }
 });
 
 test("new worlds are idempotent, owned and strictly separated from old snapshots", async () => {
@@ -3945,6 +3979,79 @@ test("resident deep chat streams through the speaking-entities flag and keeps ac
     await app?.close();
     upstream.close();
   }
+});
+
+test("room quick phrases broadcast to everyone with a per-connection cooldown", async () => {
+  const world = await create(),
+    scene = world.scenes[0].id;
+  const share = ok(
+    await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+      expectedRevision: 1,
+      sharing: "link",
+      interactive: true,
+    }),
+  );
+  const host = await connect(scene),
+    hello = await host.next("welcome");
+  const visitor = await login(),
+    guest = await connect(scene, visitor, share.shareToken),
+    welcome = await guest.next("welcome");
+  try {
+    host.send({ type: "bubble", phrase: "hi" });
+    const seen = await Promise.all([
+      host.next("bubble", (e) => e.playerId === hello.you),
+      guest.next("bubble", (e) => e.playerId === hello.you),
+    ]);
+    for (const bubble of seen) {
+      assert.equal(bubble.phrase, "hi");
+      assert.equal(bubble.emote, undefined);
+      assert.ok(bubble.at > 0);
+    }
+    host.send({ type: "bubble" });
+    const empty = await host.next("error", (e) => e.code === "INVALID_MESSAGE");
+    assert.match(empty.message, /想说什么再点一次/);
+    host.send({ type: "bubble", emote: "heart" });
+    const cooled = await host.next("error", (e) => e.code === "BUBBLE_COOLDOWN");
+    assert.match(cooled.message, /慢慢说/);
+    // The cooldown is per connection: the guest can still speak.
+    guest.send({ type: "bubble", emote: "sparkle" });
+    const echo = await host.next("bubble", (e) => e.playerId === welcome.you);
+    assert.equal(echo.emote, "sparkle");
+  } finally {
+    host.ws.close();
+    guest.ws.close();
+    await host.closed;
+    await guest.closed;
+  }
+});
+
+test("star redemptions stay whitelisted and the wolf unlock persists on the account", async () => {
+  owner = await login();
+  const me = ok(await req("GET", "/auth/me"));
+  await pool.query(
+    "INSERT INTO growth_journals(user_id, stars) VALUES($1, 20) ON CONFLICT (user_id) DO UPDATE SET stars=20",
+    [me.id],
+  );
+  const buy = (itemId) =>
+    req("POST", "/inventory/act", {
+      accountId: me.id,
+      idempotencyKey: randomUUID(),
+      action: { op: "buy", itemId },
+    });
+  assert.equal(
+    (await buy("decor-lantern")).json().error.code,
+    "REWARD_UNAVAILABLE",
+  );
+  ok(await buy("hat-starcrown"));
+  const wolf = ok(await buy("resident-wolf"));
+  assert.equal(wolf.owned["resident-wolf"], true);
+  assert.equal(wolf.stars, 9);
+  const state = ok(await req("GET", "/inventory"));
+  assert.equal(state.owned["resident-wolf"], true);
+  await pool.query(
+    "UPDATE growth_journals SET stars=0 WHERE user_id=$1",
+    [me.id],
+  );
 });
 
 test("account inventory retains receipts beyond 20 actions, binds keys and rejects unsupported client rewards", async () => {

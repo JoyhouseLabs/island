@@ -223,6 +223,17 @@ export async function createApplication(config: Config = loadConfig()) {
           .send({
             error: { code: "INVALID_ORIGIN", message: "请求来源校验失败。" },
           });
+      if (config.legacyWorldWritesDisabled &&
+          ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&
+          /^\/api\/worlds(?:\/|\?|$)/.test(req.url))
+        return reply.header("Cache-Control", "no-store").status(409).send({
+          error: { code: "WORLD_UPGRADE_REQUIRED", message: "家园已升级，请刷新页面进入新的家园。旧存档已停止写入。" },
+        });
+      if (config.physicsMaintenance && /^\/api\/physics(?:\/|\?|$)/.test(req.url) &&
+          req.url.split("?")[0] !== "/api/physics/config")
+        return reply.status(503).send({
+          error: { code: "PHYSICS_MAINTENANCE", message: "家园正在维护，请稍后重试。已保存的家园仍安全保留。" },
+        });
     },
   );
   await app.init();

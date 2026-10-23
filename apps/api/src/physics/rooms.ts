@@ -57,6 +57,7 @@ interface Connection {
   growthOrigin?: { x: number; z: number };
   growthWalked?: boolean;
   growthRetryAt?: number;
+  bubbleAt: number;
 }
 interface ActiveRoom {
   row: PhysicsSceneRow;
@@ -184,7 +185,7 @@ export class PhysicsRooms {
   private async open(row: PhysicsSceneRow) {
     const existing = this.rooms.get(row.id);
     if (existing && !existing.failed) return existing;
-    if (this.rooms.size + this.opening.size >= 8)
+    if (this.rooms.size + this.opening.size >= (this.config.physicsMaxRooms ?? 2))
       throw new ApiError(503, "ROOM_CAPACITY", "房间繁忙，请稍后再试");
     this.opening.add(row.id);
     let lock: PoolClient | undefined, room: ActiveRoom | undefined;
@@ -485,6 +486,7 @@ export class PhysicsRooms {
           hits: 0,
           actions: 0,
           alive: true,
+          bubbleAt: 0,
         };
         this.connections.set(conn.id, conn);
         conn.expiry = setTimeout(
@@ -652,6 +654,7 @@ export class PhysicsRooms {
     }
     if (
       (parsed.type !== "command" || parsed.command.type !== "input") &&
+      parsed.type !== "bubble" &&
       ++conn.actions > 6
     ) {
       this.send(conn, {
@@ -706,7 +709,22 @@ export class PhysicsRooms {
         await this.edit(room, conn, parsed.edit);
       else if (parsed.type === "sync")
         await this.sync(conn, parsed.layoutRevision);
-      else if (parsed.type === "save") {
+      else if (parsed.type === "bubble") {
+        // Quick phrases are chat, not physics state: no worker round-trip,
+        // just a per-connection cooldown and a room broadcast.
+        if (!parsed.phrase && !parsed.emote)
+          throw new ApiError(400, "INVALID_MESSAGE", "想说什么再点一次");
+        if (Date.now() - conn.bubbleAt < 1500)
+          throw new ApiError(429, "BUBBLE_COOLDOWN", "慢慢说，再说一次");
+        conn.bubbleAt = Date.now();
+        this.broadcast(conn.sceneId, {
+          type: "bubble",
+          playerId: conn.id,
+          phrase: parsed.phrase,
+          emote: parsed.emote,
+          at: Date.now(),
+        });
+      } else if (parsed.type === "save") {
         if (!conn.owner)
           throw new ApiError(403, "FORBIDDEN", "只有岛主可以主动保存");
         await this.save(room, parsed.requestId);
