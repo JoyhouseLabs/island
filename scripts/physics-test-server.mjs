@@ -11,6 +11,7 @@ const port = Number(process.env.PHYSICS_TEST_API_PORT ?? 3207);
 const origin = process.env.PHYSICS_TEST_ORIGIN ?? "http://127.0.0.1:5207";
 process.env.LEARNING_ENABLED = "true";
 process.env.KNOWLEDGE_CARDS_ENABLED = "true";
+process.env.SPEAKING_ENTITIES_ENABLED = "true";
 const app = await createApplication({
   databaseUrl,
   origin,

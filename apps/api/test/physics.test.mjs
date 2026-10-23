@@ -3798,6 +3798,155 @@ test("exploration forage regenerates the same chunks per world with scoped recei
   }
 });
 
+test("resident deep chat streams through the speaking-entities flag and keeps account memory", async () => {
+  const { createServer } = await import("node:http");
+  owner = await login();
+  // The shared app has no LLM configured, so resident chat stops there first.
+  assert.equal(
+    (
+      await req("POST", "/npc/chat", {
+        speakerId: "resident:团团",
+        message: "你好",
+      })
+    ).json().error.code,
+    "INTELLIGENCE_NOT_CONFIGURED",
+  );
+  const upstream = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => (body += chunk));
+    request.on("end", () => {
+      const { messages } = JSON.parse(body);
+      assert.match(messages[0].content, /团团/);
+      assert.match(messages[0].content, /熊猫/);
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write('data: {"choices":[{"delta":{"content":"团"}}]}\n\n');
+      response.write('data: {"choices":[{"delta":{"content":"团"}}]}\n\n');
+      response.write('data: {"choices":[{"finish_reason":"stop"}]}\n\n');
+      response.write("data: [DONE]\n\n");
+      response.end();
+    });
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const previous = process.env.SPEAKING_ENTITIES_ENABLED;
+  process.env.SPEAKING_ENTITIES_ENABLED = "true";
+  let app;
+  try {
+    app = await createApplication({
+      ...config,
+      llm: {
+        baseUrl: `http://127.0.0.1:${upstream.address().port}`,
+        apiKey: "test-key",
+        model: "test-model",
+        ttsModel: "test-tts",
+        ttsVoice: null,
+      },
+    });
+    // A listening server keeps cookie parsing and sessions working.
+    await app.listen(0, "127.0.0.1");
+    const server = app.getHttpAdapter().getInstance();
+    const call = (method, url, payload, cookie) =>
+      server.inject({
+        method,
+        url: `/api${url}`,
+        headers: { origin, ...(cookie ? { cookie } : {}) },
+        ...(payload === undefined ? {} : { payload }),
+      });
+    assert.equal(
+      (
+        await call("POST", "/npc/chat", {
+          speakerId: "resident:团团",
+          message: "你好",
+        })
+      ).statusCode,
+      401,
+    );
+    const login = await call(
+      "POST",
+      "/auth/development",
+      { name: `npc_${randomUUID().slice(0, 10)}` },
+      "",
+    );
+    // light-my-request folds a single Set-Cookie into a plain string.
+    const setCookie = login.headers["set-cookie"],
+      cookie = (Array.isArray(setCookie) ? setCookie[0] : setCookie).split(
+        ";",
+      )[0],
+      me = (await call("GET", "/auth/me", undefined, cookie)).json();
+    // The same app with the flag switched dark refuses resident speakers.
+    process.env.SPEAKING_ENTITIES_ENABLED = "false";
+    assert.equal(
+      (
+        await call("POST", "/npc/chat", {
+          speakerId: "resident:团团",
+          message: "你好",
+        }, cookie)
+      ).json().error.code,
+      "FEATURE_DISABLED",
+    );
+    process.env.SPEAKING_ENTITIES_ENABLED = "true";
+    assert.equal(
+      (
+        await call(
+          "POST",
+          "/npc/chat",
+          { speakerId: "resident:陌生人", message: "你好" },
+          cookie,
+        )
+      ).json().error.code,
+      "NPC_NOT_FOUND",
+    );
+    assert.equal(
+      (
+        await call(
+          "POST",
+          "/npc/chat",
+          { speakerId: "resident:团团", message: "" },
+          cookie,
+        )
+      ).statusCode,
+      400,
+    );
+    const chat = await call(
+      "POST",
+      "/npc/chat",
+      { speakerId: "resident:团团", message: "你好呀" },
+      cookie,
+    );
+    assert.equal(chat.statusCode, 200);
+    assert.match(chat.headers["content-type"], /text\/event-stream/);
+    assert.match(chat.body, /event: delta\ndata: \{"text":"团"\}/);
+    assert.match(chat.body, /event: done/);
+    // Memory persistence rides along after the stream ends; wait for it.
+    let turns = [];
+    for (let i = 0; i < 20; i++) {
+      turns = (
+        await pool.query(
+          "SELECT role,content FROM npc_messages WHERE user_id=$1 AND speaker_id='resident:团团' ORDER BY created_at",
+          [me.id],
+        )
+      ).rows;
+      if (turns.length === 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.deepEqual(
+      turns.map((t) => [t.role, t.content]),
+      [
+        ["user", "你好呀"],
+        ["assistant", "团团"],
+      ],
+    );
+    const memory = await pool.query(
+      "SELECT count(*) FROM npc_memories WHERE user_id=$1 AND speaker_id='resident:团团'",
+      [me.id],
+    );
+    assert.equal(memory.rows[0].count, "1");
+  } finally {
+    process.env.SPEAKING_ENTITIES_ENABLED = previous;
+    await app?.close();
+    upstream.close();
+  }
+});
+
 test("account inventory retains receipts beyond 20 actions, binds keys and rejects unsupported client rewards", async () => {
   const cookie = await login(),
     user = ok(await req("GET", "/auth/me", undefined, cookie));

@@ -3498,6 +3498,160 @@ for (const mobile of [false, true])
   });
 
 for (const mobile of [false, true])
+  test(`resident deep chat opens from physics rooms and streams replies (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const auth = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `talk_${randomUUID().slice(0, 12)}` },
+    });
+    expect(auth.ok()).toBe(true);
+    const page = await context.newPage(),
+      errors: string[] = [],
+      legacy: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+    });
+    // The LLM itself is not exercised here; a canned SSE reply proves the
+    // client stream, panel and input flow end to end.
+    await page.route("**/api/npc/chat", async (route) => {
+      expect(route.request().method()).toBe("POST");
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: [
+          'event: delta\ndata: {"text":"你好"}\n\n',
+          'event: delta\ndata: {"text":"呀，"}\n\n',
+          'event: delta\ndata: {"text":"又见面啦。"}\n\n',
+          'event: done\ndata: {"finish":"stop"}\n\n',
+        ].join(""),
+      });
+    });
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    try {
+      await page.goto("/forest");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const canvas = page.locator("canvas");
+      await expect
+        .poll(async () => canvas.getAttribute("data-residents") ?? "")
+        .toContain("团团");
+      const button = page.getByRole("button", {
+        name: "和团团说说话",
+        exact: true,
+      });
+      const session = mobile ? await context.newCDPSession(page) : null;
+      const buttons: Record<string, string> = {
+        w: "向前",
+        s: "向后",
+        a: "向左",
+        d: "向右",
+      };
+      let held = "";
+      const release = async () => {
+        if (!held) return;
+        if (session)
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+        else await page.keyboard.up(held);
+        held = "";
+      };
+      const begin = Date.now();
+      try {
+        while (Date.now() - begin < 40000) {
+          const current = await state(),
+            p = current.frame.players.find((v: any) => v.id === current.you)
+              .position,
+            trace = ((await canvas.getAttribute("data-residents")) ?? "").split(
+              "|",
+            ),
+            panda = trace
+              .find((entry) => entry.startsWith("团团:"))
+              ?.split(":");
+          if (!panda) continue;
+          // Walk well inside talking range so the wandering panda cannot
+          // leave it again before the chip is clicked.
+          if (Math.hypot(Number(panda[1]) - p.x, Number(panda[2]) - p.z) < 2.4)
+            break;
+          const dx = Number(panda[1]) - p.x,
+            dz = Number(panda[2]) - p.z;
+          // The untouched follow camera looks along (-14, -17).
+          const forward = -14 * dx - 17 * dz,
+            right = 17 * dx - 14 * dz;
+          const key =
+            Math.abs(forward) > Math.abs(right)
+              ? forward > 0
+                ? "w"
+                : "s"
+              : right > 0
+                ? "d"
+                : "a";
+          if (key !== held) {
+            await release();
+            if (session) {
+              const target = page.getByRole("button", {
+                name: buttons[key],
+                exact: true,
+              });
+              await target.scrollIntoViewIfNeeded();
+              const box = (await target.boundingBox())!;
+              await session.send("Input.dispatchTouchEvent", {
+                type: "touchStart",
+                touchPoints: [
+                  { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+                ],
+              });
+            } else await page.keyboard.down(key);
+            held = key;
+          }
+          await page.waitForTimeout(150);
+        }
+      } finally {
+        await release();
+        await session?.detach();
+      }
+      await expect(button).toBeVisible();
+      await click("和团团说说话");
+      const chat = page.getByRole("dialog", { name: "和团团聊天" });
+      await expect(chat).toBeVisible();
+      await chat.locator("input").fill("你还记得我吗？");
+      await page.keyboard.press("Enter");
+      await expect(chat.locator(".npc-chat-log")).toContainText(
+        "又见面啦。",
+      );
+      await page.screenshot({
+        path: `.local/physics-resident-chat-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      await page.getByRole("button", { name: "结束聊天" }).click();
+      await expect(chat).toHaveCount(0);
+      expect(legacy).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+for (const mobile of [false, true])
   test(`standalone reading and studio keep account drafts and return to the same home (${mobile ? "touch" : "desktop"})`, async ({
     browser,
   }) => {
