@@ -1,5 +1,5 @@
 // Run from the Island repository after checks/builds. Output contains no .env or user data.
-import { mkdir, cp, readdir, symlink, stat, writeFile, readFile, realpath } from 'node:fs/promises';
+import { mkdir, cp, readdir, symlink, stat, writeFile, readFile, realpath, unlink } from 'node:fs/promises';
 import { resolve, relative, join, dirname } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -26,9 +26,23 @@ await cp('apps/admin/dist',join(root,'admin'),{recursive:true});
 await cp('data/core-assets',join(root,'core-assets'),{recursive:true});
 await symlink('apps/api/node_modules',join(root,'node_modules'));
 const nodeModules=join(root,'apps/api/node_modules');
+// pnpm legacy deploy leaves its self-alias pointing at the source checkout.
+const selfAlias=join(nodeModules,'.pnpm/node_modules/@island/api');
+try { await unlink(selfAlias); } catch(error) { if(error.code!=='ENOENT') throw error; }
+await symlink(relative(dirname(selfAlias),join(root,'apps/api')),selfAlias);
 const pgVersions=(await readdir(join(nodeModules,'.pnpm'))).filter(n=>n.startsWith('pg@'));
 if(pgVersions.length!==1)throw new Error('Expected exactly one pg runtime package');
 await symlink(relative(nodeModules,join(nodeModules,'.pnpm',pgVersions[0],'node_modules/pg')),join(nodeModules,'pg'));
+async function verifyLinks(directory) {
+  for(const entry of await readdir(directory,{withFileTypes:true})) {
+    const path=join(directory,entry.name);
+    if(entry.isSymbolicLink()) {
+      const target=await realpath(path);
+      if(relative(root,target).startsWith('..')) throw Error(`Release dependency escapes its directory: ${path}`);
+    } else if(entry.isDirectory()) await verifyLinks(path);
+  }
+}
+await verifyLinks(root);
 await mkdir(join(root,'web/source'),{recursive:true});
 run('tar',['--no-xattrs','-czf',join(root,'web/source/island-open-20261021.tar.gz'),'--exclude=.git','--exclude=node_modules','--exclude=dist','--exclude=.env*','--exclude=.local','--exclude=test-results','-C','open','.']);
 const hash=async path=>createHash('sha256').update(await readFile(path)).digest('hex');
