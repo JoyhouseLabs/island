@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**训练中心 + 装置编辑修复 + 小铺与既有学习/语音**（API、Web、管理台均为 `20261023-training-v1`，见 [训练中心上线记录](docs/27-training-production-release.md)）。保留 [同日装置修复](docs/25-device-editor-production-release.md) 和既有 Credit/微信支付；物品工坊尚未上线。客户端使用 React + R3F，服务端使用 NestJS + Fastify 与 PostgreSQL。生产入口为 https://app.joyhouse.chat ，统一微信授权接入 auth.joyhouse.chat；真实登录后的首次学习和手机真机体验仍需用户确认。
+当前生产版本：**Rapier 物理测试版 `20261023-physics-beta-v1`**（API、Web、管理台同版，2026-10-23 已上线，见 [物理测试版发布记录](docs/30-physics-production-release.md)）。正式家园切换新物理协议，迁移至 `0038`，每个 API 进程最多 2 个活跃房间、每房间最多 4 人。保留既有账号、Credit/微信支付、购买记录和学习/训练；不导入旧世界。入口为 https://app.joyhouse.chat/island ，授权仍接入 auth.joyhouse.chat。真实微信登录后的物理体验及手机真机表现待用户试用，不宣称完整负载和所有规划功能已完成。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
@@ -45,9 +45,9 @@ pnpm dev
 
 首次 `assets:prepare` 从固定版本的 Khronos 示例仓库下载狐狸 GLB，生成原创环境声与 SHA-256 清单，并复制到 `data/core-assets`；之后资源由本地 API 提供，无需再连接外网。素材归属见 [CREDITS](open/apps/web/public/assets/CREDITS.md)，界面“关于这座岛”也展示署名。
 
-## 新物理测试版本（发布准备）
+## 可以体验的内容（物理测试版）
 
-本轮按全新开发启用 Rapier，使用 `schemaVersion: 4`、`physicsVersion: 1.0.0`，不导入旧世界。生产是否已切换以文首版本和 [物理测试版发布记录](docs/30-physics-production-release.md) 的执行结果为准；分阶段实现与验证保留在 [实施记录](docs/29-rapier-implementation.md)。
+本轮按全新开发启用 Rapier，使用 `schemaVersion: 4`、`physicsVersion: 1.0.0`，不导入旧世界。本版本已切换线上，实际验证与边界见 [物理测试版发布记录](docs/30-physics-production-release.md)；分阶段实现与验证保留在 [实施记录](docs/29-rapier-implementation.md)。
 
 - `/island` 是账号默认家园；十二个主题子场景、`/worlds` 和参观链接共用账号会话，另有 `/playground`、`/building-yard`、`/physics/online`。场景切换先保存，失败留在原场景。
 - 地形、设施、家具和造物共用可见几何与碰撞。支持行走、跳跃、受限推动/拿起/放下/轻抛、桌面承载、坐下与安全起身；服务端模拟并保存在线房间，客户端预测角色、插值物体。

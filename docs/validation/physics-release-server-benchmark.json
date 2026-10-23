@@ -1,0 +1,32 @@
+{
+  "at": "2026-10-23T05:56:36.329Z",
+  "node": "v22.23.3",
+  "platform": "linux",
+  "arch": "x64",
+  "cpu": "Intel(R) Xeon(R) Platinum",
+  "scope": "Packaged core, main island terrain + 4096 static parts + 32 single-part boxes + four players; includes input and JSON frames. Excludes database, actual network, browser rendering and maximum compound/behavior budgets.",
+  "results": [
+    {
+      "rooms": 1,
+      "playersPerRoom": 4,
+      "dynamicBodiesPerRoom": 32,
+      "staticPartsPerRoom": 4096,
+      "p95Ms": 2.602461000000062,
+      "p99Ms": 3.7457709999999906,
+      "maxMs": 5.777554000000009,
+      "estimatedBytesPerClientSecond": 79472.3,
+      "rss": 190226432
+    },
+    {
+      "rooms": 2,
+      "playersPerRoom": 4,
+      "dynamicBodiesPerRoom": 32,
+      "staticPartsPerRoom": 4096,
+      "p95Ms": 5.141663999999764,
+      "p99Ms": 6.150865999999951,
+      "maxMs": 7.857062000000042,
+      "estimatedBytesPerClientSecond": 79472.3,
+      "rss": 247472128
+    }
+  ]
+}
