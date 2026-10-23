@@ -1,4 +1,6 @@
 import { ApiError } from "../errors.js";
+import { ContentService } from "../content.js";
+import { requireFeature } from "../features.js";
 import { PhysicsAvatars } from "./avatars.js";
 import { physicsSceneDefinitions } from "@island/physics-core";
 import { PhysicsBundles } from "./bundles.js";
@@ -32,6 +34,7 @@ export class PhysicsController {
     @Inject(PhysicsContent) private content: PhysicsContent,
     @Inject(PhysicsBundles) private bundles: PhysicsBundles,
     @Inject(PhysicsRooms) private rooms: PhysicsRooms,
+    @Inject(ContentService) private contentCatalog: ContentService,
     @Inject(AuthService) private auth: AuthService,
     @Inject(CONFIG) private config: Config,
   ) {}
@@ -82,6 +85,34 @@ export class PhysicsController {
       dynamicInteractions: !!this.config.physicsEnabled,
       behaviors: !!this.config.physicsEnabled,
     };
+  }
+  @Get("scenes/:id/cards") async cards(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Query("accountId") accountId: string,
+    @Query("t") token?: string,
+  ) {
+    this.store.enabled();
+    requireFeature("cards");
+    const user = await this.auth.current(req);
+    if (accountId !== user.id)
+      throw new ApiError(409, "ACCOUNT_CHANGED", "账号已切换，请重新打开图鉴");
+    const scene = await this.store.scene(id, user.id, token);
+    return { cards: await this.contentCatalog.cardsFor(scene.owner_id) };
+  }
+  @Get("scenes/:id/forage") forage(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ) {
+    return this.rooms.forage(req, id, query);
+  }
+  @Post("scenes/:id/forage") @HttpCode(200) collectForage(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.rooms.forage(req, id, body, true);
   }
   @Get("scenes/:id/export") async exportScene(
     @Req() req: FastifyRequest,

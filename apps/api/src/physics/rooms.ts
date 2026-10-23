@@ -1,4 +1,9 @@
 import { InventoryService } from "../inventory.js";
+import {
+  forageContextSchema,
+  collectForageSchema,
+  type PhysicsForageSpot,
+} from "@island/contracts";
 import { PhysicsAvatars } from "./avatars.js";
 import { PhysicsBundles } from "./bundles.js";
 import { PhysicsContent } from "./content.js";
@@ -951,6 +956,66 @@ export class PhysicsRooms {
         );
       await this.save(room);
       return this.bundles.exportSaved(sceneId, session.user.id);
+    });
+  }
+  async forage(
+    req: FastifyRequest,
+    sceneId: string,
+    input: unknown,
+    collect = false,
+  ) {
+    this.store.enabled();
+    const parsed = (
+      collect ? collectForageSchema : forageContextSchema
+    ).safeParse(input);
+    if (!parsed.success)
+      throw new ApiError(400, "INVALID_ACTION", "请从当前场景重新打开采集");
+    const session = await this.auth.sessionInfo(req),
+      p = parsed.data;
+    if (p.accountId !== session.user.id)
+      throw new ApiError(409, "ACCOUNT_CHANGED", "账号已切换，请重新进入场景");
+    return this.run(sceneId, async () => {
+      const conn = this.connections.get(p.connectionId),
+        room = this.rooms.get(sceneId);
+      if (
+        !conn ||
+        conn.closed ||
+        !conn.joined ||
+        conn.sceneId !== sceneId ||
+        conn.tokenHash !== session.tokenHash ||
+        !room ||
+        room.failed
+      )
+        throw new ApiError(409, "CONNECTION_REQUIRED", "请重新连接场景后采集");
+      await this.store.scene(sceneId, session.user.id, conn.token);
+      if (collect) {
+        const claim = collectForageSchema.parse(input);
+        return this.inventory.collectForage(
+          session.user.id,
+          sceneId,
+          claim.spotId,
+          claim.claimId,
+          async () => {
+            try {
+              return (await room.worker.request({
+                type: "forage",
+                roomId: sceneId,
+                playerId: conn.id,
+                spotId: claim.spotId,
+              })) as PhysicsForageSpot;
+            } catch (error) {
+              const info = this.errorInfo(error);
+              throw new ApiError(422, "FORAGE_OUT_OF_REACH", info.message);
+            }
+          },
+        );
+      }
+      const spots = (await room.worker.request({
+        type: "forage",
+        roomId: sceneId,
+        playerId: conn.id,
+      })) as PhysicsForageSpot[];
+      return this.inventory.forageAvailability(session.user.id, sceneId, spots);
     });
   }
   async importBundle(req: FastifyRequest, sceneId: string, input: unknown) {

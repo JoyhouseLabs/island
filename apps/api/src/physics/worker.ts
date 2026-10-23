@@ -28,6 +28,8 @@ async function execute(operation: RoomOperation): Promise<unknown> {
   if (!entry) throw new Error("物理房间不存在");
   const room = entry.room;
   switch (operation.type) {
+    case "forage":
+      return room.forage(operation.playerId, operation.spotId);
     case "prepareReplacement":
       return room.prepareReplacement(
         operation.commandId,

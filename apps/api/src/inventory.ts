@@ -18,6 +18,7 @@ import {
   type InventoryAction,
   type InventoryState,
   type ItemDefinition,
+  type PhysicsForageSpot,
 } from "@island/contracts";
 import {
   applyGrowthEvent,
@@ -89,6 +90,91 @@ export class InventoryService {
         )
       ).rows;
       return { ...compose(journal, items), fresh: false };
+    });
+  }
+
+  async forageAvailability(
+    userId: string,
+    sceneId: string,
+    spots: PhysicsForageSpot[],
+  ) {
+    this.limit(userId);
+    const rows = (
+      await this.db.pool.query(
+        `SELECT DISTINCT ON (spot_id) spot_id,claim_id,ready_at FROM physics_forage_claims
+       WHERE user_id=$1 AND scene_id=$2 ORDER BY spot_id,picked_at DESC`,
+        [userId, sceneId],
+      )
+    ).rows;
+    return {
+      serverTime: Date.now(),
+      spots: spots.map((spot) => {
+        const prior = rows.find((r) => r.spot_id === spot.id);
+        return {
+          ...spot,
+          claimId: forageClaimId(userId, sceneId, spot.id, prior?.claim_id),
+          readyAt: prior ? new Date(prior.ready_at).getTime() : 0,
+        };
+      }),
+    };
+  }
+
+  async collectForage(
+    userId: string,
+    sceneId: string,
+    spotId: string,
+    claimId: string,
+    verify: () => Promise<PhysicsForageSpot>,
+  ) {
+    this.limit(userId);
+    return this.db.transaction(async (c) => {
+      await this.lock(c, userId);
+      const prior = (
+        await c.query(
+          "SELECT * FROM physics_forage_claims WHERE user_id=$1 AND claim_id=$2",
+          [userId, claimId],
+        )
+      ).rows[0];
+      if (prior) {
+        if (prior.scene_id !== sceneId || prior.spot_id !== spotId)
+          throw new ApiError(
+            409,
+            "IDEMPOTENCY_KEY_REUSED",
+            "拾取编号与小物件不一致，请刷新采集状态",
+          );
+        return {
+          itemId: prior.item_id,
+          readyAt: new Date(prior.ready_at).getTime(),
+        };
+      }
+      const latest = (
+        await c.query(
+          "SELECT claim_id,ready_at FROM physics_forage_claims WHERE user_id=$1 AND scene_id=$2 AND spot_id=$3 ORDER BY picked_at DESC LIMIT 1",
+          [userId, sceneId, spotId],
+        )
+      ).rows[0];
+      if (claimId !== forageClaimId(userId, sceneId, spotId, latest?.claim_id))
+        throw new ApiError(
+          409,
+          "FORAGE_CHANGED",
+          "采集状态已变化，请刷新后再试",
+        );
+      const now = (
+        await c.query("SELECT clock_timestamp() AS now")
+      ).rows[0].now.getTime();
+      if (latest && new Date(latest.ready_at).getTime() > now)
+        throw new ApiError(409, "FORAGE_COOLDOWN", "这里的小物件还在等待刷新");
+      const spot = await verify(),
+        readyAt = now + 180000;
+      await this.apply(c, userId, claimId, {
+        op: "collect",
+        itemId: spot.kind,
+      });
+      await c.query(
+        "INSERT INTO physics_forage_claims(user_id,claim_id,scene_id,spot_id,item_id,ready_at) VALUES($1,$2,$3,$4,$5,$6)",
+        [userId, claimId, sceneId, spotId, spot.kind, new Date(readyAt)],
+      );
+      return { itemId: spot.kind, readyAt };
     });
   }
 
@@ -293,6 +379,18 @@ export class InventoryService {
   }
 }
 
+// The next offer is stable across tabs/reloads; a lost response cannot create a new pickup.
+function forageClaimId(
+  userId: string,
+  sceneId: string,
+  spotId: string,
+  prior = "initial",
+) {
+  const h = createHash("sha256")
+    .update(JSON.stringify(["forage-v1", userId, sceneId, spotId, prior]))
+    .digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 function blank(): InventoryState {
   const empty = emptyGrowth();
   return {

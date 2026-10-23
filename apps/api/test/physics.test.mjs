@@ -3738,3 +3738,260 @@ test("rooms award actual movement and distinct visits once, with planting commit
   }
   assert.equal(ok(await req("GET", "/inventory")).done.wanderer, true);
 });
+
+test(
+  "physical forage verifies position and account, persists cooldown and deduplicates concurrent claims",
+  { timeout: 45000 },
+  async () => {
+    owner = await login();
+    const user = ok(await req("GET", "/auth/me")),
+      world = await create();
+    const meta = ok(
+      await req("POST", `/physics/worlds/${world.id}/scenes/meadow`, {}),
+    );
+    const scene = meta.scenes.find((s) => s.key === "meadow").id;
+    const host = await connect(scene),
+      hello = await host.next("welcome");
+    const context = { accountId: user.id, connectionId: hello.you },
+      path = `/physics/scenes/${scene}/forage`;
+    const available = () =>
+      req("GET", `${path}?${new URLSearchParams(context)}`);
+    const offers = ok(await available()).spots;
+    assert.ok(offers.length > 0);
+    const spawn = hello.scene.spawn;
+    const target = offers.sort(
+      (a, b) =>
+        Math.hypot(a.position.x - spawn.x, a.position.z - spawn.z) -
+        Math.hypot(b.position.x - spawn.x, b.position.z - spawn.z),
+    )[0];
+    const claim = { ...context, spotId: target.id, claimId: target.claimId };
+    assert.equal(
+      (await req("POST", path, claim)).json().error.code,
+      "FORAGE_OUT_OF_REACH",
+    );
+    assert.equal(
+      (
+        await req(
+          "GET",
+          `${path}?${new URLSearchParams({ ...context, accountId: randomUUID() })}`,
+        )
+      ).statusCode,
+      409,
+    );
+    assert.equal(
+      (await req("POST", path, { ...claim, connectionId: randomUUID() }))
+        .statusCode,
+      409,
+    );
+    const outsider = await login();
+    assert.equal((await req("POST", path, claim, outsider)).statusCode, 409);
+    let position = spawn,
+      sequence = 0;
+    const observer = (raw) => {
+      const message = JSON.parse(String(raw));
+      if (message.type === "frame")
+        position =
+          message.frame.players.find((p) => p.id === hello.you)?.position ??
+          position;
+    };
+    host.ws.on("message", observer);
+    const started = Date.now();
+    try {
+      while (
+        Math.hypot(
+          position.x - target.position.x,
+          position.z - target.position.z,
+        ) > 0.65 &&
+        Date.now() - started < 22000
+      ) {
+        const dx = target.position.x - position.x,
+          dz = target.position.z - position.z,
+          length = Math.hypot(dx, dz);
+        host.send(input(++sequence, dx / length, dz / length));
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      host.send(input(++sequence));
+      assert.ok(
+        Math.hypot(
+          position.x - target.position.x,
+          position.z - target.position.z,
+        ) < 1,
+        JSON.stringify({ position, target }),
+      );
+      await new Promise((r) => setTimeout(r, 180));
+      const [a, b] = await Promise.all([
+        req("POST", path, claim),
+        req("POST", path, claim),
+      ]);
+      const receipt = ok(a);
+      assert.deepEqual(ok(b), receipt);
+      assert.equal(receipt.itemId, target.kind);
+      const count = () =>
+        req("GET", "/inventory").then((r) => ok(r).collected[target.kind]);
+      assert.equal(await count(), 1);
+      const next = ok(await available()).spots.find((s) => s.id === target.id);
+      assert.notEqual(next.claimId, target.claimId);
+      assert.ok(next.readyAt > Date.now() + 170000);
+      assert.equal(
+        (await req("POST", path, { ...claim, claimId: next.claimId })).json()
+          .error.code,
+        "FORAGE_COOLDOWN",
+      );
+      assert.equal(
+        (await req("POST", path, { ...claim, spotId: "different" })).json()
+          .error.code,
+        "IDEMPOTENCY_KEY_REUSED",
+      );
+      // Only this isolated account's cooldown is advanced; full inventory must roll back the claim.
+      await pool.query(
+        "UPDATE physics_forage_claims SET ready_at=now()-interval '1 second' WHERE user_id=$1 AND scene_id=$2",
+        [user.id, scene],
+      );
+      const expiredReceipt = ok(await req("POST", path, claim));
+      await pool.query(
+        "UPDATE inventory_items SET quantity=99 WHERE user_id=$1 AND item_id=$2",
+        [user.id, target.kind],
+      );
+      assert.equal(
+        (await req("POST", path, { ...claim, claimId: next.claimId })).json()
+          .error.code,
+        "STACK_FULL",
+      );
+      assert.equal(
+        ok(await available()).spots.find((s) => s.id === target.id).claimId,
+        next.claimId,
+      );
+      assert.equal(await count(), 99);
+      await pool.query(
+        "UPDATE inventory_items SET quantity=1 WHERE user_id=$1 AND item_id=$2",
+        [user.id, target.kind],
+      );
+      const second = ok(
+        await req("POST", path, { ...claim, claimId: next.claimId }),
+      );
+      assert.equal(await count(), 2);
+      host.ws.close();
+      await host.closed;
+      const reconnect = await connect(scene),
+        welcome = await reconnect.next("welcome");
+      context.connectionId = welcome.you;
+      assert.equal(
+        ok(await available()).spots.find((s) => s.id === target.id).readyAt,
+        second.readyAt,
+      );
+      assert.deepEqual(
+        ok(await req("POST", path, { ...claim, connectionId: welcome.you })),
+        expiredReceipt,
+      );
+      assert.equal(await count(), 2);
+      // After reconnect the player is back at spawn, so even an expired offer requires walking over again.
+      await pool.query(
+        "UPDATE physics_forage_claims SET ready_at=now()-interval '1 second' WHERE user_id=$1 AND scene_id=$2",
+        [user.id, scene],
+      );
+      const renewed = ok(await available()).spots.find(
+        (s) => s.id === target.id,
+      );
+      assert.notEqual(renewed.claimId, next.claimId);
+      assert.equal(
+        (
+          await req("POST", path, {
+            ...claim,
+            connectionId: welcome.you,
+            claimId: renewed.claimId,
+          })
+        ).json().error.code,
+        "FORAGE_OUT_OF_REACH",
+      );
+      reconnect.ws.close();
+      await reconnect.closed;
+    } finally {
+      host.ws.off("message", observer);
+      if (host.ws.readyState === WebSocket.OPEN) {
+        host.ws.close();
+        await host.closed;
+      }
+    }
+  },
+);
+
+test("physical scene cards use the owner's installed catalog and revoke visitor access", async () => {
+  const previous = process.env.KNOWLEDGE_CARDS_ENABLED;
+  process.env.KNOWLEDGE_CARDS_ENABLED = "true";
+  owner = await login();
+  const me = ok(await req("GET", "/auth/me")),
+    visitor = await login(),
+    other = ok(await req("GET", "/auth/me", undefined, visitor));
+  const world = await create(),
+    scene = world.scenes[0].id,
+    id = `field-${randomUUID().slice(0, 8)}`;
+  const card = {
+    id,
+    subject: "forage:shell",
+    title: "岛主的贝壳观察",
+    subtitle: "自定义图鉴",
+    taxa: { phylum: "", class: "", order: "", family: "" },
+    facts: [],
+    look: "看看贝壳上的纹路。",
+  };
+  await pool.query(
+    "INSERT INTO content_items(id,kind,status,latest_version,definition) VALUES($1,'card','published',1,$2)",
+    [id, card],
+  );
+  await pool.query(
+    "INSERT INTO content_versions(item_id,version,definition) VALUES($1,1,$2)",
+    [id, card],
+  );
+  await pool.query(
+    "INSERT INTO island_installs(user_id,item_id,version) VALUES($1,$2,1)",
+    [me.id, id],
+  );
+  try {
+    const path = `/physics/scenes/${scene}/cards`;
+    const own = ok(await req("GET", `${path}?accountId=${me.id}`));
+    assert.equal(own.cards.find((c) => c.id === id).title, card.title);
+    assert.equal(
+      (await req("GET", `${path}?accountId=${other.id}`, undefined, visitor))
+        .statusCode,
+      403,
+    );
+    assert.equal(
+      (await req("GET", `${path}?accountId=${other.id}`)).statusCode,
+      409,
+    );
+    const sharing = ok(
+      await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+        expectedRevision: 1,
+        sharing: "link",
+        interactive: false,
+      }),
+    );
+    const visitPath = `${path}?accountId=${other.id}&t=${sharing.shareToken}`;
+    assert.deepEqual(
+      ok(await req("GET", visitPath, undefined, visitor)).cards,
+      own.cards,
+    );
+    ok(
+      await req("PUT", `/physics/worlds/${world.id}/sharing`, {
+        expectedRevision: sharing.accessRevision,
+        sharing: "private",
+        interactive: false,
+      }),
+    );
+    assert.equal(
+      (await req("GET", visitPath, undefined, visitor)).statusCode,
+      403,
+    );
+    process.env.KNOWLEDGE_CARDS_ENABLED = "false";
+    assert.equal(
+      (await req("GET", `${path}?accountId=${me.id}`)).json().error.code,
+      "FEATURE_DISABLED",
+    );
+  } finally {
+    if (previous === undefined) delete process.env.KNOWLEDGE_CARDS_ENABLED;
+    else process.env.KNOWLEDGE_CARDS_ENABLED = previous;
+    await pool.query("DELETE FROM island_installs WHERE item_id=$1", [id]);
+    await pool.query("DELETE FROM content_versions WHERE item_id=$1", [id]);
+    await pool.query("DELETE FROM content_items WHERE id=$1", [id]);
+  }
+});

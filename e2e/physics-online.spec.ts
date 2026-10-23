@@ -4020,3 +4020,186 @@ for (const mobile of [false, true])
       await context.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`physical forage walks into account inventory and opens field cards (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const user = await (
+      await context.request.post("/api/auth/development", {
+        headers: { origin: "http://127.0.0.1:5207" },
+        data: { name: `find_${randomUUID().slice(0, 12)}` },
+      })
+    ).json();
+    const page = await context.newPage(),
+      errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const state = async () =>
+      JSON.parse(
+        (await page.getByTestId("physics-online-state").textContent())!,
+      );
+    const inventory = async () =>
+      (await context.request.get(`/api/inventory?accountId=${user.id}`)).json();
+    try {
+      await page.goto("/meadow");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const initial = await state(),
+        path = `/api/physics/scenes/${initial.scene.id}/forage`;
+      const offers = async () =>
+        (
+          await context.request.get(
+            `${path}?${new URLSearchParams({ accountId: user.id, connectionId: (await state()).you })}`,
+          )
+        ).json();
+      const available = await offers(),
+        spawn = initial.scene.spawn;
+      expect(available.spots.length).toBeGreaterThan(0);
+      const target = available.spots.sort(
+        (a: any, b: any) =>
+          Math.hypot(a.position.x - spawn.x, a.position.z - spawn.z) -
+          Math.hypot(b.position.x - spawn.x, b.position.z - spawn.z),
+      )[0];
+      let lost = false;
+      await context.route(`**${path}`, async (route) => {
+        if (route.request().method() === "POST" && !lost) {
+          const response = await route.fetch();
+          expect(response.ok()).toBe(true);
+          lost = true;
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({
+              error: { code: "LOST_ACK", message: "拾取结果尚未确认" },
+            }),
+          });
+        } else await route.continue();
+      });
+      const session = mobile ? await context.newCDPSession(page) : null;
+      let held = "";
+      const buttons: Record<string, string> = {
+        w: "向前",
+        s: "向后",
+        a: "向左",
+        d: "向右",
+      };
+      const release = async () => {
+        if (!held) return;
+        if (session)
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+        else await page.keyboard.up(held);
+        held = "";
+      };
+      const begin = Date.now();
+      try {
+        while (Date.now() - begin < 30000) {
+          const current = await state(),
+            p = current.frame.players.find(
+              (v: any) => v.id === current.you,
+            ).position;
+          const dx = target.position.x - p.x,
+            dz = target.position.z - p.z;
+          if (Math.hypot(dx, dz) < 0.65) break;
+          // The untouched follow camera looks along (-14, -17); project the target into its movement axes.
+          const forward = -14 * dx - 17 * dz,
+            right = 17 * dx - 14 * dz;
+          const key =
+            Math.abs(forward) > Math.abs(right)
+              ? forward > 0
+                ? "w"
+                : "s"
+              : right > 0
+                ? "d"
+                : "a";
+          if (key !== held) {
+            await release();
+            if (session) {
+              const button = page.getByRole("button", {
+                name: buttons[key],
+                exact: true,
+              });
+              await button.scrollIntoViewIfNeeded();
+              const box = (await button.boundingBox())!;
+              await session.send("Input.dispatchTouchEvent", {
+                type: "touchStart",
+                touchPoints: [
+                  { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+                ],
+              });
+            } else await page.keyboard.down(key);
+            held = key;
+          }
+          await page.waitForTimeout(120);
+        }
+      } finally {
+        await release();
+        await session?.detach();
+      }
+      await expect
+        .poll(async () => (await inventory()).collected[target.kind] ?? 0, {
+          timeout: 8000,
+        })
+        .toBeGreaterThan(0);
+      expect(lost).toBe(true);
+      await expect(page.getByTestId("forage-message")).toContainText("已恢复");
+      const after = await inventory(),
+        next = (await offers()).spots.find((s: any) => s.id === target.id);
+      expect(next.readyAt).toBeGreaterThan(Date.now() + 150000);
+      await page.reload();
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      expect((await inventory()).collected).toEqual(after.collected);
+      expect(
+        (await offers()).spots.find((s: any) => s.id === target.id).readyAt,
+      ).toBe(next.readyAt);
+      await click("我的背包");
+      await click("收集");
+      const pack = page.getByRole("dialog", { name: "我的背包" });
+      await expect(pack.locator(".backpack-collection article")).toHaveCount(8);
+      await click("查看贝壳图鉴");
+      const card = page.getByRole("dialog", { name: "小小图鉴" });
+      await expect(
+        card.getByRole("heading", { name: "贝壳", exact: true }),
+      ).toBeVisible();
+      await expect(
+        card.getByRole("button", { name: "读给我听" }),
+      ).toBeVisible();
+      const before = (await state()).frame.players[0].position;
+      await page.keyboard.down("w");
+      await page.waitForTimeout(300);
+      await page.keyboard.up("w");
+      const stopped = (await state()).frame.players[0].position;
+      expect(
+        Math.hypot(stopped.x - before.x, stopped.z - before.z),
+      ).toBeLessThan(0.1);
+      expect(
+        await card.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await page.screenshot({
+        path: `.local/physics-forage-card-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      await click("关闭图鉴");
+      await expect(card).toHaveCount(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });

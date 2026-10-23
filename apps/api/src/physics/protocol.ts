@@ -10,6 +10,7 @@ import type { CommandReceipt } from "@island/physics-core/room";
 // Internal RPC only. The HTTP/WebSocket adapter authenticates player IDs and
 // checks permissions before sending these trusted messages to the worker.
 export type RoomOperation =
+  | { type: "forage"; roomId: string; playerId: string; spotId?: string }
   | {
       type: "prepareReplacement";
       roomId: string;
