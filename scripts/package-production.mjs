@@ -1,5 +1,5 @@
 // Run from the Island repository after checks/builds. Output contains no .env or user data.
-import { mkdir, cp, readdir, symlink, stat, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, cp, readdir, symlink, stat, writeFile, readFile, realpath } from 'node:fs/promises';
 import { resolve, relative, join, dirname } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -32,7 +32,7 @@ await symlink(relative(nodeModules,join(nodeModules,'.pnpm',pgVersions[0],'node_
 await mkdir(join(root,'web/source'),{recursive:true});
 run('tar',['--no-xattrs','-czf',join(root,'web/source/island-open-20261021.tar.gz'),'--exclude=.git','--exclude=node_modules','--exclude=dist','--exclude=.env*','--exclude=.local','--exclude=test-results','-C','open','.']);
 const hash=async path=>createHash('sha256').update(await readFile(path)).digest('hex');
-const require=createRequire(join(nodeModules,'@island/physics-core/dist/index.js'));
+const require=createRequire(await realpath(join(nodeModules,'@island/physics-core/dist/index.js')));
 const rapierDir=dirname(require.resolve('@dimforge/rapier3d-compat'));
 const migrationNames=(await readdir('packages/database/migrations')).filter(n=>n.endsWith('.sql')).sort();
 const migrations=Object.fromEntries(await Promise.all(migrationNames.map(async n=>[n,await hash(join(root,'packages/database/migrations',n))])));
