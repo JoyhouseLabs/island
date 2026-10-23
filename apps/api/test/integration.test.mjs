@@ -1867,7 +1867,10 @@ test("speaking entities: species, residents and sign devices resolve behind thei
       payload,
     });
   const flagBefore = process.env.SPEAKING_ENTITIES_ENABLED;
+  const buildingFlagBefore = process.env.BUILDING_ENABLED;
   try {
+    // Placing the talking sign requires building, independently of local .env.
+    process.env.BUILDING_ENABLED = "true";
     // Flag off: new subject families refuse, and refuse before any LLM work.
     delete process.env.SPEAKING_ENTITIES_ENABLED;
     assert.equal(
@@ -2008,6 +2011,8 @@ test("speaking entities: species, residents and sign devices resolve behind thei
   } finally {
     if (flagBefore === undefined) delete process.env.SPEAKING_ENTITIES_ENABLED;
     else process.env.SPEAKING_ENTITIES_ENABLED = flagBefore;
+    if (buildingFlagBefore === undefined) delete process.env.BUILDING_ENABLED;
+    else process.env.BUILDING_ENABLED = buildingFlagBefore;
     await llmApp.close();
     upstream.close();
   }
