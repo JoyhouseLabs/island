@@ -3652,6 +3652,117 @@ for (const mobile of [false, true])
   });
 
 for (const mobile of [false, true])
+  test(`fox companion follows into physics rooms and chats (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { isMobile: true, hasTouch: true } : {}),
+    });
+    const auth = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `fox_${randomUUID().slice(0, 12)}` },
+    });
+    expect(auth.ok()).toBe(true);
+    const page = await context.newPage(),
+      errors: string[] = [],
+      legacy: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+    });
+    await page.route("**/api/npc/chat", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: [
+          'event: delta\ndata: {"text":"我一直"}\n\n',
+          'event: delta\ndata: {"text":"跟着你呢。"}\n\n',
+          'event: done\ndata: {"finish":"stop"}\n\n',
+        ].join(""),
+      });
+    });
+    const click = async (name: string) => {
+      const b = page.getByRole("button", { name, exact: true });
+      if (mobile) await b.tap();
+      else await b.click();
+    };
+    const canvas = page.locator("canvas");
+    const fox = async () =>
+      ((await canvas.getAttribute("data-fox")) ?? "").split(",").map(Number);
+    try {
+      await page.goto("/meadow");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await expect
+        .poll(async () => (await fox()).length)
+        .toBe(3);
+      const state = async () =>
+        JSON.parse(
+          (await page.getByTestId("physics-online-state").textContent())!,
+        );
+      const before = await state(),
+        foxBefore = await fox();
+      if (mobile) {
+        const cdp = await context.newCDPSession(page),
+          b = page.getByRole("button", { name: "向前", exact: true });
+        await b.scrollIntoViewIfNeeded();
+        const r = (await b.boundingBox())!;
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }],
+        });
+        await page.waitForTimeout(1800);
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+        await cdp.detach();
+      } else {
+        await page.keyboard.down("w");
+        await page.waitForTimeout(1800);
+        await page.keyboard.up("w");
+      }
+      await page.waitForTimeout(1200);
+      const after = await state(),
+        foxAfter = await fox();
+      expect(
+        Math.hypot(
+          (after.frame.players[0] as { position: { x: number; z: number } })
+            .position.x -
+            before.frame.players[0].position.x,
+          (after.frame.players[0] as { position: { x: number; z: number } })
+            .position.z -
+            before.frame.players[0].position.z,
+        ),
+      ).toBeGreaterThan(2);
+      // The companion keeps up: its own trace moves with the player.
+      expect(Math.abs(foxAfter[1] - foxBefore[1])).toBeGreaterThan(1);
+      expect(Math.abs(foxAfter[0] - after.frame.players[0].position.x)).toBeLessThan(6);
+      await click("小狐狸");
+      const chat = page.getByRole("dialog", { name: "和小狐狸聊天" });
+      await expect(chat).toBeVisible();
+      await chat.locator("input").fill("你去哪儿了？");
+      await page.keyboard.press("Enter");
+      await expect(chat.locator(".npc-chat-log")).toContainText("跟着你呢");
+      await page.screenshot({
+        path: `.local/physics-fox-chat-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      await page.getByRole("button", { name: "结束聊天" }).click();
+      await expect(chat).toHaveCount(0);
+      expect(legacy).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+for (const mobile of [false, true])
   test(`standalone reading and studio keep account drafts and return to the same home (${mobile ? "touch" : "desktop"})`, async ({
     browser,
   }) => {
