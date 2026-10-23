@@ -3399,3 +3399,86 @@ test("studio tasks persist ownership, resume from the account list and cache com
     await new Promise((resolve) => upstream.close(resolve));
   }
 });
+
+test("published places follow account installation and withdrawal without creating a legacy world", async () => {
+  const cookie = await login(),
+    other = await login();
+  const me = ok(await req("GET", "/auth/me", undefined, cookie));
+  const id = `place-${randomUUID().slice(0, 8)}`;
+  const definition = {
+    id,
+    name: "实体花园",
+    tagline: "测试",
+    accent: "#778855",
+    ground: { shape: "disc", size: 60, color: "#aabb88" },
+    sky: { day: "#aabbcc", night: "#123456", stars: 100 },
+  };
+  await pool.query(
+    "INSERT INTO content_items(id,kind,status,latest_version,definition) VALUES($1,'place','published',1,$2)",
+    [id, definition],
+  );
+  await pool.query(
+    "INSERT INTO content_versions(item_id,version,definition) VALUES($1,1,$2)",
+    [id, definition],
+  );
+  try {
+    assert.equal(
+      (await req("GET", "/content/places", undefined, "")).statusCode,
+      401,
+    );
+    assert.equal(
+      ok(await req("GET", "/content/places", undefined, cookie)).places.some(
+        (p) => p.id === id,
+      ),
+      false,
+    );
+    await pool.query(
+      "INSERT INTO island_installs(user_id,item_id,version) VALUES($1,$2,1)",
+      [me.id, id],
+    );
+    assert.equal(
+      ok(await req("GET", "/content/places", undefined, cookie)).places.some(
+        (p) => p.id === id,
+      ),
+      true,
+    );
+    assert.equal(
+      ok(await req("GET", "/content/places", undefined, other)).places.some(
+        (p) => p.id === id,
+      ),
+      false,
+    );
+    await pool.query(
+      "DELETE FROM island_installs WHERE user_id=$1 AND item_id=$2",
+      [me.id, id],
+    );
+    assert.equal(
+      ok(await req("GET", "/content/places", undefined, cookie)).places.some(
+        (p) => p.id === id,
+      ),
+      false,
+    );
+    assert.equal(
+      (
+        await pool.query("SELECT count(*) FROM worlds WHERE owner_id=$1", [
+          me.id,
+        ])
+      ).rows[0].count,
+      "0",
+    );
+    const path = `/place/${id}?world=${randomUUID()}&scene=garden`;
+    assert.equal(appReturnPath(path), path);
+    for (const invalid of [
+      `${path}&t=secret`,
+      `${path}&scene=island`,
+      "/place/a",
+      "/place/%2f%2fevil.test",
+      "/place/quiet?scene=garden",
+    ])
+      assert.equal(appReturnPath(invalid), "/island");
+  } finally {
+    await pool.query("DELETE FROM island_installs WHERE item_id=$1", [id]);
+    await pool.query("DELETE FROM content_versions WHERE item_id=$1", [id]);
+    await pool.query("DELETE FROM content_items WHERE id=$1", [id]);
+  }
+});

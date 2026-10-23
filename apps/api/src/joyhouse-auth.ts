@@ -21,7 +21,7 @@ export function appReturnPath(value: unknown): string {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     const parts = url.pathname.slice(1).split("/");
     const visit = parts[0] === "visit" && parts.length >= 2 && parts.length <= 3 && uuid.test(parts[1]!) && (!parts[2] || physicsSceneKeySchema.safeParse(parts[2]).success);
-    const activity = (parts.length === 1 && ["books", "studio"].includes(parts[0]!)) || (parts.length === 2 && parts[0] === "books" && /^[a-z0-9][a-z0-9:-]{0,99}$/.test(parts[1]!));
+    const activity = (parts.length === 2 && parts[0] === "place" && /^[a-z0-9-]{2,40}$/.test(parts[1]!)) || (parts.length === 1 && ["books", "studio"].includes(parts[0]!)) || (parts.length === 2 && parts[0] === "books" && /^[a-z0-9][a-z0-9:-]{0,99}$/.test(parts[1]!));
     if (activity && value === url.pathname + url.search && !url.hash && new Set(entries.map(([k]) => k)).size === entries.length && entries.every(([k,v]) => k === "world" ? uuid.test(v) : k === "scene" && physicsSceneKeySchema.safeParse(v).success) && (!url.searchParams.has("scene") || url.searchParams.has("world"))) return value;
     const home = (parts.length === 1 && (parts[0] === "worlds" || physicsSceneKeySchema.safeParse(parts[0]).success)) || (parts.length === 2 && parts[0] === "dinosaur" && parts[1] === "explore");
     if ((visit || home) && value === url.pathname + url.search && !url.hash && new Set(entries.map(([k]) => k)).size === entries.length && entries.every(([k,v]) =>

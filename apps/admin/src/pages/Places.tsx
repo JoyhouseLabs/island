@@ -79,7 +79,8 @@ function PlaceList() {
                 </td>
                 <td className="mono">{item.id}</td>
                 <td>
-                  {item.definition.ground.shape} · {item.definition.ground.size}m
+                  {item.definition.ground.shape} · {item.definition.ground.size}
+                  m
                 </td>
                 <td>{item.definition.props.length}</td>
                 <td>
@@ -178,15 +179,23 @@ function PlaceEditor({ id }: { id: string }) {
         r = half * (0.45 + Math.random() * 0.5);
       next.push({
         kind,
-        x: Math.round((place.ground.shape === "disc"
-          ? Math.cos(a) * r
-          : (Math.random() * 2 - 1) * half) * 10) / 10,
-        z: Math.round(Math.sin(a) * r * 10) / 10,
+        x:
+          Math.round(
+            (place.ground.shape === "disc"
+              ? Math.cos(a) * r
+              : (Math.random() * 2 - 1) * half) * 10,
+          ) / 10,
+        z: -Math.abs(Math.round(Math.sin(a) * r * 10) / 10),
         seed: Math.floor(Math.random() * 4294967295),
         scale: 1,
       });
     }
-    set({ props: [...place.props.filter((p) => p.kind !== kind), ...next].slice(0, 60) });
+    set({
+      props: [...place.props.filter((p) => p.kind !== kind), ...next].slice(
+        0,
+        60,
+      ),
+    });
   };
   return (
     <>
@@ -208,12 +217,18 @@ function PlaceEditor({ id }: { id: string }) {
             <button
               className="primary"
               disabled={busy}
-              onClick={() => void act(() => publishPlace(place.id), "已发布新版本。")}
+              onClick={() =>
+                void act(() => publishPlace(place.id), "已发布新版本。")
+              }
             >
               发布
             </button>
           )}
-          <button className="primary" disabled={busy || !place.id} onClick={() => void save()}>
+          <button
+            className="primary"
+            disabled={busy || !place.id}
+            onClick={() => void save()}
+          >
             保存草稿
           </button>
         </div>
@@ -232,15 +247,24 @@ function PlaceEditor({ id }: { id: string }) {
         </label>
         <label>
           名字（玩家可见）
-          <input value={place.name} onChange={(e) => set({ name: e.target.value })} />
+          <input
+            value={place.name}
+            onChange={(e) => set({ name: e.target.value })}
+          />
         </label>
         <label>
           一句话标语
-          <input value={place.tagline} onChange={(e) => set({ tagline: e.target.value })} />
+          <input
+            value={place.tagline}
+            onChange={(e) => set({ tagline: e.target.value })}
+          />
         </label>
         <label>
           英文小标
-          <input value={place.eyebrow} onChange={(e) => set({ eyebrow: e.target.value })} />
+          <input
+            value={place.eyebrow}
+            onChange={(e) => set({ eyebrow: e.target.value })}
+          />
         </label>
         <label>
           主题色
@@ -255,7 +279,9 @@ function PlaceEditor({ id }: { id: string }) {
           <select
             value={place.ground.shape}
             onChange={(e) =>
-              setGround({ shape: e.target.value as PlaceConfig["ground"]["shape"] })
+              setGround({
+                shape: e.target.value as PlaceConfig["ground"]["shape"],
+              })
             }
           >
             <option value="disc">圆形</option>
@@ -349,9 +375,10 @@ function PlaceEditor({ id }: { id: string }) {
           />
         </label>
       </div>
-      <h3>
-        道具（≤60；树/花/长椅沿用主岛渲染，石头/灯/池塘各有造型；动物在「动物」页安放）
-      </h3>
+      <h3>道具（最多 60 件、4 盏灯、1 个池塘）</h3>
+      <p className="muted">
+        物件须完整位于地面内；南侧出生点到回家门的通道必须留空。新物理场景中物件具有实体碰撞，池塘为可踩踏的浅水装饰；动物与采集活动尚待迁入。
+      </p>
       <div className="row-actions">
         <button onClick={() => scatter("tree", 8)}>随机撒 8 棵树</button>
         <button onClick={() => scatter("flower", 10)}>随机撒 10 片花</button>
@@ -380,7 +407,15 @@ function PlaceEditor({ id }: { id: string }) {
           <button
             onClick={() =>
               set({
-                props: [...place.props, { kind: "pond", x: -10, z: 8, scale: 1.2 }],
+                props: [
+                  ...place.props,
+                  {
+                    kind: "pond",
+                    x: -place.ground.size * 0.2,
+                    z: 0,
+                    scale: 1.2,
+                  },
+                ],
               })
             }
           >
@@ -455,7 +490,9 @@ function PlaceEditor({ id }: { id: string }) {
                   min={0.5}
                   max={2}
                   value={prop.scale}
-                  onChange={(e) => setProp(i, { scale: Number(e.target.value) })}
+                  onChange={(e) =>
+                    setProp(i, { scale: Number(e.target.value) })
+                  }
                 />
               </td>
               <td>

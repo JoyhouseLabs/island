@@ -3528,3 +3528,249 @@ for (const mobile of [false, true])
       await context.close();
     }
   });
+
+for (const mobile of [false, true])
+  test(`published places use physical account visits and preserve home return (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const { readFileSync } = await import("node:fs"),
+      { parseEnv } = await import("node:util"),
+      { default: pg } = await import("pg");
+    const databaseUrl =
+      process.env.TEST_DATABASE_URL ??
+      parseEnv(readFileSync(".env", "utf8")).TEST_DATABASE_URL;
+    if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
+      throw Error("isolated test database required");
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { hasTouch: true, isMobile: true } : {}),
+    });
+    const auth = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `place_${randomUUID().slice(0, 12)}` },
+    });
+    expect(auth.ok()).toBe(true);
+    const user = await auth.json(),
+      id = `quiet-${randomUUID().slice(0, 8)}`,
+      audioId = randomUUID();
+    const definition = {
+      id,
+      name: "风铃小天地",
+      tagline: "走到树下，听一阵风",
+      eyebrow: "A QUIET CORNER",
+      accent: "#6f8d63",
+      ground: { shape: mobile ? "square" : "disc", size: 40, color: "#a8b58c" },
+      sky: { day: "#c5d5bb", night: "#172d39", stars: 300 },
+      ambience: { assetId: audioId, volume: 0.2 },
+      props: [
+        { kind: "bench", x: -3, z: -1 },
+        { kind: "tree", x: -7, z: -6 },
+        { kind: "tree", x: 8, z: -9 },
+        { kind: "rock", x: 7, z: 2 },
+        { kind: "pond", x: 1, z: -10 },
+        { kind: "lamp", x: -8, z: 5 },
+        { kind: "flower", x: -5, z: 4 },
+      ],
+    };
+    const page = await context.newPage(),
+      errors: string[] = [],
+      legacy: string[] = [];
+    await page.addInitScript(() => {
+      const w = window as typeof window & { __placeAudio: AudioContext[] };
+      w.__placeAudio = [];
+      const Base = window.AudioContext;
+      window.AudioContext = class extends Base {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          w.__placeAudio.push(this);
+        }
+      };
+    });
+    const wav = Buffer.alloc(44 + 1600);
+    wav.write("RIFF", 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write("WAVEfmt ", 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24);
+    wav.writeUInt32LE(16000, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write("data", 36);
+    wav.writeUInt32LE(1600, 40);
+    await page.route(`**/api/content/asset/${audioId}`, (r) =>
+      r.fulfill({ contentType: "audio/wav", body: wav }),
+    );
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+    });
+    try {
+      await pool.query(
+        "INSERT INTO content_items(id,kind,status,latest_version,definition) VALUES($1,'place','published',1,$2)",
+        [id, definition],
+      );
+      await pool.query(
+        "INSERT INTO content_versions(item_id,version,definition) VALUES($1,1,$2)",
+        [id, definition],
+      );
+      await pool.query(
+        "INSERT INTO island_installs(user_id,item_id,version) VALUES($1,$2,1)",
+        [user.id, id],
+      );
+      await page.goto("/garden");
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      const home = await context.request.post("/api/physics/home", {
+        headers: { origin: "http://127.0.0.1:5207" },
+        data: {},
+      });
+      expect(home.ok()).toBe(true);
+      const world = (await home.json()).id;
+      await page.getByText("我的小天地", { exact: true }).click();
+      await page
+        .getByRole("button", { name: "风铃小天地", exact: true })
+        .click();
+      await expect(page).toHaveURL(
+        new RegExp(`/place/${id}\\?world=${world}&scene=garden$`),
+      );
+      await expect(
+        page.getByRole("heading", { name: "风铃小天地" }),
+      ).toBeVisible();
+      const canvas = page.locator("canvas"),
+        position = async () =>
+          JSON.parse((await canvas.getAttribute("data-position"))!);
+      await expect(canvas).toHaveAttribute("data-grounded", "true");
+      expect(
+        Number(await canvas.getAttribute("data-physics-colliders")),
+      ).toBeGreaterThan(12);
+      const start = await position();
+      if (mobile) {
+        const cdp = await context.newCDPSession(page),
+          b = page.getByRole("button", { name: "向前", exact: true });
+        await b.scrollIntoViewIfNeeded();
+        const rect = (await b.boundingBox())!;
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [
+            { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 },
+          ],
+        });
+        await expect
+          .poll(async () =>
+            Math.hypot(
+              (await position()).x - start.x,
+              (await position()).z - start.z,
+            ),
+          )
+          .toBeGreaterThan(1);
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchCancel",
+          touchPoints: [],
+        });
+        const stopped = await position();
+        await page.waitForTimeout(350);
+        expect(
+          Math.hypot(
+            (await position()).x - stopped.x,
+            (await position()).z - stopped.z,
+          ),
+        ).toBeLessThan(0.2);
+      } else {
+        await page.keyboard.down("w");
+        await expect
+          .poll(async () => (await position()).z)
+          .toBeLessThan(start.z - 1);
+        await page.keyboard.up("w");
+        await page.keyboard.press("Space");
+        await expect
+          .poll(async () => (await position()).y, { intervals: [20] })
+          .toBeGreaterThan(1.1);
+      }
+      await page.getByRole("button", { name: "回到入口", exact: true }).click();
+      await expect.poll(async () => (await position()).z).toBeCloseTo(10, 1);
+      await page.getByRole("button", { name: "看看夜晚", exact: true }).click();
+      await expect(
+        page.getByRole("button", { name: "看看白天", exact: true }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "听听环境声", exact: true })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "关闭环境声", exact: true }),
+      ).toBeEnabled();
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (
+                window as typeof window & { __placeAudio: AudioContext[] }
+              ).__placeAudio.at(-1)?.state,
+          ),
+        )
+        .toBe("running");
+      await page
+        .getByRole("button", { name: "关闭环境声", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "听听环境声", exact: true })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "关闭环境声", exact: true }),
+      ).toBeEnabled();
+      await page.screenshot({
+        path: `.local/physics-place-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await page.getByRole("link", { name: "返回家园", exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/garden\\?world=${world}$`));
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      expect(
+        await page.evaluate(() =>
+          (
+            window as typeof window & { __placeAudio: AudioContext[] }
+          ).__placeAudio.every((ctx) => ctx.state === "closed"),
+        ),
+      ).toBe(true);
+      await page.goBack();
+      await expect(
+        page.getByRole("heading", { name: "风铃小天地" }),
+      ).toBeVisible();
+      await pool.query(
+        "DELETE FROM island_installs WHERE user_id=$1 AND item_id=$2",
+        [user.id, id],
+      );
+      await page.reload();
+      await expect(page.getByRole("alert")).toContainText("尚未安装");
+      await expect(canvas).toHaveCount(0);
+      const outsider = await context.request.post("/api/auth/development", {
+        headers: { origin: "http://127.0.0.1:5207" },
+        data: { name: `place_other_${randomUUID().slice(0, 10)}` },
+      });
+      expect(outsider.ok()).toBe(true);
+      await page.reload();
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(canvas).toHaveCount(0);
+      expect(legacy).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+      await pool.query("DELETE FROM island_installs WHERE item_id=$1", [id]);
+      await pool.query("DELETE FROM content_versions WHERE item_id=$1", [id]);
+      await pool.query("DELETE FROM content_items WHERE id=$1", [id]);
+      await pool.end();
+    }
+  });
