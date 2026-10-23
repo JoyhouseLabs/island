@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "codex/**"]
   pull_request:
 
 jobs:
@@ -80,7 +80,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: 创建测试库
-        run: node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
+        run: |
+          node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm assets:prepare
       - run: pnpm test:integration
       - run: pnpm exec playwright install --with-deps chrome
@@ -130,7 +131,8 @@ jobs:
       - run: pnpm build:shared
       - run: pnpm --filter @island/api build
       - name: 创建独立浏览器测试库
-        run: node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
+        run: |
+          node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm assets:prepare
       - run: pnpm db:migrate
       - run: pnpm exec playwright install --with-deps chrome
