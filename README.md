@@ -106,6 +106,8 @@ Credit 初始为零，与成长星星独立。支持微信 Native 扫码充值�
 
 ## 验证与结构
 
+GitHub CI 在 `main`、`codex/**` 分支推送及拉取请求时运行，分为基础检查、离线物理、数据库与在线物理、通用浏览器四组。CI 使用工作流中的独立测试数据库变量；测试所需功能开关和端口由测试配置显式提供，不依赖开发者本机 `.env`。修改工作流后先用 `pnpm exec prettier .github/workflows/ci.yml --check` 检查 YAML；云端任务全部结束后才能确认 CI 通过。
+
 ```bash
 pnpm typecheck
 pnpm test

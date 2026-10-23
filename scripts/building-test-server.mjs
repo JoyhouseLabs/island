@@ -10,6 +10,9 @@ const pool = new pg.Pool({ connectionString: databaseUrl });
 await migrateTestDatabase(pool);
 await pool.end();
 process.env.BUILDING_ENABLED = "true";
+// The shared browser suite also exercises learning and training.
+process.env.LEARNING_ENABLED = "true";
+process.env.ADAPTIVE_LEARNING_ENABLED = "true";
 const app = await createApplication({
   databaseUrl,
   origin,

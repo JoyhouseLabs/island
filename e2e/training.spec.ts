@@ -1,8 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
-const origin = "http://127.0.0.1:5202";
+const origin = () => new URL(test.info().project.use.baseURL!).origin;
 async function login(page: Page) {
   const r = await page.request.post("/api/auth/development", {
-    headers: { origin },
+    headers: { origin: origin() },
     data: { name: `train_ui_${Date.now()}` },
   });
   expect(r.status()).toBe(201);
@@ -233,7 +233,7 @@ test("local/cloud conflict requires an explicit choice and preserves both versio
   await explanation.fill("本机：我在观察圆形底面。");
   const cloud = await (await page.request.get(path)).json();
   const save = await page.request.put(`${path}/draft`, {
-    headers: { origin },
+    headers: { origin: origin() },
     data: {
       revision: cloud.revision,
       answer: { choices: {}, explanation: "云端：另一次编辑。" },
@@ -283,7 +283,7 @@ test("local/cloud conflict requires an explicit choice and preserves both versio
   expect(
     (
       await page.request.put(`${path}/draft`, {
-        headers: { origin },
+        headers: { origin: origin() },
         data: {
           revision: latest.revision,
           answer: { choices: {}, explanation: "最终云端内容" },

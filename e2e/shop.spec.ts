@@ -1,10 +1,13 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import pg from "pg";
-const env = parseEnv(readFileSync(".env", "utf8")),
-  url = env.TEST_DATABASE_URL;
+const url =
+  process.env.TEST_DATABASE_URL ??
+  (existsSync(".env")
+    ? parseEnv(readFileSync(".env", "utf8")).TEST_DATABASE_URL
+    : undefined);
 if (!url || !new URL(url).pathname.endsWith("_test"))
   throw Error("test db required");
 for (const mobile of [false, true])
