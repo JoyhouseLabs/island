@@ -95,24 +95,25 @@ export class InventoryService {
 
   async forageAvailability(
     userId: string,
-    sceneId: string,
+    scope: ForageScope,
     spots: PhysicsForageSpot[],
   ) {
     this.limit(userId);
-    const rows = (
-      await this.db.pool.query(
-        `SELECT DISTINCT ON (spot_id) spot_id,claim_id,ready_at FROM physics_forage_claims
-       WHERE user_id=$1 AND scene_id=$2 ORDER BY spot_id,picked_at DESC`,
-        [userId, sceneId],
-      )
-    ).rows;
+    const claims = forageClaims(scope),
+      rows = (
+        await this.db.pool.query(
+          `SELECT DISTINCT ON (spot_id) spot_id,claim_id,ready_at FROM ${claims.table}
+       WHERE user_id=$1 AND ${claims.column}=$2 ORDER BY spot_id,picked_at DESC`,
+          [userId, scope.id],
+        )
+      ).rows;
     return {
       serverTime: Date.now(),
       spots: spots.map((spot) => {
         const prior = rows.find((r) => r.spot_id === spot.id);
         return {
           ...spot,
-          claimId: forageClaimId(userId, sceneId, spot.id, prior?.claim_id),
+          claimId: forageClaimId(userId, scope.id, spot.id, prior?.claim_id),
           readyAt: prior ? new Date(prior.ready_at).getTime() : 0,
         };
       }),
@@ -121,22 +122,23 @@ export class InventoryService {
 
   async collectForage(
     userId: string,
-    sceneId: string,
+    scope: ForageScope,
     spotId: string,
     claimId: string,
     verify: () => Promise<PhysicsForageSpot>,
   ) {
     this.limit(userId);
+    const claims = forageClaims(scope);
     return this.db.transaction(async (c) => {
       await this.lock(c, userId);
       const prior = (
         await c.query(
-          "SELECT * FROM physics_forage_claims WHERE user_id=$1 AND claim_id=$2",
+          `SELECT * FROM ${claims.table} WHERE user_id=$1 AND claim_id=$2`,
           [userId, claimId],
         )
       ).rows[0];
       if (prior) {
-        if (prior.scene_id !== sceneId || prior.spot_id !== spotId)
+        if (prior[claims.column] !== scope.id || prior.spot_id !== spotId)
           throw new ApiError(
             409,
             "IDEMPOTENCY_KEY_REUSED",
@@ -149,11 +151,11 @@ export class InventoryService {
       }
       const latest = (
         await c.query(
-          "SELECT claim_id,ready_at FROM physics_forage_claims WHERE user_id=$1 AND scene_id=$2 AND spot_id=$3 ORDER BY picked_at DESC LIMIT 1",
-          [userId, sceneId, spotId],
+          `SELECT claim_id,ready_at FROM ${claims.table} WHERE user_id=$1 AND ${claims.column}=$2 AND spot_id=$3 ORDER BY picked_at DESC LIMIT 1`,
+          [userId, scope.id, spotId],
         )
       ).rows[0];
-      if (claimId !== forageClaimId(userId, sceneId, spotId, latest?.claim_id))
+      if (claimId !== forageClaimId(userId, scope.id, spotId, latest?.claim_id))
         throw new ApiError(
           409,
           "FORAGE_CHANGED",
@@ -171,8 +173,8 @@ export class InventoryService {
         itemId: spot.kind,
       });
       await c.query(
-        "INSERT INTO physics_forage_claims(user_id,claim_id,scene_id,spot_id,item_id,ready_at) VALUES($1,$2,$3,$4,$5,$6)",
-        [userId, claimId, sceneId, spotId, spot.kind, new Date(readyAt)],
+        `INSERT INTO ${claims.table}(user_id,claim_id,${claims.column},spot_id,item_id,ready_at) VALUES($1,$2,$3,$4,$5,$6)`,
+        [userId, claimId, scope.id, spotId, spot.kind, new Date(readyAt)],
       );
       return { itemId: spot.kind, readyAt };
     });
@@ -377,6 +379,19 @@ export class InventoryService {
         [userId, itemId, quantity],
       );
   }
+}
+
+/** Forage receipts live per scope: physics scenes in their own table, published
+ * places beside the content they belong to. Identifiers come from this fixed
+ * whitelist, never from request input. */
+export type ForageScope =
+  | { kind: "scene"; id: string }
+  | { kind: "place"; id: string };
+
+function forageClaims(scope: ForageScope) {
+  return scope.kind === "scene"
+    ? { table: "physics_forage_claims", column: "scene_id" }
+    : { table: "physics_place_forage_claims", column: "place_id" };
 }
 
 // The next offer is stable across tabs/reloads; a lost response cannot create a new pickup.

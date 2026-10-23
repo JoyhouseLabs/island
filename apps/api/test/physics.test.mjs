@@ -3497,6 +3497,190 @@ test("published places follow account installation and withdrawal without creati
   }
 });
 
+test("published place forage uses the server spot catalog with cooldowns, receipts and installed cards", async () => {
+  owner = await login();
+  const me = ok(await req("GET", "/auth/me")),
+    outsider = await login();
+  const id = `field-${randomUUID().slice(0, 8)}`,
+    cardId = `card-${randomUUID().slice(0, 8)}`,
+    previousCards = process.env.KNOWLEDGE_CARDS_ENABLED;
+  const definition = {
+    id,
+    name: "拾取小天地",
+    tagline: "走到树下捡点小物件",
+    eyebrow: "A FIELD DAY",
+    accent: "#778855",
+    ground: { shape: "disc", size: 40, color: "#aabb88" },
+    sky: { day: "#aabbcc", night: "#123456", stars: 100 },
+    props: [
+      { kind: "tree", x: -7, z: -6, scale: 1 },
+      { kind: "pond", x: 1, z: -10, scale: 1 },
+    ],
+  };
+  const path = `/physics/activities/places/${id}/forage`;
+  try {
+    assert.equal(
+      (await req("GET", `${path}?accountId=${me.id}`)).statusCode,
+      404,
+    );
+    for (const [sql, args] of [
+      [
+        "INSERT INTO content_items(id,kind,status,latest_version,definition) VALUES($1,'place','published',1,$2)",
+        [id, definition],
+      ],
+      [
+        "INSERT INTO content_versions(item_id,version,definition) VALUES($1,1,$2)",
+        [id, definition],
+      ],
+      ["INSERT INTO island_installs(user_id,item_id,version) VALUES($1,$2,1)", [me.id, id]],
+    ])
+      await pool.query(sql, args);
+    const offers = ok(await req("GET", `${path}?accountId=${me.id}`));
+    assert.ok(offers.spots.length > 0);
+    assert.ok(
+      offers.spots.every(
+        (s) => s.readyAt === 0 && s.claimId && /^place-\d+$/.test(s.id),
+      ),
+    );
+    for (const kind of offers.spots.map((s) => s.kind))
+      assert.ok(["petal", "pebble", "pinecone", "shell"].includes(kind));
+    assert.deepEqual(
+      ok(await req("GET", `${path}?accountId=${me.id}`)).spots,
+      offers.spots,
+    );
+    assert.equal(
+      (await req("GET", `${path}?accountId=${randomUUID()}`)).statusCode,
+      409,
+    );
+    const target = offers.spots[0],
+      claim = { accountId: me.id, spotId: target.id, claimId: target.claimId };
+    // A spot outside the catalog breaks the claim chain first; only a fully
+    // self-derived receipt would reach the catalog check.
+    assert.equal(
+      (await req("POST", path, { ...claim, spotId: "forged" })).json().error
+        .code,
+      "FORAGE_CHANGED",
+    );
+    assert.equal(
+      (await req("POST", path, { ...claim, claimId: randomUUID() })).json()
+        .error.code,
+      "FORAGE_CHANGED",
+    );
+    assert.equal(
+      (await req("POST", path, claim, outsider)).statusCode,
+      409,
+    );
+    const receipt = ok(await req("POST", path, claim));
+    assert.equal(receipt.itemId, target.kind);
+    assert.ok(receipt.readyAt > Date.now() + 170000);
+    const count = () =>
+      req("GET", "/inventory").then((r) => ok(r).collected[target.kind]);
+    assert.equal(await count(), 1);
+    assert.deepEqual(ok(await req("POST", path, claim)), receipt);
+    assert.equal(await count(), 1);
+    const next = ok(await req("GET", `${path}?accountId=${me.id}`)).spots.find(
+      (s) => s.id === target.id,
+    );
+    assert.notEqual(next.claimId, target.claimId);
+    assert.ok(next.readyAt > Date.now() + 150000);
+    assert.equal(
+      (await req("POST", path, { ...claim, claimId: next.claimId })).json()
+        .error.code,
+      "FORAGE_COOLDOWN",
+    );
+    await pool.query(
+      "UPDATE physics_place_forage_claims SET ready_at=now()-interval '1 second' WHERE user_id=$1 AND place_id=$2",
+      [me.id, id],
+    );
+    const second = ok(
+      await req("POST", path, { ...claim, claimId: next.claimId }),
+    );
+    assert.equal(second.itemId, receipt.itemId);
+    assert.equal(await count(), 2);
+    const sceneClaims = await pool.query(
+      "SELECT count(*) FROM physics_forage_claims WHERE user_id=$1",
+      [me.id],
+    );
+    assert.equal(sceneClaims.rows[0].count, "0");
+    process.env.KNOWLEDGE_CARDS_ENABLED = "true";
+    const card = {
+      id: cardId,
+      subject: "forage:petal",
+      title: "岛主的田野图鉴",
+      subtitle: "自定义图鉴",
+      taxa: { phylum: "", class: "", order: "", family: "" },
+      facts: [],
+      look: "看看花瓣的纹路。",
+    };
+    await pool.query(
+      "INSERT INTO content_items(id,kind,status,latest_version,definition) VALUES($1,'card','published',1,$2)",
+      [cardId, card],
+    );
+    await pool.query(
+      "INSERT INTO content_versions(item_id,version,definition) VALUES($1,1,$2)",
+      [cardId, card],
+    );
+    await pool.query(
+      "INSERT INTO island_installs(user_id,item_id,version) VALUES($1,$2,1)",
+      [me.id, cardId],
+    );
+    const cards = ok(
+      await req("GET", `/physics/activities/places/${id}/cards?accountId=${me.id}`),
+    );
+    assert.equal(cards.cards.find((c) => c.id === cardId).title, card.title);
+    assert.equal(
+      (
+        await req(
+          "GET",
+          `/physics/activities/places/${id}/cards?accountId=${randomUUID()}`,
+        )
+      ).statusCode,
+      409,
+    );
+    const stranger = ok(await req("GET", "/auth/me", undefined, outsider));
+    assert.equal(
+      (
+        await req(
+          "GET",
+          `/physics/activities/places/${id}/cards?accountId=${stranger.id}`,
+          undefined,
+          outsider,
+        )
+      ).statusCode,
+      404,
+    );
+    process.env.KNOWLEDGE_CARDS_ENABLED = "false";
+    assert.equal(
+      (
+        await req(
+          "GET",
+          `/physics/activities/places/${id}/cards?accountId=${me.id}`,
+        )
+      ).statusCode,
+      403,
+    );
+    await pool.query(
+      "DELETE FROM island_installs WHERE user_id=$1 AND item_id=$2",
+      [me.id, id],
+    );
+    assert.equal(
+      (await req("GET", `${path}?accountId=${me.id}`)).statusCode,
+      404,
+    );
+    assert.equal(
+      (await req("POST", path, { ...claim, claimId: next.claimId })).statusCode,
+      404,
+    );
+  } finally {
+    process.env.KNOWLEDGE_CARDS_ENABLED = previousCards;
+    for (const item of [id, cardId]) {
+      await pool.query("DELETE FROM island_installs WHERE item_id=$1", [item]);
+      await pool.query("DELETE FROM content_versions WHERE item_id=$1", [item]);
+      await pool.query("DELETE FROM content_items WHERE id=$1", [item]);
+    }
+  }
+});
+
 test("account inventory retains receipts beyond 20 actions, binds keys and rejects unsupported client rewards", async () => {
   const cookie = await login(),
     user = ok(await req("GET", "/auth/me", undefined, cookie));

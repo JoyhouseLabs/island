@@ -992,7 +992,7 @@ export class PhysicsRooms {
         const claim = collectForageSchema.parse(input);
         return this.inventory.collectForage(
           session.user.id,
-          sceneId,
+          { kind: "scene", id: sceneId },
           claim.spotId,
           claim.claimId,
           async () => {
@@ -1015,7 +1015,11 @@ export class PhysicsRooms {
         roomId: sceneId,
         playerId: conn.id,
       })) as PhysicsForageSpot[];
-      return this.inventory.forageAvailability(session.user.id, sceneId, spots);
+      return this.inventory.forageAvailability(
+        session.user.id,
+        { kind: "scene", id: sceneId },
+        spots,
+      );
     });
   }
   async importBundle(req: FastifyRequest, sceneId: string, input: unknown) {

@@ -3793,6 +3793,235 @@ for (const mobile of [false, true])
   });
 
 for (const mobile of [false, true])
+  test(`published place forage collects on foot into account receipts (${mobile ? "touch" : "desktop"})`, async ({
+    browser,
+  }) => {
+    const { readFileSync } = await import("node:fs"),
+      { parseEnv } = await import("node:util"),
+      { default: pg } = await import("pg");
+    const databaseUrl =
+      process.env.TEST_DATABASE_URL ??
+      parseEnv(readFileSync(".env", "utf8")).TEST_DATABASE_URL;
+    if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
+      throw Error("isolated test database required");
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const context = await browser.newContext({
+      baseURL: "http://127.0.0.1:5207",
+      viewport: mobile
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 1000 },
+      ...(mobile ? { hasTouch: true, isMobile: true } : {}),
+    });
+    const auth = await context.request.post("/api/auth/development", {
+      headers: { origin: "http://127.0.0.1:5207" },
+      data: { name: `find_place_${randomUUID().slice(0, 12)}` },
+    });
+    expect(auth.ok()).toBe(true);
+    const user = await auth.json(),
+      id = `field-${randomUUID().slice(0, 8)}`;
+    const definition = {
+      id,
+      name: "拾取小天地",
+      tagline: "走到空地上捡点小物件",
+      eyebrow: "A FIELD DAY",
+      accent: "#778855",
+      ground: { shape: "disc", size: 44, color: "#a8b58c" },
+      sky: { day: "#c5d5bb", night: "#172d39", stars: 300 },
+      props: [],
+    };
+    const page = await context.newPage(),
+      errors: string[] = [],
+      legacy: string[] = [];
+    await page.addInitScript(() => {
+      const w = window as typeof window & { __placeAudio: AudioContext[] };
+      w.__placeAudio = [];
+      const Base = window.AudioContext;
+      window.AudioContext = class extends Base {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          w.__placeAudio.push(this);
+        }
+      };
+    });
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (/\/api\/worlds(?:\/|\?|$)/.test(r.url())) legacy.push(r.url());
+    });
+    try {
+      for (const [sql, args] of [
+        [
+          "INSERT INTO content_items(id,kind,status,latest_version,definition) VALUES($1,'place','published',1,$2)",
+          [id, definition],
+        ],
+        [
+          "INSERT INTO content_versions(item_id,version,definition) VALUES($1,1,$2)",
+          [id, definition],
+        ],
+        [
+          "INSERT INTO island_installs(user_id,item_id,version) VALUES($1,$2,1)",
+          [user.id, id],
+        ],
+      ] as [string, unknown[]][])
+        await pool.query(sql, args);
+      const home = await context.request.post("/api/physics/home", {
+        headers: { origin: "http://127.0.0.1:5207" },
+        data: {},
+      });
+      expect(home.ok()).toBe(true);
+      const world = (await home.json()).id;
+      // The activity session requires an opened scene of the visitor's own
+      // world, so open the garden first like the in-product entry does.
+      await page.goto(`/garden?world=${world}`);
+      await expect(page.getByTestId("physics-online-status")).toHaveText(
+        "在线 · 1 人",
+      );
+      await page.goto(`/place/${id}?world=${world}&scene=garden`);
+      await expect(
+        page.getByRole("heading", { name: "拾取小天地" }),
+      ).toBeVisible();
+      const canvas = page.locator("canvas"),
+        position = async () =>
+          JSON.parse((await canvas.getAttribute("data-position"))!);
+      await expect(canvas).toHaveAttribute("data-grounded", "true");
+      const offers = async () =>
+        (
+          await context.request.get(
+            `/api/physics/activities/places/${id}/forage?accountId=${user.id}`,
+          )
+        ).json();
+      const available = await offers();
+      expect(available.spots.length).toBeGreaterThan(0);
+      const target = available.spots.sort(
+        (a: any, b: any) =>
+          Math.hypot(a.position.x, a.position.z - 11) -
+          Math.hypot(b.position.x, b.position.z - 11),
+      )[0];
+      await page
+        .getByRole("button", { name: "拾取提示音", exact: true })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "关闭拾取提示音", exact: true }),
+      ).toBeEnabled();
+      const session = mobile ? await context.newCDPSession(page) : null;
+      if (!mobile)
+        // Move focus off the sound button so WASD reaches the page; a corner
+        // click cannot hit a forage spot.
+        await canvas.click({ position: { x: 12, y: 12 } });
+      const buttons: Record<string, string> = {
+        w: "向前",
+        s: "向后",
+        a: "向左",
+        d: "向右",
+      };
+      let held = "";
+      const release = async () => {
+        if (!held) return;
+        if (session)
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+        else await page.keyboard.up(held);
+        held = "";
+      };
+      const begin = Date.now();
+      try {
+        while (Date.now() - begin < 30000) {
+          const p = await position(),
+            dx = target.position.x - p.x,
+            dz = target.position.z - p.z;
+          if (Math.hypot(dx, dz) < 0.65) break;
+          // The follow camera keeps its initial (10, 16) offset; project the
+          // target into that fixed frame.
+          const forward = -10 * dx - 16 * dz,
+            right = 16 * dx - 10 * dz;
+          const key =
+            Math.abs(forward) > Math.abs(right)
+              ? forward > 0
+                ? "w"
+                : "s"
+              : right > 0
+                ? "d"
+                : "a";
+          if (key !== held) {
+            await release();
+            if (session) {
+              const button = page.getByRole("button", {
+                name: buttons[key],
+                exact: true,
+              });
+              await button.scrollIntoViewIfNeeded();
+              const box = (await button.boundingBox())!;
+              await session.send("Input.dispatchTouchEvent", {
+                type: "touchStart",
+                touchPoints: [
+                  { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+                ],
+              });
+            } else await page.keyboard.down(key);
+            held = key;
+          }
+          await page.waitForTimeout(120);
+        }
+      } finally {
+        await release();
+        await session?.detach();
+      }
+      const inventory = async () =>
+        (
+          await context.request.get(`/api/inventory?accountId=${user.id}`)
+        ).json();
+      await expect
+        .poll(async () => (await inventory()).collected[target.kind] ?? 0, {
+          timeout: 8000,
+        })
+        .toBeGreaterThan(0);
+      await expect(page.getByTestId("forage-message")).toContainText(
+        "已放入背包",
+      );
+      const after = await offers(),
+        cooled = after.spots.find((s: any) => s.id === target.id);
+      expect(cooled.readyAt).toBeGreaterThan(Date.now() + 150000);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (
+                window as typeof window & { __placeAudio: AudioContext[] }
+              ).__placeAudio.at(-1)?.state,
+          ),
+        )
+        .toBe("running");
+      const cards = await context.request.get(
+        `/api/physics/activities/places/${id}/cards?accountId=${user.id}`,
+      );
+      expect(cards.ok()).toBe(true);
+      expect(
+        (await cards.json()).cards.some(
+          (c: any) => c.subject === `forage:${target.kind}`,
+        ),
+      ).toBe(true);
+      await page.reload();
+      await expect(canvas).toHaveAttribute("data-grounded", "true");
+      expect(
+        (await offers()).spots.find((s: any) => s.id === target.id).readyAt,
+      ).toBe(cooled.readyAt);
+      await page.screenshot({
+        path: `.local/physics-place-forage-${mobile ? "touch" : "desktop"}.png`,
+        fullPage: true,
+      });
+      expect(legacy).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+      await pool.query("DELETE FROM island_installs WHERE item_id=$1", [id]);
+      await pool.query("DELETE FROM content_versions WHERE item_id=$1", [id]);
+      await pool.query("DELETE FROM content_items WHERE id=$1", [id]);
+      await pool.end();
+    }
+  });
+
+for (const mobile of [false, true])
   test(`account backpack records trusted play, recovers purchases and isolates offline tabs (${mobile ? "touch" : "desktop"})`, async ({
     browser,
   }) => {
