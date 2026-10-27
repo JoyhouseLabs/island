@@ -1,5 +1,5 @@
 import { Inject, Injectable, type OnModuleDestroy } from "@nestjs/common";
-import { pg, drizzle, type PoolClient } from "@island/database";
+import { pg, type PoolClient } from "@island/database";
 import { CONFIG, type Config } from "./config.js";
 export type AccessChange =
   | { kind: "session"; id: string; expiresAt?: string | null }
@@ -10,7 +10,6 @@ export type AccessChange =
 @Injectable()
 export class Database implements OnModuleDestroy {
   readonly pool;
-  readonly orm;
   realtimeReady = false;
   private listener: PoolClient | null = null;
   private stopping = false;
@@ -22,7 +21,6 @@ export class Database implements OnModuleDestroy {
       max: 10,
       connectionTimeoutMillis: 5000,
     });
-    this.orm = drizzle(this.pool);
   }
   onAccessChange(listener: (event: AccessChange) => void) {
     this.accessListeners.add(listener);

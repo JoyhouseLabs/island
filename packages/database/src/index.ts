@@ -16,6 +16,11 @@ import {
   primaryKey,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+// Type reference only: the API talks to PostgreSQL through hand-written SQL
+// (apps/api queries + packages/database/migrations/*.sql). These pgTable
+// definitions document the schema shape for readers and are NOT kept in
+// lock-step with migrations automatically — the .sql files are the source
+// of truth for what actually exists in the database.
 export { drizzle } from "drizzle-orm/node-postgres";
 export { sql, eq, and, gt, desc } from "drizzle-orm";
 export { default as pg } from "pg";

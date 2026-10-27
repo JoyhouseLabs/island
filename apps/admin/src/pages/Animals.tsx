@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { AnimalConfig } from "@island/contracts";
-import { contentSceneSchema } from "@island/contracts";
+import { SPECIES, contentSceneSchema, speciesLabels } from "@island/contracts";
 import {
   listAnimals,
   listAssets,
@@ -214,10 +214,11 @@ function AnimalEditor({ id }: { id: string }) {
               set({ species: e.target.value as AnimalConfig["species"] })
             }
           >
-            <option value="fox">狐狸</option>
-            <option value="panda">熊猫</option>
-            <option value="giraffe">长颈鹿</option>
-            <option value="wolf">狼</option>
+            {SPECIES.map((s) => (
+              <option key={s} value={s}>
+                {speciesLabels[s]}
+              </option>
+            ))}
             <option value="custom">自定义模型</option>
           </select>
         </label>

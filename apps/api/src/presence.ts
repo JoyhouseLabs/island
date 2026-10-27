@@ -20,7 +20,13 @@ interface RoomConn {
   avatar: AvatarWire;
   /** The island's owner: the only connection whose agent frames relay. */
   host: boolean;
+  /** Physics visitor share token, when the room allows token access. */
   token?: string;
+  /** Authenticated user id, for eviction on logout or revocation. */
+  user: string;
+  /** The island_session cookie value presented at handshake, for eviction
+   *  when that exact session is deleted (other devices survive). */
+  session: string | null;
   socket: WebSocket;
   /** Last reported pose: replayed for late joiners, who would otherwise
    *  miss the one frame a standing-still player ever sends. */
@@ -75,6 +81,19 @@ export class RoomRegistry {
       host: c.host,
     }));
   }
+  /** Close every connection matching pred. The socket close event runs
+   *  each connection's own cleanup (leave broadcast), so eviction stays
+   *  symmetric with a client-initiated disconnect. */
+  evict(
+    pred: (room: string, conn: RoomConn) => boolean,
+    code: number,
+    reason: string,
+  ) {
+    for (const [room, map] of this.rooms)
+      for (const conn of map.values())
+        if (pred(room, conn) && conn.socket.readyState === conn.socket.OPEN)
+          conn.socket.close(code, reason);
+  }
 }
 
 export interface PresenceDeps {
@@ -82,6 +101,11 @@ export interface PresenceDeps {
   auth: AuthService;
   config: Config;
 }
+
+/** The session cookie's value from a raw Cookie header (name kept in sync
+ *  with auth.ts; not imported from there to avoid a module cycle). */
+const sessionOf = (header: string | undefined) =>
+  header?.match(/(?:^|;\s*)island_session=([^;]*)/)?.[1] ?? null;
 
 /** Nest-side handle on this app instance's rooms: REST handlers push
  *  world-change notices through it. One hub per application, so multiple
@@ -113,6 +137,26 @@ export class PresenceHub {
       scene,
       revision,
     });
+  }
+  /** Sharing was turned off (or the token rotated): every visitor in every
+   *  scene of this parent world loses realtime access at once. The owner
+   *  keeps their connections. `worldId` is the canonical database uuid. */
+  evictVisitors(worldId: string) {
+    this.registry?.evict(
+      (room, conn) => room.startsWith(`${worldId}:`) && !conn.host,
+      4403,
+      "SHARING_DISABLED",
+    );
+  }
+  /** A session was deleted (logout): close exactly the connections that
+   *  authenticated with it. Argument is the cookie VALUE, as delivered by
+   *  fastify's req.cookies. */
+  evictSession(sessionValue: string) {
+    this.registry?.evict(
+      (_room, conn) => conn.session === sessionValue,
+      4401,
+      "SESSION_ENDED",
+    );
   }
 }
 
@@ -283,13 +327,16 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
         return close(4401, "UNAUTHENTICATED");
       }
       const q = req.query as Record<string, unknown>;
+      const rawWorld = typeof q.world === "string" ? q.world : "";
+      const rawScene = typeof q.scene === "string" ? q.scene : "";
+      const rawToken = typeof q.t === "string" ? q.t : undefined;
       try {
         const resolved = await resolveRoom(
           deps,
-          typeof q.world === "string" ? q.world : "",
-          typeof q.scene === "string" ? q.scene : "",
+          rawWorld,
+          rawScene,
           user.id,
-          typeof q.t === "string" ? q.t : undefined,
+          rawToken,
         );
         room = resolved.room;
         isHost = resolved.host;
@@ -336,10 +383,32 @@ export function registerPresence(fastify: FastifyInstance, deps: PresenceDeps) {
         ...hello,
         host: isHost,
         token: typeof q.t === "string" ? q.t : undefined,
+        user: user.id,
+        session: sessionOf(req.headers.cookie),
         socket,
         lastPos: null,
       };
       registry.join(room, conn);
+      // Permission safety net: the handshake checked access once, and REST
+      // revocations evict connected sockets immediately — but a session
+      // deleted by other means, an expired token or a missed notice would
+      // otherwise keep an authorised-at-join connection alive forever.
+      // Re-running both checks every 30s bounds that window.
+      const recheck = setInterval(() => {
+        void (async () => {
+          try {
+            await deps.auth.current(req);
+            await resolveRoom(deps, rawWorld, rawScene, user.id, rawToken);
+          } catch (e) {
+            if (e instanceof ApiError) {
+              const body = e.getResponse() as { error?: { code?: string } };
+              close(e.getStatus(), body.error?.code ?? "PRESENCE_DENIED");
+            } else close(4401, "SESSION_ENDED");
+            clearInterval(recheck);
+          }
+        })();
+      }, 30_000);
+      socket.once("close", () => clearInterval(recheck));
       socket.send(
         JSON.stringify({
           type: "welcome",

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Island PostgreSQL backup (04:30, retained 14 copies)
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+AccuracySec=5min
+Persistent=true
+Unit=island-backup.service
+
+[Install]
+WantedBy=timers.target

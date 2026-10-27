@@ -974,6 +974,92 @@ test("presence websocket rooms: owner and token visitor see each other", async (
   guest.ws.close();
 });
 
+test("presence revocation: closed sharing evicts visitors instantly; logout ends that session", async () => {
+  if (!http.server?.listening) await app.listen(0, "127.0.0.1");
+  const port = http.server.address().port;
+  const parent = (
+    await request("POST", "/worlds", { seed: 778, name: "撤权测试" })
+  ).json();
+  const share = (
+    await request("PUT", `/worlds/${parent.id}/sharing`, { sharing: "link" })
+  ).json();
+  const avatar = { form: "islander", accent: "#5f9fe2", hat: "none" };
+  const url = (query, t) =>
+    `ws://127.0.0.1:${port}/api/presence?${query}${t ? `&t=${t}` : ""}`;
+  const open = (query, cookie, t) =>
+    new Promise((resolve) => {
+      const ws = new WebSocket(url(query, t), {
+        headers: { origin, ...(cookie ? { cookie } : {}) },
+      });
+      ws.once("unexpected-response", (_req, res) =>
+        resolve({ ws: null, code: res.statusCode }),
+      );
+      ws.once("open", () => resolve({ ws }));
+      setTimeout(() => resolve({ ws: ws.readyState === 1 ? ws : null }), 2500)
+        .unref?.();
+    });
+  const next = (ws, type, ms = 2500) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), ms).unref?.();
+      ws.on("message", (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === type) {
+          clearTimeout(timer);
+          resolve(msg);
+        }
+      });
+    });
+  const closeCode = (ws, ms = 4000) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(-1), ms).unref?.();
+      ws.once("close", (c) => {
+        clearTimeout(timer);
+        resolve(c);
+      });
+    });
+  const hello = async (ws, name) => {
+    ws.send(JSON.stringify({ type: "hello", name, avatar }));
+    return next(ws, "welcome");
+  };
+
+  // Owner and a token visitor are both live in the room.
+  const host = await open(`world=${parent.id}&scene=island`, owner);
+  assert.ok(host.ws, "owner should connect");
+  await hello(host.ws, "岛主");
+  const guest = await open(`world=${parent.id}&scene=island`, other, share.shareToken);
+  assert.ok(guest.ws, "visitor with token should connect");
+  await hello(guest.ws, "访客");
+
+  // Turning sharing off closes the visitor's socket with 4403 right away,
+  // while the owner keeps relaying. The close watcher must be armed before
+  // the request: eviction can beat the HTTP response back.
+  const guestClosed = closeCode(guest.ws);
+  await request("PUT", `/worlds/${parent.id}/sharing`, { sharing: "private" });
+  assert.equal(await guestClosed, 4403, "visitor should be evicted");
+  host.ws.send(JSON.stringify({ type: "pos", x: 1, z: 2, yaw: 0, moving: false }));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(host.ws.readyState, host.ws.OPEN, "owner must stay connected");
+
+  // A fresh token lets a new visitor in; logging that visitor out closes
+  // exactly their session's socket (4401) without touching the owner.
+  const again = (
+    await request("PUT", `/worlds/${parent.id}/sharing`, { sharing: "link" })
+  ).json();
+  const third = await login("revoke-guest");
+  const guest2 = await open(`world=${parent.id}&scene=island`, third, again.shareToken);
+  assert.ok(guest2.ws, "second visitor should connect");
+  await hello(guest2.ws, "访客二");
+  const guest2Closed = closeCode(guest2.ws);
+  assert.equal(
+    (await request("POST", "/auth/logout", null, third)).statusCode,
+    201,
+  );
+  assert.equal(await guest2Closed, 4401, "logged-out session evicted");
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(host.ws.readyState, host.ws.OPEN, "owner unaffected by logout");
+  host.ws.close();
+});
+
 test("co-play: visitor planting is server-authoritative, idempotent and announced", async () => {
   // Reuse the listener the presence test opened; listen ourselves when
   // this test runs alone.

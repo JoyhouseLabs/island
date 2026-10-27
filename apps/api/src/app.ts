@@ -69,8 +69,23 @@ const assetRoot = process.env.CORE_ASSETS_DIR
 class HealthContentController {
   constructor(@Inject(Database) private db: Database) {}
   @Get("health") async health() {
+    // Non-sensitive version identity for the release checklist: uptime,
+    // database latency and the applied-migration count together answer
+    // "which schema is this instance running" without leaking config.
+    const startedAt = Date.now();
     await this.db.pool.query("SELECT 1");
-    return { status: "ok", storage: "postgresql", version: "0.1.0" };
+    const migrations = await this.db.pool
+      .query("SELECT count(*)::int AS n FROM schema_migrations")
+      .then(({ rows }) => rows[0]?.n ?? 0)
+      .catch(() => null);
+    return {
+      status: "ok",
+      storage: "postgresql",
+      version: "0.1.0",
+      uptimeSeconds: Math.round(process.uptime()),
+      dbLatencyMs: Date.now() - startedAt,
+      migrations,
+    };
   }
   @Get("content/core") async manifest() {
     try {

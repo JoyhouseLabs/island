@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { KnowledgeCard } from "@island/contracts";
+import { SPECIES } from "@island/contracts";
 import {
   listAssets,
   listCards,
@@ -26,7 +27,7 @@ const subjectOptions = [
   ...["petal", "pinecone", "mushroom", "shell", "starfish", "crab", "pebble", "mote"].map(
     (k) => `forage:${k}`,
   ),
-  ...["fox", "panda", "giraffe", "wolf"].map((s) => `species:${s}`),
+  ...SPECIES.map((s) => `species:${s}`),
 ];
 
 export default function Cards() {

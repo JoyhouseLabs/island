@@ -12,6 +12,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   npcChatRequestSchema,
   builtinPersonas,
+  speciesLabels,
   CHILD_SAFETY_RULES,
   worldSchema,
   type IntelligenceStatus,
@@ -33,12 +34,8 @@ const CONTEXT_TURNS = 12;
 /** Refresh the rolling memory summary after this many new exchanges. */
 const SUMMARY_EVERY = 6;
 
-const speciesNames: Record<string, string> = {
-  fox: "小狐狸",
-  panda: "熊猫",
-  giraffe: "长颈鹿",
-  wolf: "狼",
-};
+/** Chinese names per species, from the contracts species registry. */
+const speciesNames = speciesLabels as Record<string, string>;
 
 /** The sign's fixed chatty persona; what the sign itself says comes from
  *  its own four lines and rides along as "knows". */

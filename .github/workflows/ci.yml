@@ -23,6 +23,8 @@ jobs:
       - run: pnpm build
       - run: node --test apps/api/test/physics-worker.test.mjs
       - run: pnpm --filter @island/admin build
+      - name: 路由鉴权静态检查
+        run: node scripts/check-auth.mjs
 
   physics:
     runs-on: ubuntu-latest
@@ -134,6 +136,11 @@ jobs:
         run: |
           node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm assets:prepare
+      # The Playwright configs boot scripts/building-test-server.mjs, which
+      # refuses to start without a *_test database — the same isolation rule
+      # as the integration job.
+      - name: 创建测试库
+        run: node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm db:migrate
       - run: pnpm exec playwright install --with-deps chrome
       - run: pnpm test:e2e
