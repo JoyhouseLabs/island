@@ -15,6 +15,8 @@ import type { User } from "@island/contracts";
 import { CONFIG, type Config } from "./config.js";
 import { Database } from "./database.js";
 import { ApiError } from "./errors.js";
+import { SlidingWindow } from "./llm.js";
+import { PresenceHub } from "./presence.js";
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const cookieName = "island_session";
@@ -63,16 +65,9 @@ export class AuthService {
     });
   }
   /** Same browser keeps the same guest. New guests are rate-limited per IP. */
-  private guestHits = new Map<string, number[]>();
+  private guestHits = new SlidingWindow();
   private allowNewGuest(ip: string) {
-    const now = Date.now();
-    const times = (this.guestHits.get(ip) ?? []).filter(
-      (t) => now - t < 3_600_000,
-    );
-    if (times.length >= 20) return false;
-    times.push(now);
-    this.guestHits.set(ip, times);
-    return true;
+    return this.guestHits.allow(ip, 20, 3_600_000);
   }
   async enterGuest(name: string, subject: string | null, ip: string) {
     const existing = subject
@@ -171,7 +166,10 @@ export class AuthService {
 }
 @Controller("auth")
 export class AuthController {
-  constructor(@Inject(AuthService) private auth: AuthService) {}
+  constructor(
+    @Inject(AuthService) private auth: AuthService,
+    @Inject(PresenceHub) private presence: PresenceHub,
+  ) {}
   @Get("config") config() {
     const c = this.auth.config;
     return {
@@ -250,11 +248,15 @@ export class AuthController {
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    if (req.cookies[cookieName])
+    if (req.cookies[cookieName]) {
+      // Evict realtime sockets authenticated with exactly this session;
+      // the same user's other devices (other sessions) stay connected.
+      this.presence.evictSession(req.cookies[cookieName]);
       await this.auth.db.pool.query(
         "DELETE FROM sessions WHERE token_hash=$1",
         [hash(req.cookies[cookieName]!)],
       );
+    }
     reply.clearCookie(cookieName, { path: "/" });
     return { ok: true };
   }

@@ -34,6 +34,7 @@ import { Database } from "./database.js";
 import { PresenceHub } from "./presence.js";
 import { AuthService } from "./auth.js";
 import { ApiError, uuid } from "./errors.js";
+import { SlidingWindow } from "./llm.js";
 import { requireBuilding, syncLayoutContent } from "./building.js";
 const fail = (code: string, message: string, status = 409): never => {
   throw new ApiError(status, code, message);
@@ -310,14 +311,10 @@ export class SceneContentService {
       };
     });
   }
-  private rates = new Map<string, number[]>();
+  private rates = new SlidingWindow();
   private rate(user: string) {
-    const now = Date.now(),
-      times = (this.rates.get(user) ?? []).filter((t) => now - t < 60000);
-    if (times.length >= 120)
+    if (!this.rates.allow(user, 120, 60_000))
       fail("RATE_LIMITED", "保存得太快，请稍后再试。", 429);
-    times.push(now);
-    this.rates.set(user, times);
   }
   async commands(id: string, user: string, raw: unknown) {
     requireBuilding();

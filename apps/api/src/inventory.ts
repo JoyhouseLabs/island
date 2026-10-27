@@ -29,12 +29,13 @@ import { Database } from "./database.js";
 import { AuthService } from "./auth.js";
 import { ContentService } from "./content.js";
 import { ApiError } from "./errors.js";
+import { SlidingWindow } from "./llm.js";
 
 type Stored = InventoryState & { fresh: boolean };
 
 @Injectable()
 export class InventoryService {
-  private hits = new Map<string, number[]>();
+  private hits = new SlidingWindow();
   constructor(
     @Inject(Database) private db: Database,
     @Inject(ContentService) private content: ContentService,
@@ -146,12 +147,8 @@ export class InventoryService {
   }
 
   private limit(userId: string) {
-    const now = Date.now();
-    const times = (this.hits.get(userId) ?? []).filter((t) => now - t < 60_000);
-    if (times.length >= 120)
+    if (!this.hits.allow(userId, 120, 60_000))
       throw new ApiError(429, "TOO_MANY_ACTIONS", "记事太快了，歇一会儿再试。");
-    times.push(now);
-    this.hits.set(userId, times);
   }
 
   private checkKnown(state: InventoryState) {

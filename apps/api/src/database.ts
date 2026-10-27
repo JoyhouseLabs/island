@@ -1,17 +1,15 @@
 import { Inject, Injectable, type OnModuleDestroy } from "@nestjs/common";
-import { pg, drizzle, type PoolClient } from "@island/database";
+import { pg, type PoolClient } from "@island/database";
 import { CONFIG, type Config } from "./config.js";
 @Injectable()
 export class Database implements OnModuleDestroy {
   readonly pool;
-  readonly orm;
   constructor(@Inject(CONFIG) config: Config) {
     this.pool = new pg.Pool({
       connectionString: config.databaseUrl,
       max: 10,
       connectionTimeoutMillis: 5000,
     });
-    this.orm = drizzle(this.pool);
   }
   async onModuleDestroy() {
     await this.pool.end();

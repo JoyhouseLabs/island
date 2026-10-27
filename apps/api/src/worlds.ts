@@ -54,6 +54,7 @@ import { AuthService } from "./auth.js";
 import { ApiError, uuid } from "./errors.js";
 import { CONFIG, type Config } from "./config.js";
 import { PresenceHub } from "./presence.js";
+import { SlidingWindow } from "./llm.js";
 function record(row: Record<string, any>): WorldRecord {
   return {
     id: row.id,
@@ -226,7 +227,7 @@ export class WorldsService {
     const parsed = shareUpdateRequestSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "INVALID_SHARING", "分享设置无效。");
-    return this.db.transaction(async (c) => {
+    const status = await this.db.transaction(async (c) => {
       const row = (
         await c.query(
           "SELECT * FROM worlds WHERE id=$1 AND owner_id=$2 FOR UPDATE",
@@ -257,6 +258,11 @@ export class WorldsService {
       ).rows[0];
       return this.shareStatus(next);
     });
+    // After the commit: visitors lose realtime access the moment sharing
+    // goes private. Staying 'link' (e.g. planting tweaks) keeps the token,
+    // so already-connected visitors are deliberately left alone.
+    if (parsed.data.sharing !== "link") this.presence.evictVisitors(id);
+    return status;
   }
   async sharingStatus(id: string, owner: string) {
     const { rows } = await this.db.pool.query(
@@ -817,20 +823,14 @@ export class WorldsService {
   }
 
   /** In-memory sliding window: at most 30 visitor plants per minute. */
-  private placements = new Map<string, number[]>();
+  private placements = new SlidingWindow();
   private notePlacement(user: string) {
-    const now = Date.now();
-    const times = (this.placements.get(user) ?? []).filter(
-      (t) => now - t < 60_000,
-    );
-    if (times.length >= 30)
+    if (!this.placements.allow(user, 30, 60_000))
       throw new ApiError(
         429,
         "TOO_MANY_PLANTS",
         "种得太快啦，休息一下再试试。",
       );
-    times.push(now);
-    this.placements.set(user, times);
   }
 }
 

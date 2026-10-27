@@ -2,9 +2,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
 import pg from 'pg';
 import { createApplication } from '../dist/app.js';
+import { migrateTestDatabase } from '../../../scripts/migrate-test-database.mjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith('_test')) throw new Error('Explicit _test database required');
@@ -35,8 +35,9 @@ const grant = (attempt, account={user_id:subject,display_name:'云端旅人',rol
   const code = randomUUID(); grants.set(code,{challenge:attempt.challenge,account}); return code;
 };
 before(async()=>{
-  const dir = new URL('../../../packages/database/migrations/',import.meta.url);
-  for(const name of (await readdir(dir)).filter(n=>n.endsWith('.sql')).sort()) await pool.query(await readFile(new URL(name,dir),'utf8'));
+  // Shared idempotent migration ledger, so this suite runs against the same
+  // persistent *_test database as the other integration suites.
+  await migrateTestDatabase(pool);
   central=createServer(async(req,res)=>{
     if (req.url.startsWith('/oauth/authorize?')) {
       const u = new URL(req.url,'http://central.test'); authorizationRequests.push(u);
