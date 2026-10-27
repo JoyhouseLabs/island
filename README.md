@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**Rapier 物理测试版 `20261023-physics-beta-v1`**（API、Web、管理台同版，2026-10-23 已上线，见 [物理测试版发布记录](docs/30-physics-production-release.md)）。正式家园切换新物理协议，迁移至 `0038`，每个 API 进程最多 2 个活跃房间、每房间最多 4 人。保留既有账号、Credit/微信支付、购买记录和学习/训练；不导入旧世界。入口为 https://app.joyhouse.chat/island ，授权仍接入 auth.joyhouse.chat。真实微信登录后的物理体验及手机真机表现待用户试用，不宣称完整负载和所有规划功能已完成。
+当前生产版本：**物理测试版 + 水伊布与物种注册表 `20261027-vaporeon-v1`**（API、Web、管理台同版，2026-10-27 已上线，见 [水伊布与物种注册表上线记录](docs/31-vaporeon-registry-release.md)；上一版 [物理测试版发布记录](docs/30-physics-production-release.md)）。正式家园切换新物理协议，迁移至 `0038`，每个 API 进程最多 2 个活跃房间、每房间最多 4 人。保留既有账号、Credit/微信支付、购买记录和学习/训练；不导入旧世界。入口为 https://app.joyhouse.chat/island ，授权仍接入 auth.joyhouse.chat。真实微信登录后的物理体验及手机真机表现待用户试用，不宣称完整负载和所有规划功能已完成。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
