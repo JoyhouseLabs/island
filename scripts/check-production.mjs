@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import WebSocket from 'ws';
-const origin = 'https://app.joyhouse.chat';
+const origin = process.env.ISLAND_ORIGIN ?? 'https://island.joyhouse.chat';
 for (const path of ['/', '/island', '/garden', '/library']) {
   const r=await fetch(origin+path);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/html/);
   const html=await r.text();assert.match(html,/<div id="root">/);console.log('SPA route OK:',path);

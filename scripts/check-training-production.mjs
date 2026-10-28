@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 const release = process.argv[2];
 if (!release) throw Error("Pass the verified local release directory");
-const game = "https://app.joyhouse.chat";
+const game = process.env.ISLAND_ORIGIN ?? "https://island.joyhouse.chat";
 const admin = "https://joy-admin.joyhouse.chat";
 const hash = b => createHash("sha256").update(b).digest("hex");
 for (const [origin, directory, paths] of [

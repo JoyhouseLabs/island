@@ -23,7 +23,7 @@
 
 ## 生产红线
 
-- `app.joyhouse.chat`、`auth.joyhouse.chat`、`joyhouse.chat`、`joy-admin.joyhouse.chat` 均已上线。部署、域名切换与回滚步骤见 `docs/08`、`docs/11`、`docs/12`；先备份再操作。
+- 游戏入口域名为 `island.joyhouse.chat`（2026-10-28 迁入，`app.joyhouse.chat` 保留为 `EXTRA_ORIGINS` 过渡来源，将另作他用）；`auth.joyhouse.chat`、`joyhouse.chat`、`joy-admin.joyhouse.chat` 不变。部署、域名切换与回滚步骤见 `docs/08`、`docs/11`、`docs/12`、`docs/33`；先备份再操作。
 - 建造数据开启新写入后，不可回滚不认识新字段的旧 API；故障时按 `docs/11` 的流程处理。
 - 生产环境禁止 `DEV_AUTH_ENABLED`（开发账号 demo）；管理员用 `scripts/grant-admin.mjs` 授予。
 - 不代替用户完成真实微信扫码/授权的最终确认；不伪造生产账号或管理员会话；不向生产存档提交测试数据。

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-const game='https://app.joyhouse.chat', admin='https://joy-admin.joyhouse.chat';
+const game=process.env.ISLAND_ORIGIN ?? 'https://island.joyhouse.chat', admin='https://joy-admin.joyhouse.chat';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 for(const [origin,local,paths] of [[game,'open/apps/web/dist',['/learn','/learn/lessons/geometry-01-solids','/dinosaur','/dinosaur/explore']],[admin,'apps/admin/dist',['/lessons','/lessons/new']]]){
   const index=await readFile(`${local}/index.html`,'utf8');

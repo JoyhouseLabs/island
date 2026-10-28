@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**主线经典岛 + 水伊布与物种注册表 `20261027-main-classic-v1`**（API、Web、管理台同版，2026-10-27 上线，见 [主线切回记录](docs/32-classic-line-restored.md)；物理测试版已暂停，记录见 physics 分支 docs/30/31，可按流程重上）。保留 [同日装置修复](docs/25-device-editor-production-release.md) 和既有 Credit/微信支付；物品工坊尚未上线。客户端使用 React + R3F，服务端使用 NestJS + Fastify 与 PostgreSQL。生产入口为 https://app.joyhouse.chat ，统一微信授权接入 auth.joyhouse.chat；真实登录后的首次学习和手机真机体验仍需用户确认。
+当前生产版本：**主线经典岛 + 水伊布与物种注册表 `20261027-main-classic-v1`**（API、Web、管理台同版，2026-10-27 上线，见 [主线切回记录](docs/32-classic-line-restored.md)；物理测试版已暂停，记录见 physics 分支 docs/30/31，可按流程重上）。2026-10-28 起生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)（见 [域名迁移记录](docs/33-island-domain.md)）；app.joyhouse.chat 过渡保留写权限，将另作他用。保留 [同日装置修复](docs/25-device-editor-production-release.md) 和既有 Credit/微信支付；物品工坊尚未上线。客户端使用 React + R3F，服务端使用 NestJS + Fastify 与 PostgreSQL。生产入口为 https://app.joyhouse.chat ，统一微信授权接入 auth.joyhouse.chat；真实登录后的首次学习和手机真机体验仍需用户确认。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 

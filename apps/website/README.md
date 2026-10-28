@@ -20,7 +20,7 @@
 | auth.joyhouse.chat | 复用统一授权 | 保留原服务；Island 尚未接入 |
 | joy-admin.joyhouse.chat | 计划部署 Island 管理台 | 当前仍为旧 Smart Study 管理台，未切换 |
 
-官方应用可用并完成登录验收后，应将“入岛指南 / 查看入岛安排”改为 `https://app.joyhouse.chat/island`，并同步 FAQ、状态文案和入岛区域，不要只改按钮却保留准备中的描述。
+官方应用可用并完成登录验收后，应将“入岛指南 / 查看入岛安排”改为 `https://island.joyhouse.chat/island`，并同步 FAQ、状态文案和入岛区域，不要只改按钮却保留准备中的描述。
 
 ## 发布记录
 
@@ -60,4 +60,4 @@ nginx -t && nginx -s reload
 
 ## 2026-10-21 应用入口开放更新
 
-应用已部署后，官网导航、首屏和结尾 CTA 都改为 `https://app.joyhouse.chat/island`，移除原“上线准备中”弹窗，状态更新为 Web 预览版。发布目录 `/var/www/joyhouse-website/releases/20261021T084633Z-19227`，前一版配置备份位于 `/var/backups/joyhouse-website/20261021T084633Z-19227`。发布脚本验证响应内容和本地 HTML 一致。本节更新覆盖上文初版域名表中 app/auth 待接入的状态；管理后台仍未切换。完整登录与真实验收状态见 `../../docs/08-production-domains.md`。
+应用已部署后，官网导航、首屏和结尾 CTA 都改为 `https://island.joyhouse.chat/island`，移除原“上线准备中”弹窗，状态更新为 Web 预览版。发布目录 `/var/www/joyhouse-website/releases/20261021T084633Z-19227`，前一版配置备份位于 `/var/backups/joyhouse-website/20261021T084633Z-19227`。发布脚本验证响应内容和本地 HTML 一致。本节更新覆盖上文初版域名表中 app/auth 待接入的状态；管理后台仍未切换。完整登录与真实验收状态见 `../../docs/08-production-domains.md`。

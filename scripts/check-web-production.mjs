@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 const release = process.argv[2];
 if (!release) throw Error("Pass the verified local Web release directory");
-const origin = "https://app.joyhouse.chat";
+const origin = process.env.ISLAND_ORIGIN ?? "https://island.joyhouse.chat";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const index = await readFile(`${release}/web/index.html`, "utf8");
 for (const path of ["/island", "/library", "/learn"]) {
