@@ -1978,6 +1978,13 @@ test("speaking entities: species, residents and sign devices resolve behind thei
     assert.equal(r.statusCode, 200, r.body);
     assert.match(prompts.at(-1), /团团/);
 
+    r = await npc({ speakerId: "species:cat", message: "你好，小猫" });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.match(prompts.at(-1), /几何小猫/);
+    r = await npc({ speakerId: "resident:方方", message: "你叫什么名字" });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.match(prompts.at(-1), /方方/);
+
     assert.equal(
       (await npc({ speakerId: "resident:不存在", message: "你好" })).json()
         .error.code,

@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**主线经典岛 + 水伊布与物种注册表 `20261027-main-classic-v1`**（API、Web、管理台同版，2026-10-27 上线，见 [主线切回记录](docs/32-classic-line-restored.md)；物理测试版已暂停，记录见 physics 分支 docs/30/31，可按流程重上）。2026-10-28 起生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)（见 [域名迁移记录](docs/33-island-domain.md)）；app.joyhouse.chat 过渡保留写权限，将另作他用。保留 [同日装置修复](docs/25-device-editor-production-release.md) 和既有 Credit/微信支付；物品工坊尚未上线。客户端使用 React + R3F，服务端使用 NestJS + Fastify 与 PostgreSQL。生产入口为 https://app.joyhouse.chat ，统一微信授权接入 auth.joyhouse.chat；真实登录后的首次学习和手机真机体验仍需用户确认。
+当前生产版本：**主线经典岛 + 几何小猫方方 `20261030-geometric-cat-v1`**（API、Web、管理台同版，2026-10-30 上线，见 [小猫上线记录](docs/34-geometric-cat-production-release.md)）。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前主线切回和域名迁移见 [docs/32](docs/32-classic-line-restored.md)、[docs/33](docs/33-island-domain.md)；app.joyhouse.chat 暂作过渡来源。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
@@ -45,6 +45,8 @@ pnpm dev
 首次 `assets:prepare` 从固定版本的 Khronos 示例仓库下载狐狸 GLB，生成原创环境声与 SHA-256 清单，并复制到 `data/core-assets`；之后资源由本地 API 提供，无需再连接外网。素材归属见 [CREDITS](open/apps/web/public/assets/CREDITS.md)，界面“关于这座岛”也展示署名。
 
 ## 可以体验的内容
+
+几何小猫「方方」已住在主岛南侧入口附近（活动中心 x=6、z=76）。它四脚着地，会在附近散步；点击摸摸它，它会转向你喵喵喵，叫声间隙和结束时嘴巴合成细长方形。遵循动物声音开关；刷新页面即可载入新版本。
 
 主岛范围由约 210 × 168 扩展至 300 × 250 世界单位。北侧为山地，西侧森林与书屋、中部三屋聚落、南侧独立花园与开阔草地、东侧池塘与实验区由连续道路串联。
 
