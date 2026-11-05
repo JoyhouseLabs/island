@@ -12,7 +12,7 @@
 - 「角色与模型」：标明行为由规则驱动；读取实际平台默认模型名称，明确角色可能另有模型覆盖。五行、八字、阴阳、太极和模型训练数据目前只说明扩展方向，未生成或持久化这些数据。
 - 开发页 `/animal-details-preview.html` 使用独立演示身份，可试选居民、日常对话及档案记录，不连接生产存档。
 
-本次纳入 `20261105-animal-details-v1` 发布包，部署状态与验证边界以 [发布记录](39-animal-details-production-release.md) 为准。
+已随 `20261105-animal-details-v1` 上线，部署状态与验证边界以 [发布记录](39-animal-details-production-release.md) 为准。
 
 ## 后续属性结构（设计，尚未落地）
 

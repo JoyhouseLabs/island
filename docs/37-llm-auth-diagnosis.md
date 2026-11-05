@@ -33,3 +33,5 @@ DeepSeek 官方说明：HTTP 401 表示 API Key 错误导致认证失败；HTTP 
 ## 当日恢复进展
 
 用户随后更新项目本地密钥，已完成受控同步、备份、服务重启与实际流式请求验证；原认证失败已排除。详见 [密钥更新与恢复记录](38-llm-key-restored.md)。本文前面的“尚未恢复”状态仅描述最初排查时点。
+
+后续配置文案与上游错误分类已随 `20261105-animal-details-v1` 上线，验证与范围见 [发布记录](39-animal-details-production-release.md)。

@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**Web 为最新水伊布 `20261105-vaporeon-v2`**（2026-11-05 上线，见 [水伊布上线记录](docs/35-vaporeon-production-release.md)）；API 与管理台保持 **`20261030-geometric-cat-v1`**，几何小猫方方继续保留。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前主线切回和域名迁移见 [docs/32](docs/32-classic-line-restored.md)、[docs/33](docs/33-island-domain.md)；app.joyhouse.chat 暂作过渡来源。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
+当前生产版本：**游戏、API 与管理台均为 `20261105-animal-details-v1`**（2026-11-05 上线，见 [伙伴档案与智能对话发布记录](docs/39-animal-details-production-release.md)）。包含最新水伊布、几何小猫方方、动物属性卡与会话对话记录，以及模型错误分类和后台配置状态改进。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
@@ -46,7 +46,7 @@ pnpm dev
 
 ## 可以体验的内容
 
-动物伙伴档案与模型错误提示已纳入本次发布准备：点选居民查看立体形象、属性、能力和当前会话对话记录。设计见 [伙伴档案](docs/36-animal-details-and-attributes.md)，实际部署状态见 [发布记录](docs/39-animal-details-production-release.md)。
+动物伙伴档案（2026-11-05，已上线）：点选水伊布等居民打开右侧属性卡，查看立体造型、性格、偏好、实际能力和本次会话对话记录，并可摸摸、说说话。记录每个对象最多 40 条，刷新或切换账号/家园后清空。五行、阴阳、八字、太极与训练参数尚未配置或接入，方案见 [伙伴档案设计](docs/36-animal-details-and-attributes.md)，验证见 [发布记录](docs/39-animal-details-production-release.md)。独立 GLB 狐狸与自定义动物尚未接入；开发预览不属于生产入口。
 
 几何小猫「方方」已住在主岛南侧入口附近（活动中心 x=6、z=76）。它四脚着地，会在附近散步；点击摸摸它，它会转向你喵喵喵，叫声间隙和结束时嘴巴合成细长方形。遵循动物声音开关；刷新页面即可载入新版本。
 
@@ -146,7 +146,7 @@ Credit 初始为零，与成长星星独立。支持微信 Native 扫码充值�
 
 ## 智能对话配置（2026-11-05）
 
-已更换生产 DeepSeek 密钥并重启两个 API，原 401 认证失败已排除；独立上游请求与生产版流式对话代码测试均通过。代码版本、其余配置和数据库未变，详见 [密钥更新与恢复记录](docs/38-llm-key-restored.md)。上游错误分类与后台配置文案改进仍在本地，尚未发布。
+生产 DeepSeek 密钥已更新，原 401 认证失败已排除，详见 [恢复记录](docs/38-llm-key-restored.md)。上游错误分类与后台“已配置”文案现已发布；新版本使用现有配置的实际流式请求返回 200，并收到内容和完成事件，未写入生产对话。配置存在不代表已经验证连接，详见 [本次发布](docs/39-animal-details-production-release.md)。
 
 ## 微信接入状态
 
