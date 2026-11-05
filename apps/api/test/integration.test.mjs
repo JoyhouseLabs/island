@@ -1924,7 +1924,12 @@ test("speaking entities: species, residents and sign devices resolve behind thei
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
-      const { messages } = JSON.parse(body);
+      const { messages, stream } = JSON.parse(body);
+      if (!stream) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ intent: "先打招呼", skill: null, arguments: {} }) } }] }));
+        return;
+      }
       prompts.push(messages[0].content);
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write('data: {"choices":[{"delta":{"content":"好"}}]}\n\n');
@@ -1969,7 +1974,7 @@ test("speaking entities: species, residents and sign devices resolve behind thei
     assert.match(prompts[0], /小狐狸/);
     assert.match(prompts[0], /机灵、热情/);
     const { rows: foxMemory } = await pool.query(
-      "SELECT 1 FROM npc_memories WHERE user_id=$1 AND speaker_id='species:fox'",
+      "SELECT 1 FROM agent_threads WHERE user_id=$1 AND owner_id=$1 AND speaker_key='species:fox'",
       [(await llm.inject({ method: "GET", url: "/api/auth/me", headers: { origin, cookie: owner } })).json().id],
     );
     assert.equal(foxMemory.length, 1);

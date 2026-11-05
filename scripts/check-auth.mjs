@@ -8,7 +8,13 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const srcDir = join(dirname(fileURLToPath(import.meta.url)), "..", "apps", "api", "src");
+const srcDir = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "apps",
+  "api",
+  "src",
+);
 /** Deliberately public handlers (no session, no per-user data). Every
  * addition here should be justifiable in review the same way these are. */
 const PUBLIC_HANDLERS = new Set([
@@ -33,10 +39,21 @@ const PUBLIC_HANDLERS = new Set([
   "tutor.ts:status", // tutor availability flags
 ]);
 
-const routeRe = /@(Get|Post|Put|Patch|Delete|All)\(([^)]*)\)\s*(?:async\s+)?(\w+)\s*\(/g;
-const authMarkerRe = /this\.auth\.current\(|requireAdmin\(|this\.user\(|\w+\.\w+\(req|\(req[,)]/;
+const routeRe =
+  /@(Get|Post|Put|Patch|Delete|All)\(([^)]*)\)\s*(?:async\s+)?(\w+)\s*\(/g;
+const authMarkerRe =
+  /this\.auth\.current\(|requireAdmin\(|this\.user\(|\w+\.\w+\(req|\(req[,)]/;
 const violations = [];
-for (const file of readdirSync(srcDir).filter((f) => f.endsWith(".ts")).sort()) {
+function sources(dir, prefix = "") {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? sources(join(dir, entry.name), prefix + entry.name + "/")
+      : entry.name.endsWith(".ts")
+        ? [prefix + entry.name]
+        : [],
+  );
+}
+for (const file of sources(srcDir).sort()) {
   const src = readFileSync(join(srcDir, file), "utf8");
   let m;
   while ((m = routeRe.exec(src))) {
@@ -48,13 +65,19 @@ for (const file of readdirSync(srcDir).filter((f) => f.endsWith(".ts")).sort()) 
     const body = rest.slice(0, nextAt > 0 ? nextAt : rest.length);
     if (authMarkerRe.test(body)) continue;
     if (PUBLIC_HANDLERS.has(`${file}:${m[3]}`)) continue;
-    violations.push(`${file}: @${m[1]}("${m[2].trim()}") ${m[3]}() — no auth marker, req unused`);
+    violations.push(
+      `${file}: @${m[1]}("${m[2].trim()}") ${m[3]}() — no auth marker, req unused`,
+    );
   }
 }
 if (violations.length) {
   console.error("check-auth: handlers with no visible authentication:");
   for (const v of violations) console.error("  " + v);
-  console.error("Authenticate inline, forward req to a service that does, or add a justified PUBLIC_HANDLERS entry.");
+  console.error(
+    "Authenticate inline, forward req to a service that does, or add a justified PUBLIC_HANDLERS entry.",
+  );
   process.exit(1);
 }
-console.log("check-auth: every route handler authenticates or is explicitly public.");
+console.log(
+  "check-auth: every route handler authenticates or is explicitly public.",
+);

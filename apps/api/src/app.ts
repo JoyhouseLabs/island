@@ -1,3 +1,5 @@
+import { AgentRuntime } from "./agents/runtime.js";
+import { AgentAdminController } from "./agents/admin.js";
 import { CreationsService, CreationsController } from "./creations.js";
 import { TrainingController, TrainingService } from "./training.js";
 import { CreditsService, CreditsController, AdminCreditsController } from "./credits.js";
@@ -149,7 +151,7 @@ export async function createApplication(config: Config = loadConfig()) {
       HealthContentController,
       TutorController,
       ContentController,
-      AdminController,
+      AdminController, AgentAdminController,
       NpcController,
       IntelligenceController,
       ReadingController,
@@ -171,7 +173,7 @@ export async function createApplication(config: Config = loadConfig()) {
       TutorService,
       ContentService,
       AdminService,
-      LlmService,
+      LlmService, AgentRuntime,
       NpcService,
       ReadingService,
       StudioService,

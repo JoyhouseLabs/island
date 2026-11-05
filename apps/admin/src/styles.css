@@ -7,7 +7,12 @@
   --card: #ffffff;
   --accent: #4d7a52;
   --danger: #a54848;
-  font-family: system-ui, -apple-system, "PingFang SC", "Segoe UI", sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    "PingFang SC",
+    "Segoe UI",
+    sans-serif;
 }
 * {
   box-sizing: border-box;
@@ -351,5 +356,41 @@ h3 {
   }
   .content {
     padding: 20px 16px 40px;
+  }
+}
+
+.agent-admin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.agent-admin-grid .card {
+  display: block;
+  min-width: 0;
+}
+.agent-admin-grid label {
+  display: block;
+  margin: 14px 0;
+}
+.agent-admin-grid label input:not([type="checkbox"]),
+.agent-admin-grid select,
+.agent-admin-grid textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 6px;
+}
+.agent-admin-grid small {
+  display: block;
+  font-size: 12px;
+  color: #657464;
+}
+.agent-admin-grid textarea {
+  min-height: 80px;
+}
+@media (max-width: 850px) {
+  .agent-admin-grid {
+    grid-template-columns: 1fr;
   }
 }

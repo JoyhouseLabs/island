@@ -1,3 +1,4 @@
+import Agents from "./pages/Agents";
 import Credits from "./pages/Credits";
 import {
   createContext,
@@ -193,6 +194,7 @@ function Shell() {
           <Link to="/lessons">学习课程</Link>
           <Link to="/books">书籍</Link>
           <Link to="/animals">动物</Link>
+          <Link to="/agents">AI 居民</Link>
           <Link to="/places">场景</Link>
           <Link to="/cards">图鉴卡片</Link>
           <Link to="/assets">素材库</Link>
@@ -213,6 +215,7 @@ function Shell() {
       <div className="content">
         <Routes>
           <Route path="/" element={<Overview />} />
+          <Route path="/agents" element={<Agents />} />
           <Route path="/island" element={<Navigate to="/" replace />} />
           <Route path="/lessons" element={<Lessons />} />
           <Route path="/lessons/:id" element={<Lessons />} />

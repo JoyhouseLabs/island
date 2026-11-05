@@ -34,3 +34,23 @@ test('successful streaming still delivers content, completion and callback',asyn
   assert.equal(finished,'你好');assert.equal(ended,true);
   assert.match(chunks.join(''),/event: delta/);assert.match(chunks.join(''),/event: done/);
 });
+
+test("background decisions honor per-character model and disable DeepSeek thinking", async () => {
+  let payload;
+  mock.method(globalThis, "fetch", async (_url, options) => {
+    payload = JSON.parse(options.body);
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: '{"skill":null}' } }] }),
+      { status: 200 },
+    );
+  });
+  const service = new LlmService({
+    llm: { ...llm, baseUrl: "https://api.deepseek.com" },
+  });
+  await service.completion({
+    model: "character-model",
+    messages: [{ role: "user", content: "test" }],
+  });
+  assert.equal(payload.model, "character-model");
+  assert.deepEqual(payload.thinking, { type: "disabled" });
+});
