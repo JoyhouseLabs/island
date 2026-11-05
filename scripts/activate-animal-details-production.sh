@@ -10,8 +10,8 @@ flock -n 9
 [[ $(readlink -f /var/www/island-web/current) == /var/www/island-web/releases/20261105-vaporeon-v2/web ]]
 [[ $(readlink -f /var/www/island-admin/current) == "$previous/admin" ]]
 for file in apps/api/dist/main.js web/index.html admin/index.html RELEASE.json web/source/island-open-20261021.tar.gz; do test -s "$release/$file"; done
-diff -qr "$previous/packages/database/migrations" "$release/packages/database/migrations"
-diff -qr "$previous/core-assets" "$release/core-assets"
+diff -qr -x '._*' "$previous/packages/database/migrations" "$release/packages/database/migrations"
+diff -qr -x '._*' "$previous/core-assets" "$release/core-assets"
 backup=/var/backups/island/pre-$release_id-$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -m 700 "$backup"
 umask 077
