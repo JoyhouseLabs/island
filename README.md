@@ -142,6 +142,10 @@ Credit 初始为零，与成长星星独立。支持微信 Native 扫码充值�
 
 生产已应用 `0022_training.sql` 并开启 `LEARNING_ENABLED=true`、`ADAPTIVE_LEARNING_ENABLED=true`，可访问 [线上训练中心](https://app.joyhouse.chat/learn/programs)。旧课程和学习记录保留；备份、固定发布范围与线上检查见 [上线记录](docs/27-training-production-release.md)。详情见 [首版实现与验证边界](docs/22-training-pilot-implementation.md)、[长期系统设计](docs/20-adaptive-learning-training-system.md) 和 [两个示范包内容规格](docs/21-training-pilot-packages.md)。浏览器专项命令为 `pnpm test:e2e:training`。本地类型检查、132 项单元测试、67 项隔离数据库集成测试与构建通过；桌面/手机学生完整流程、成人补练/暂停、跨设备草稿冲突恢复与偏好推荐共 5 项浏览器测试通过（手机为视口模拟）。
 
+## 智能对话配置（2026-11-05）
+
+已更换生产 DeepSeek 密钥并重启两个 API，原 401 认证失败已排除；独立上游请求与生产版流式对话代码测试均通过。代码版本、其余配置和数据库未变，详见 [密钥更新与恢复记录](docs/38-llm-key-restored.md)。上游错误分类与后台配置文案改进仍在本地，尚未发布。
+
 ## 微信接入状态
 
 **生产入口已改为统一授权：** 在 `app.joyhouse.chat` 登录，通过 `auth.joyhouse.chat` 网关完成扫码或微信内授权，再回到 app。下述直连微信方案保留为可选兼容；生产未启用直连微信凭据。当前平台登记的旧回调域名采用有效 TLS 的窄路径兼容转发，细节和真实验收状态见 [生产部署](docs/08-production-domains.md)。
