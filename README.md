@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**游戏、API 与管理台均为 `20261105-animal-details-v1`**（2026-11-05 上线，见 [伙伴档案与智能对话发布记录](docs/39-animal-details-production-release.md)）。包含最新水伊布、几何小猫方方、动物属性卡与会话对话记录，以及模型错误分类和后台配置状态改进。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
+当前生产版本：**游戏、API 与管理台均为 `20261106-resident-agents-v1`**（2026-11-06 上线，见 [居民记忆与技能发布记录](docs/41-resident-agents-production-release.md)）。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
@@ -46,9 +46,9 @@ pnpm dev
 
 ## 可以体验的内容
 
-居民智能体（2026-11-05，本地实现，未上线）：新增后台「AI 居民」、角色独立短期/长期记忆、在线自主决策，以及按角色和岛主授权的动态 MCP 技能。支持查看/清空记忆、调用限额与停用；具体协议、动作和验证边界见 [居民记忆与技能](docs/40-resident-agents-memory-and-skills.md)。生产仍为上方记录的伙伴档案版。
+居民智能体（2026-11-06，已上线）：新增后台「AI 居民」、角色独立短期/长期记忆、在线自主决策，以及按角色和岛主授权的动态 MCP 技能。支持查看/清空记忆、调用限额与停用；具体协议、动作和验证边界见 [居民记忆与技能](docs/40-resident-agents-memory-and-skills.md)。自主生活默认关闭，外部 MCP 需要配置实际服务和授权；见 [发布验证](docs/41-resident-agents-production-release.md)。
 
-动物伙伴档案（2026-11-05，已上线）：点选水伊布等居民打开右侧属性卡，查看立体造型、性格、偏好、实际能力和本次会话对话记录，并可摸摸、说说话。记录每个对象最多 40 条，刷新或切换账号/家园后清空。五行、阴阳、八字、太极与训练参数尚未配置或接入，方案见 [伙伴档案设计](docs/36-animal-details-and-attributes.md)，验证见 [发布记录](docs/39-animal-details-production-release.md)。独立 GLB 狐狸与自定义动物尚未接入；开发预览不属于生产入口。
+动物伙伴档案（2026-11-05，已上线）：点选水伊布等居民打开右侧属性卡，查看立体造型、性格、偏好、实际能力和本次会话对话记录，并可摸摸、说说话。本次会话记录每个对象最多 40 条，刷新或切换账号/家园后清空；新增的持久化记忆通过「记忆」入口查看。五行/阴阳标签可在 AI 居民后台配置，八字、太极算法与模型训练尚未实现。档案设计见 [伙伴档案设计](docs/36-animal-details-and-attributes.md)，初版验证见 [发布记录](docs/39-animal-details-production-release.md)。独立 GLB 狐狸与自定义动物可从深聊窗口访问记忆；开发预览不属于生产入口。
 
 几何小猫「方方」已住在主岛南侧入口附近（活动中心 x=6、z=76）。它四脚着地，会在附近散步；点击摸摸它，它会转向你喵喵喵，叫声间隙和结束时嘴巴合成细长方形。遵循动物声音开关；刷新页面即可载入新版本。
 
