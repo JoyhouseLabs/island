@@ -39,8 +39,9 @@ export default function Overview() {
         </div>
         <div className="card">
           <span>大模型</span>
-          <strong>{state.llm?.chat ? "已连接" : "未配置"}</strong>
-          <small>{state.llm?.model ?? "设置 LLM_API_KEY 后可用"}</small>
+          <strong>{state.llm ? (state.llm.chat ? "已配置" : "未配置") : "读取失败"}</strong>
+          <small>{state.llm?.model ?? "在服务端设置模型服务配置"}</small>
+          {state.llm?.chat && <small>尚未验证连接；密钥有效性以实际模型请求为准。</small>}
         </div>
         <Link className="card" to="/books">
           <span>书籍</span>

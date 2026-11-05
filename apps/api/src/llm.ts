@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { ServerResponse } from "node:http";
 import { CONFIG, type Config, type TutorConfig } from "./config.js";
@@ -47,6 +47,7 @@ function sseSend(raw: ServerResponse, event: string, data: unknown) {
  *  tutor, admin-configured animal companions, future narrators. */
 @Injectable()
 export class LlmService {
+  private readonly logger = new Logger(LlmService.name);
   constructor(@Inject(CONFIG) private config: Config) {}
   get available() {
     return !!this.config.llm;
@@ -63,6 +64,22 @@ export class LlmService {
         "这位伙伴暂时听不清你说话。（服务端未配置 LLM_API_KEY）",
       );
     return llm;
+  }
+  /** Keep provider payloads (which can echo keys or prompts) out of logs and UI. */
+  private upstreamFailure(response: Response, llm: TutorConfig, model: string): ApiError {
+    this.logger.warn(JSON.stringify({ event: "llm_upstream_rejected", status: response.status,
+      provider: new URL(llm.baseUrl).hostname, model }));
+    // Release the response stream without reading or logging the error body.
+    void response.body?.cancel().catch(() => {});
+    if (response.status === 401 || response.status === 403)
+      return new ApiError(503, "LLM_AUTH_FAILED", "对话服务暂时连不上，请联系管理员检查模型服务配置。");
+    if (response.status === 402)
+      return new ApiError(503, "LLM_QUOTA_EXHAUSTED", "对话服务暂时没有可用额度，请联系管理员。");
+    if (response.status === 429)
+      return new ApiError(503, "LLM_RATE_LIMITED", "伙伴现在有点忙，稍等一会儿再聊。");
+    if ([400, 404, 422].includes(response.status))
+      return new ApiError(502, "LLM_REQUEST_REJECTED", "对话服务的配置需要检查，请联系管理员。");
+    return new ApiError(502, "LLM_UPSTREAM", "对话服务暂时没有回应，稍后再试。");
   }
   /** Streams an OpenAI-compatible chat completion to the client as SSE. */
   async streamChat(
@@ -104,12 +121,10 @@ export class LlmService {
         "话音一时传不过来，稍后再试。",
       );
     }
-    if (!upstream.ok || !upstream.body)
-      throw new ApiError(
-        502,
-        "LLM_UPSTREAM",
-        upstream.body ? "一时想不起来，稍后再问一次。" : "话音一时传不过来，稍后再试。",
-      );
+    if (!upstream.ok)
+      throw this.upstreamFailure(upstream, llm, options.model || llm.model);
+    if (!upstream.body)
+      throw new ApiError(502, "LLM_UPSTREAM", "话音一时传不过来，稍后再试。");
     // From here the reply is ours: hijack and speak SSE only.
     reply.hijack();
     const raw = reply.raw;
@@ -189,7 +204,7 @@ export class LlmService {
       signal: AbortSignal.timeout(30000),
     });
     if (!response.ok)
-      throw new ApiError(502, "LLM_UPSTREAM", "稍后再试一次。");
+      throw this.upstreamFailure(response, llm, llm.model);
     const data = (await response.json()) as {
       choices?: Array<{ message?: { content?: unknown } }>;
     };
