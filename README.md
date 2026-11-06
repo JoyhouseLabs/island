@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**游戏、API 与管理台均为 `20261106-resident-agents-v1`**（2026-11-06 上线，见 [居民记忆与技能发布记录](docs/41-resident-agents-production-release.md)）。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
+当前生产版本：**游戏、API 与管理台均为 `20261106-resident-chain-v1`**（2026-11-06 上线，见 [主网状态入口发布记录](docs/45-resident-chain-status-release.md)）。在既有居民功能上新增 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
@@ -46,9 +46,9 @@ pnpm dev
 
 ## 可以体验的内容
 
-主网状态入口（2026-11-06，已完成验证，准备发布）：动物卡片和 AI 居民管理台新增 BSC 合约状态、公开合约链接及只读校验 API。具体动物尚未关联 NFT，铸造、钱包绑定与所有权同步仍未开放，见 [状态入口发布记录](docs/45-resident-chain-status-release.md)。
+主网状态入口（2026-11-06，已上线）：动物卡片和 AI 居民管理台新增 BSC 合约状态、公开合约链接及只读校验 API。具体动物尚未关联 NFT，铸造、钱包绑定与所有权同步仍未开放，见 [状态入口发布记录](docs/45-resident-chain-status-release.md)。
 
-ERC-6551 基础合约（2026-11-06，已部署 BSC 主网）：居民 NFT 合约与绑定账户实现已上线，交易、运行时代码和管理员核验通过，Sourcify 源码验证通过；花费 0.00014434915 BNB。尚未铸造居民 NFT、尚未接入岛屿页面；现有游戏/API 没有变更，见 [主网部署记录](docs/44-resident-mainnet-deployment.md)。
+ERC-6551 基础合约（2026-11-06，已部署 BSC 主网）：居民 NFT 合约与绑定账户实现已上线，交易、运行时代码和管理员核验通过，Sourcify 源码验证通过；花费 0.00014434915 BNB。基础合约部署时未铸造居民 NFT；本次游戏/API 已接入只读状态入口，具体动物仍未关联 NFT。链上交易见 [主网部署记录](docs/44-resident-mainnet-deployment.md)，页面发布见 [docs/45](docs/45-resident-chain-status-release.md)。
 
 居民 NFT / ERC-6551（2026-11-06，基础合约已上主网，游戏接入未完成）：采用 BSC ERC-721 个体身份与 ERC-6551 主账户，已实现 NFT/账户合约、转让撤权、精确参数与预算授权、主网/测试网部署准备及未签名测试网铸造工具。基础合约已部署，现有动物还未成为 NFT；后续身份、钱包、记忆与执行器接入见 [ERC-6551 方案](docs/42-resident-erc6551.md)。
 
