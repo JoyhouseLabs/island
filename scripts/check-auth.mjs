@@ -18,6 +18,7 @@ const srcDir = join(
 /** Deliberately public handlers (no session, no per-user data). Every
  * addition here should be justifiable in review the same way these are. */
 const PUBLIC_HANDLERS = new Set([
+  "agents/chain-status.ts:status", // public contract identity and read-only chain verification; no user data
   "app.ts:health", // liveness + non-sensitive version identity
   "app.ts:manifest", // asset manifest (hashes, sizes)
   "app.ts:asset", // core asset bytes by content hash

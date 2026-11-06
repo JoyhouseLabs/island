@@ -23,7 +23,7 @@
     "test:e2e:building": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.building.config.ts",
     "test:e2e:training": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.training.config.ts",
     "test:e2e:creation-interactions": "pnpm build:shared && pnpm --filter @island/api build && playwright test --config playwright.creation-interactions.config.ts",
-    "test:agents": "pnpm build:shared && pnpm --filter @island/api build && node --test apps/api/test/resident-unit.test.mjs apps/api/test/llm-upstream.test.mjs"
+    "test:agents": "pnpm build:shared && pnpm --filter @island/api build && node --test apps/api/test/resident-unit.test.mjs apps/api/test/llm-upstream.test.mjs apps/api/test/resident-chain.test.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1",

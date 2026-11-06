@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { createApplication } from "../dist/app.js";
 import { AgentRuntime } from "../dist/agents/runtime.js";
+import { ResidentChainService } from "../dist/agents/chain-status.js";
 import { LlmService } from "../dist/llm.js";
 import { Database } from "../dist/database.js";
 import { McpConnection } from "../dist/agents/mcp.js";
@@ -70,6 +71,17 @@ before(async () => {
 after(async () => {
   await app?.close();
   await pool.end();
+});
+test("public chain status exposes no account data and explicitly forbids HTTP caching", async () => {
+  const chain = app.get(ResidentChainService);
+  const original = chain.status;
+  chain.status = async () => ({ integration: "contracts_only", verification: "unavailable", block: null });
+  try {
+    const result = await req("GET", "/residents/chain", null, "");
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.headers["cache-control"], "no-store");
+    assert.deepEqual(result.json(), { integration: "contracts_only", verification: "unavailable", block: null });
+  } finally { chain.status = original; }
 });
 test("memory endpoints authenticate and reject another account private island", async () => {
   assert.equal(

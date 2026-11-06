@@ -1,4 +1,5 @@
 import { AgentRuntime } from "./agents/runtime.js";
+import { ResidentChainController, ResidentChainService } from "./agents/chain-status.js";
 import { AgentAdminController } from "./agents/admin.js";
 import { CreationsService, CreationsController } from "./creations.js";
 import { TrainingController, TrainingService } from "./training.js";
@@ -149,6 +150,7 @@ export async function createApplication(config: Config = loadConfig()) {
       WorldsController,
       ExplorationController,
       HealthContentController,
+      ResidentChainController,
       TutorController,
       ContentController,
       AdminController, AgentAdminController,
@@ -165,6 +167,7 @@ export async function createApplication(config: Config = loadConfig()) {
       { provide: CONFIG, useValue: config },
       PresenceHub,
       Database,
+      ResidentChainService,
       AuthService,
       LearningService,
       TrainingService,

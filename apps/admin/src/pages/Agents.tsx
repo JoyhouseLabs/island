@@ -6,6 +6,7 @@ import {
   type McpSkill,
 } from "@island/contracts";
 import { api } from "../api";
+import ResidentChain from "./ResidentChain";
 
 type Catalog = {
   users: { id: string; name: string }[];
@@ -91,6 +92,7 @@ export default function Agents() {
         {message}
       </p>
       <div className="agent-admin-grid">
+        <ResidentChain />
         <section className="card">
           <h3>角色设置</h3>
           <label>
