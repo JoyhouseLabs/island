@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**游戏、API 与管理台均为 `20261107-harness-collaboration-v2`**（2026-11-07 上线，见 [Harness 协同发布记录](docs/47-harness-collaboration-release.md)）。新增由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
+当前生产版本：**游戏、API 与管理台均为 `20261108-ecology-collaboration-v1`**（2026-11-08 上线，见 [动态居民协同修复](docs/48-ecology-collaboration-fix.md)）。新增由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
@@ -45,6 +45,8 @@ pnpm dev
 首次 `assets:prepare` 从固定版本的 Khronos 示例仓库下载狐狸 GLB，生成原创环境声与 SHA-256 清单，并复制到 `data/core-assets`；之后资源由本地 API 提供，无需再连接外网。素材归属见 [CREDITS](open/apps/web/public/assets/CREDITS.md)，界面“关于这座岛”也展示署名。
 
 ## 可以体验的内容
+
+动态居民协同修复（2026-11-08，已上线）：统一浏览器与服务端的动物名单计算，忽略旧季节/旧版本名单缓存，修复点击邀请后返回 404 而 Runner 收不到任务的问题；提交错误显示在邀请按钮旁，失败保留输入。见 [修复与验证](docs/48-ecology-collaboration-fix.md)。
 
 云端/本地协同实验（2026-11-07，已上线）：动物卡片新增“协同”，支持云端模型或本地 DeepSeek Harness Runner、跨居民按轮讨论与人工采纳。首版只输出建议，不执行工具或自动共享私人记忆；[实现与验证](docs/46-harness-collaboration.md)、[发布记录](docs/47-harness-collaboration-release.md)、[本地 Runner 安装](open/packages/island-runner/README.md)。
 

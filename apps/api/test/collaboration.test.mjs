@@ -7,6 +7,10 @@ import { createApplication } from "../dist/app.js";
 import { CollaborationService } from "../dist/agents/collaboration.js";
 import { LlmService } from "../dist/llm.js";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
+import {
+  ecologyState,
+  ECOLOGY_TICK_MS,
+} from "../../../open/packages/world-core/dist/index.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
@@ -160,6 +164,70 @@ test("cloud discussion is reviewed, shares only accepted turns, and uses multipl
   } finally {
     llm.completion = original;
     await req("DELETE", `/rooms/${r.id}`);
+  }
+});
+test("current ecology residents can use a local runner; a stale seasonal resident is rejected before queueing", async (t) => {
+  const previousFlag = process.env.ECOLOGY_ENABLED;
+  process.env.ECOLOGY_ENABLED = "true";
+  t.mock.method(Date, "now", () => Date.parse("2026-11-08T00:21:44+08:00"));
+  const created = await http.inject({
+    method: "POST",
+    url: "/api/worlds",
+    headers: { origin, cookie: owner },
+    payload: { name: "生态协同回归", seed: 20261017 },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const world = created.json();
+  let r, d;
+  try {
+    await pool.query(
+      "UPDATE worlds SET snapshot=jsonb_set(snapshot, '{environment,season}', '\"autumn\"') WHERE id=$1",
+      [world.id],
+    );
+    const createdRoom = await req("POST", "/rooms", {
+      title: "生态居民协同",
+      world: world.id,
+    });
+    assert.equal(createdRoom.statusCode, 201, createdRoom.body);
+    r = createdRoom.json();
+    d = await device();
+    const tick = Math.floor(Date.now() / ECOLOGY_TICK_MS);
+    const old = ecologyState(20261017, tick, "winter");
+    const stale = old.members.find((m) => m.name === "橘米");
+    assert.ok(stale);
+    const refused = await turn(r, d.id, {
+      resident: { speakerId: `eco:${stale.id}` },
+    });
+    assert.equal(refused.statusCode, 404);
+    assert.equal(refused.json().error.code, "NPC_NOT_FOUND");
+    assert.equal((await req("GET", `/rooms/${r.id}`)).json().tasks.length, 0);
+    const current = ecologyState(20261017, tick, "autumn", old).members.find(
+      (m) => m.bornTick > 0,
+    );
+    assert.ok(current);
+    const task = await ready(r, d.id, {
+      resident: { speakerId: `eco:${current.id}` },
+    });
+    assert.equal(task.residentName, current.name);
+    const conn = await service.connect(d.token);
+    const claimed = await service.message(conn, { type: "claim" });
+    assert.equal(claimed.type, "task");
+    assert.equal(claimed.task.taskId, task.id);
+    await service.message(conn, {
+      type: "complete",
+      taskId: task.id,
+      leaseId: claimed.task.leaseId,
+      output: "当前居民可以参加讨论。",
+    });
+    assert.equal((await review(task.id, "accept")).statusCode, 201);
+    await service.disconnect(conn);
+  } finally {
+    if (r) await req("DELETE", `/rooms/${r.id}`);
+    if (d) await req("DELETE", `/devices/${d.id}`);
+    // Like the other world fixtures, this world and its revision ledger are
+    // discarded with the isolated test database, not partially deleted here.
+    if (previousFlag === undefined) delete process.env.ECOLOGY_ENABLED;
+    else process.env.ECOLOGY_ENABLED = previousFlag;
   }
 });
 test("local task fencing, idempotency, review gating and revocation", async () => {
