@@ -1,4 +1,6 @@
 import { AgentRuntime } from "./agents/runtime.js";
+import { CollaborationController, CollaborationService } from "./agents/collaboration.js";
+import { registerRunnerSocket } from "./agents/runner-socket.js";
 import { ResidentChainController, ResidentChainService } from "./agents/chain-status.js";
 import { AgentAdminController } from "./agents/admin.js";
 import { CreationsService, CreationsController } from "./creations.js";
@@ -151,6 +153,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ExplorationController,
       HealthContentController,
       ResidentChainController,
+      CollaborationController,
       TutorController,
       ContentController,
       AdminController, AgentAdminController,
@@ -168,6 +171,7 @@ export async function createApplication(config: Config = loadConfig()) {
       PresenceHub,
       Database,
       ResidentChainService,
+      CollaborationService,
       AuthService,
       LearningService,
       TrainingService,
@@ -214,7 +218,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
+      if (req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&
@@ -232,7 +236,8 @@ export async function createApplication(config: Config = loadConfig()) {
   // Realtime presence rides on the raw fastify instance (Nest has no
   // controller there), so it must register after DI is live but before
   // ready(). The websocket plugin decorates the route handling itself.
-  await app.register(websocket);
+  await app.register(websocket, { options: { maxPayload: 128 * 1024 } });
+  registerRunnerSocket(fastify, app.get(CollaborationService));
   const rooms = registerPresence(fastify, {
     db: app.get(Database),
     auth: app.get(AuthService),

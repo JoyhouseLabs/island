@@ -46,6 +46,8 @@ pnpm dev
 
 ## 可以体验的内容
 
+云端/本地协同实验（2026-11-07，已实现并完成接口/运行时测试，未上线）：动物卡片新增“协同”，支持云端模型或本地 DeepSeek Harness Runner、跨居民按轮讨论与人工采纳。首版只输出建议，不执行工具或自动共享私人记忆；[实现与验证](docs/46-harness-collaboration.md)、[本地 Runner 安装](open/packages/island-runner/README.md)。
+
 主网状态入口（2026-11-06，已上线）：动物卡片和 AI 居民管理台新增 BSC 合约状态、公开合约链接及只读校验 API。具体动物尚未关联 NFT，铸造、钱包绑定与所有权同步仍未开放，见 [状态入口发布记录](docs/45-resident-chain-status-release.md)。
 
 ERC-6551 基础合约（2026-11-06，已部署 BSC 主网）：居民 NFT 合约与绑定账户实现已上线，交易、运行时代码和管理员核验通过，Sourcify 源码验证通过；花费 0.00014434915 BNB。基础合约部署时未铸造居民 NFT；本次游戏/API 已接入只读状态入口，具体动物仍未关联 NFT。链上交易见 [主网部署记录](docs/44-resident-mainnet-deployment.md)，页面发布见 [docs/45](docs/45-resident-chain-status-release.md)。
