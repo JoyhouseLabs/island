@@ -1,6 +1,6 @@
 # Island 云端与本地 Harness 协同实验
 
-2026-11-07 实现，尚未部署生产。线上仍为 `20261106-resident-chain-v1`。本版在动物档案增加“协同”页签，支持由人主持、多个居民按轮次参与的讨论；每轮选择 Island 云端模型或指定本地 DeepSeek Harness Runner。
+2026-11-07 实现并发布为 `20261107-harness-collaboration-v2`，实际发布与补充验证见 [docs/47](47-harness-collaboration-release.md)。本版在动物档案增加“协同”页签，支持由人主持、多个居民按轮次参与的讨论；每轮选择 Island 云端模型或指定本地 DeepSeek Harness Runner。
 
 ## 已实现的闭环
 
@@ -26,14 +26,14 @@
 - Runner、bundle 和安装步骤：[Runner README](../open/packages/island-runner/README.md)。
 - 锁文件：根目录维护全部依赖，通过 `node scripts/sync-open-lockfile.mjs` 投影公共依赖闭包到开源仓库，不复制私有 importer。SDK 和运行时固定版本，不能直接使用 npm latest。
 
-发布时先备份，再运行正常数据库迁移并同时发布 API/Web；Nginx `/api/` 须透传 WebSocket Upgrade，现有生产配置已为 presence 配置此项。Runner 安装在用户电脑或单独受控执行节点，不需要替换现有 API Node 版本。本次没有迁移生产数据库、修改服务、发布 npm 包或提交官方插件市场。
+发布时先备份，再运行正常数据库迁移并同时发布 API/Web；Nginx `/api/` 须透传 WebSocket Upgrade，现有生产配置已为 presence 配置此项。Runner 安装在用户电脑或单独受控执行节点，不需要替换现有 API Node 版本。实现阶段没有修改生产；随后已按上述流程发布 API/Web、执行迁移，见 docs/47。尚未发布 npm 包或提交官方插件市场。
 
-## 验证记录
+## 实现阶段验证记录（发布补充见 docs/47）
 
 - 本地：前后端类型检查、154 项 Vitest、24 项居民/模型/链状态测试、API/Web 构建、路由鉴权静态检查通过。
 - 隔离 PostgreSQL：新协同 5 组测试通过，覆盖云端两角色讨论、人工采纳、账号隔离、设备撤销、UUID 幂等、租约过期、重连、删除后拒绝旧结果和真实 WS。完整集成回归初跑 93 项中 91 通过，2 项因测试包遗漏 grant-admin 脚本失败；补齐脚本后重跑所在文件 29 项全部通过，累计覆盖 93 项。
 - Harness：Linux x64 / Node 24.21.0，4 项 Runner 测试通过，使用真实 SDK/运行时与本地模型响应夹具，确认零可调用工具和正常退出。跨平台复制测试依赖时补齐了上游 Linux 原生 optional packages；用户应在目标操作系统通过锁文件安装。
-- 未验证：实际浏览器布局/点击、用户电脑实际模型凭据与 DeepSeek 上游调用、线上反向代理完整链路。当前工具环境无法在本机监听服务，浏览器自动化不可用。
+- 实现阶段未验证：实际浏览器布局/点击、用户电脑实际模型凭据与 DeepSeek 上游调用、线上反向代理完整链路。当时本机监听与浏览器宿主不可用；本次发布通过远端隔离环境补充验证，范围与限制以 docs/47 为准。
 
 ## 后续扩展边界
 
