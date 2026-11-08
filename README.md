@@ -46,6 +46,8 @@ pnpm dev
 
 ## 可以体验的内容
 
+开发中：新增 Harness Desktop 内的 Island 插件，复用本机插件生态、居民持久会话与记忆，并以可选 Super-Agent 适配器扩展自主编排。Joyhouse 官方基线副本中已实现本地 Host 服务，原生会话、工具、问答、取消和重启恢复通过模型夹具测试；真实 Desktop、岛屿联网和发布尚未完成。接入职责、协议、当前阻碍和分阶段验收见 [Desktop 插件方案](docs/49-harness-desktop-integration-plan.md)。
+
 动态居民协同修复（2026-11-08，已上线）：统一浏览器与服务端的动物名单计算，忽略旧季节/旧版本名单缓存，修复点击邀请后返回 404 而 Runner 收不到任务的问题；提交错误显示在邀请按钮旁，失败保留输入。见 [修复与验证](docs/48-ecology-collaboration-fix.md)。
 
 云端/本地协同实验（2026-11-07，已上线）：动物卡片新增“协同”，支持云端模型或本地 DeepSeek Harness Runner、跨居民按轮讨论与人工采纳。首版只输出建议，不执行工具或自动共享私人记忆；[实现与验证](docs/46-harness-collaboration.md)、[发布记录](docs/47-harness-collaboration-release.md)、[本地 Runner 安装](open/packages/island-runner/README.md)。

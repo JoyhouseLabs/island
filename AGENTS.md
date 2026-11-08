@@ -41,6 +41,8 @@
 ## 后续明确要求优先
 
 - 云端/本地居民协同（2026-11-07）：Island 管理身份、任务、权限和讨论记录，本地 DeepSeek Harness 由独立 Island Runner 通过出站 WSS 连接；执行位置由人选择。断线不自动重试或切换云端，不把同进程作用域称为安全沙箱。首版为人主持的讨论与采纳，见 `docs/46-harness-collaboration.md`；私人记忆共享、工具执行及常驻沙箱须单独接入，不得宣称已上线。
+- Harness Desktop 生态接入（2026-11-08）：增加 Desktop 内 Island 插件作为第二种接入，复用宿主已配置的插件、工具与会话；独立 Runner 保留。Super-Agent 作为可选自主编排适配器，Island 保留身份、跨设备任务账本与租约，Harness 承担本地执行；不能将面向 GitHub 的研究原型直接当成已可用的岛屿调度器。方案与阶段验收见 `docs/49-harness-desktop-integration-plan.md`。Joyhouse 工作副本已有通过模型夹具测试的本地 Host 原型，尚未通过真实 Desktop 验收、联网或发布。
+- Joyhouse Harness 发行仓库（2026-11-08）：用户确认在 JoyhouseLabs 建立 `deepseek-harness-joyhouse`，以官方源码为基础；统一计划和插件源码归该仓库，Island 界面/共享协议继续归 island-open，私有服务端归本仓库。插件应同时支持官方 Desktop 独立安装与 Joyhouse 版本内置。远端创建状态和引用见 docs/49，未核验前不得宣称仓库或安装包已发布。
 
 用户的直接要求优先于本文件默认安排；新的长期偏好应及时更新本文件。
 
