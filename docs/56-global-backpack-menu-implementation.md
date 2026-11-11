@@ -1,6 +1,6 @@
 # 全场景背包与菜单实现
 
-2026-11-11。对应 [规划](55-global-backpack-and-menu-plan.md)。代码与隔离测试已完成，生产切换记录另记于 docs/57。
+2026-11-11。对应 [规划](55-global-backpack-and-menu-plan.md)。代码与隔离测试已完成，已部署 `20261111-backpack-menu-v1`，见 [生产切换记录](57-global-backpack-menu-release.md)。
 
 ## 已实现
 
