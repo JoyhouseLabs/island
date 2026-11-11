@@ -1,2 +1,2 @@
 import { defineConfig } from "vitest/config";
-export default defineConfig({ test: { include: ["packages/**/*.test.ts", "open/packages/**/*.test.ts", "open/apps/web/src/animals/*.test.ts", "open/apps/web/src/progress/*.test.ts"] } });
+export default defineConfig({ test: { include: ["packages/**/*.test.ts", "open/packages/**/*.test.ts", "open/apps/web/src/animals/*.test.ts", "open/apps/web/src/progress/*.test.ts", "open/apps/web/src/starlight/*.test.ts"] } });
