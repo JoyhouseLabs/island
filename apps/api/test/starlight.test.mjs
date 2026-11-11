@@ -135,3 +135,84 @@ test("real transaction: ownership, replay, conflict, failed build rollback and r
   assert.equal(rows[0].material_delta.branch, 3);
   assert.equal(rows[1].material_delta.branch, -3);
 });
+
+test("expanded skills: insufficient points rollback, capped recovery replay and pause protection", async () => {
+  const url = `/starlight/${world.id}`;
+  let result = ok(await req("GET", url));
+  const perform = async (op) => {
+    const r = ok(
+      await req("POST", url + "/actions", action(op, result.state.revision)),
+    );
+    result = r;
+    return r;
+  };
+  await perform({ op: "trial.start" });
+  const revision = result.state.revision;
+  assert.equal(
+    (
+      await req(
+        "POST",
+        url + "/actions",
+        action({ op: "trial.turn", skill: "rush" }, revision),
+      )
+    ).statusCode,
+    422,
+  );
+  assert.equal(ok(await req("GET", url)).state.revision, revision);
+  await perform({ op: "trial.turn", skill: "observe" });
+  await perform({ op: "trial.turn", skill: "guard" });
+  assert.equal(result.state.trial.energy, 8);
+  const heal = action(
+    { op: "trial.turn", skill: "moonlight" },
+    result.state.revision,
+  );
+  result = ok(await req("POST", url + "/actions", heal));
+  assert.equal(result.state.trial.energy, 10);
+  assert.equal(result.state.trial.points, 3);
+  const replay = ok(await req("POST", url + "/actions", heal));
+  assert.deepEqual(replay.state, result.state);
+  assert.equal(
+    (
+      await req("POST", url + "/actions", {
+        ...heal,
+        action: { op: "trial.turn", skill: "double" },
+      })
+    ).statusCode,
+    409,
+  );
+  const beforeFull = result.state.revision;
+  assert.equal(
+    (
+      await req(
+        "POST",
+        url + "/actions",
+        action({ op: "trial.turn", skill: "moonlight" }, beforeFull),
+      )
+    ).statusCode,
+    422,
+  );
+  assert.equal(ok(await req("GET", url)).state.revision, beforeFull);
+  await perform({ op: "trial.turn", skill: "double" });
+  assert.equal(result.state.trial.shadow, 6);
+  assert.equal(result.state.trial.energy, 5);
+  await perform({ op: "trial.turn", skill: "observe" });
+  await perform({ op: "trial.pause" });
+  assert.equal(
+    (
+      await req(
+        "POST",
+        url + "/actions",
+        action({ op: "trial.turn", skill: "rush" }, result.state.revision),
+      )
+    ).statusCode,
+    422,
+  );
+  await perform({ op: "trial.resume" });
+  await perform({ op: "trial.turn", skill: "rush" });
+  assert.equal(result.state.trial.shadow, 0);
+  assert.equal(result.state.trial.energy, 5);
+  assert.equal(result.state.trial.phase, "won");
+  assert.equal(result.state.starReward, true);
+  const restored = ok(await req("GET", url));
+  assert.deepEqual(restored.state, result.state);
+});
