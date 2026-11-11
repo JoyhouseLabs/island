@@ -1,6 +1,6 @@
 # 观星角首版：采摘、蓝图与星影试炼
 
-日期：2026-11-11。对应 [原设计](50-starlight-companion-and-play-loop.md) 的首个完整玩法循环。本地开发完成，用户已要求部署；发布进度以 [生产发布记录](52-starlight-production-release.md) 为准。
+日期：2026-11-11。对应 [原设计](50-starlight-companion-and-play-loop.md) 的首个完整玩法循环。已随 2026-11-11 发行上线；发布结果与验证限制以 [生产发布记录](52-starlight-production-release.md) 为准。
 
 ## 可以操作的流程
 

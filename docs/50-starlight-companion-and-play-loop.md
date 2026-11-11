@@ -1,6 +1,6 @@
 # 星光秘境伙伴与采摘、建造、试炼设计
 
-日期：2026-11-11。本文件保留最初设计时态；后续同日已完成采摘、三种蓝图与星影试炼首版本地开发，当前范围与验证以 [实现记录](51-starlight-play-implementation.md) 为准，尚未部署。基于现有 React + R3F + Three.js、NestJS/Fastify、PostgreSQL，继续沿用低多边形与纯色材质。
+日期：2026-11-11。本文件保留最初设计时态；后续同日已完成采摘、三种蓝图与星影试炼首版本地开发，当前范围与验证以 [实现记录](51-starlight-play-implementation.md) 为准，实际发布见 [生产记录](52-starlight-production-release.md)。基于现有 React + R3F + Three.js、NestJS/Fastify、PostgreSQL，继续沿用低多边形与纯色材质。
 
 ## 1. 本次月亮伊布
 

@@ -46,7 +46,7 @@ pnpm dev
 
 ## 可以体验的内容
 
-星光秘境观星角（2026-11-11，发布准备）：加入月亮伊布动画、主岛山顶皮卡丘、三类材料采摘、观星灯/储物篮/休息垫、摆放预览与收起、伙伴点心及可暂停的星影试炼。170 项单元测试、7 项服务端事务模型测试、93 项隔离 PostgreSQL 集成测试、类型检查、构建和迁移演练通过；浏览器工具不可用，实际试玩仍待补验。见 [实现与使用](docs/51-starlight-play-implementation.md)、[生产发布记录](docs/52-starlight-production-release.md)及[长期设计](docs/50-starlight-companion-and-play-loop.md)。
+星光秘境观星角（2026-11-11，已上线）：加入月亮伊布动画、主岛山顶皮卡丘、三类材料采摘、观星灯/储物篮/休息垫、摆放预览与收起、伙伴点心及可暂停的星影试炼。170 项单元测试、7 项服务端事务模型测试、93 项隔离 PostgreSQL 集成测试、类型检查、构建和迁移演练通过；浏览器工具不可用，实际试玩仍待补验。见 [实现与使用](docs/51-starlight-play-implementation.md)、[生产发布记录](docs/52-starlight-production-release.md)及[长期设计](docs/50-starlight-companion-and-play-loop.md)。
 
 开发中：新增 Harness Desktop 内的 Island 插件，复用本机插件生态、居民持久会话与记忆，并以可选 Super-Agent 适配器扩展自主编排。Joyhouse 官方基线副本中已实现本地 Host 服务，原生会话、工具、问答、取消和重启恢复通过模型夹具测试；真实 Desktop、岛屿联网和发布尚未完成。接入职责、协议、当前阻碍和分阶段验收见 [Desktop 插件方案](docs/49-harness-desktop-integration-plan.md)。
 
