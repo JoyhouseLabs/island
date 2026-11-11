@@ -1,3 +1,4 @@
+import { StoriesController, StoriesService } from "./stories.js";
 import { BackpackController, BackpackService } from "./backpack.js";
 import { StarlightController, StarlightService } from "./starlight-play.js";
 import { AgentRuntime } from "./agents/runtime.js";
@@ -162,7 +163,7 @@ export async function createApplication(config: Config = loadConfig()) {
       NpcController,
       IntelligenceController,
       ReadingController,
-      StudioController,
+      StudioController, StoriesController,
       InventoryController, BackpackController,
       StarlightController,
       CreationsController,
@@ -186,7 +187,7 @@ export async function createApplication(config: Config = loadConfig()) {
       LlmService, AgentRuntime,
       NpcService,
       ReadingService,
-      StudioService,
+      StudioService, StoriesService,
       InventoryService, BackpackService,
       StarlightService,
       CreationsService,
@@ -222,7 +223,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
+      if (req.url.startsWith("/api/stories") || req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&
