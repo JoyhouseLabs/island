@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**游戏、API 与管理台均为 `20261111-trial-skills-v1`**（2026-11-11 上线，见 [行动提示与六招式发布](docs/61-trial-skills-production-release.md)）。新增由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
+当前生产版本：**游戏、API 与管理台均为 `20261111-story-workshop-v1`**（2026-11-11 上线，见 [故事工坊发布](docs/63-story-workshop-production-release.md)）。新增由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
@@ -46,7 +46,7 @@ pnpm dev
 
 ## 可以体验的内容
 
-故事工坊（2026-11-11，验证完成，待发布）：新增独立 `/stories` 模块，支持 AI 草稿预览与采纳、角色与场景设定、分支卡片编辑、私人云端草稿、导入导出及岛屿场景对白试玩。199 项单元测试、104 项隔离集成测试、类型检查与构建通过，并完成一次真实模型生成验证；实际浏览器体验待复核。首版尚无真实任务条件或奖励结算。见 [实现与边界](docs/62-story-workshop.md)。
+故事工坊（2026-11-11，已上线）：新增独立 `/stories` 模块，支持 AI 草稿预览与采纳、角色与场景设定、分支卡片编辑、私人云端草稿、导入导出及岛屿场景对白试玩。199 项单元测试、104 项隔离集成测试、类型检查与构建通过，并完成一次真实模型生成验证及 113 个公开资源哈希核对；实际浏览器体验待复核。首版尚无真实任务条件或奖励结算。见 [实现与边界](docs/62-story-workshop.md)、[生产发布](docs/63-story-workshop-production-release.md)。
 
 星影试炼行动提示与新招式（2026-11-11，已上线）：新增角色头顶行动箭头及文字提示，扩展双星连击、影跃突袭、月光恢复，共 6 个招式；面板内支持 1–6 出招、P 暂停/继续、Esc 收起。194 项单元测试、7 项服务端事务模型测试、类型检查及生产构建通过；98 项隔离 PostgreSQL 集成测试及 111 个公开资源哈希通过；浏览器实际试玩仍待复核。详见 [实现与验证](docs/60-trial-turn-cues-and-skills.md)、[生产发布](docs/61-trial-skills-production-release.md)。
 
