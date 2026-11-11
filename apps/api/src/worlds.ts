@@ -1,3 +1,4 @@
+import { verifyStarlightLayout } from "./starlight-play.js";
 import { hasCreationInteractions } from "@island/contracts";
 import { verifyWorldCreations } from "./creations.js";
 import { syncShopFurniture } from "./shop.js";
@@ -542,6 +543,7 @@ export class WorldsService {
         );
       const error = validatePlacement(applied.snapshot);
       if (error) throw new ApiError(422, "INVALID_PLACEMENT", error);
+      await verifyStarlightLayout(c, id, applied.snapshot);
       await syncLayoutContent(c, id, owner, target, applied.snapshot);
       await verifyWorldCreations(c, owner, applied.snapshot);
       await syncShopFurniture(c, owner, id, target, applied.snapshot);
@@ -670,6 +672,7 @@ export class WorldsService {
         validatePlacement(check.data) ||
         validateBuilding(check.data, target.snapshot);
       if (error) throw new ApiError(422, "INVALID_PLACEMENT", error);
+      await verifyStarlightLayout(c, target.id, check.data);
       const placed = check.data.entities.at(-1)!;
       const next = await this.commitRevision(c, target.id, check.data, [
         { op: "place", entity: placed },

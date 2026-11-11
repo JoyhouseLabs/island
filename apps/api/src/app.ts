@@ -1,3 +1,4 @@
+import { StarlightController, StarlightService } from "./starlight-play.js";
 import { AgentRuntime } from "./agents/runtime.js";
 import { CollaborationController, CollaborationService } from "./agents/collaboration.js";
 import { registerRunnerSocket } from "./agents/runner-socket.js";
@@ -162,6 +163,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ReadingController,
       StudioController,
       InventoryController,
+      StarlightController,
       CreationsController,
       ShopController, CreditsController, AdminCreditsController,
     ],
@@ -185,6 +187,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ReadingService,
       StudioService,
       InventoryService,
+      StarlightService,
       CreationsService,
       ShopService, CreditsService, WechatPay,
     ],
@@ -218,7 +221,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
+      if (req.url.startsWith("/api/starlight") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&
