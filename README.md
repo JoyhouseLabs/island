@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产版本：**游戏、API 与管理台均为 `20261111-backpack-menu-v1`**（2026-11-11 上线，见 [全场景背包与菜单发布](docs/57-global-backpack-menu-release.md)）。新增由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
+当前生产版本：**游戏、API 与管理台均为 `20261111-starlight-arena-v1`**（2026-11-11 上线，见 [星影试炼台发布](docs/59-starlight-trial-stage-release.md)）。新增由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停，物品工坊尚未上线。
 
 ## 仓库组成：闭源服务端 + 开源客户端
 
@@ -46,7 +46,7 @@ pnpm dev
 
 ## 可以体验的内容
 
-星影试炼台与光影（2026-11-11，开发与验证完成，待部署）：中央星辉石盆成为场景内试炼台，支持专注镜头、光波、护盾、观察提示、反击和胜利星屑；关闭后恢复原视角，提供静止模式与轻量档。沿用原回合规则、暂停和重试，没有新引擎或素材依赖。183 项单元测试、97 项隔离集成测试、类型检查与构建通过；实际浏览器试玩待复核。见 [实现与验证](docs/58-starlight-trial-stage.md)。
+星影试炼台与光影（2026-11-11，已上线）：中央星辉石盆成为场景内试炼台，支持专注镜头、光波、护盾、观察提示、反击和胜利星屑；关闭后恢复原视角，提供静止模式与轻量档。沿用原回合规则、暂停和重试，没有新引擎或素材依赖。183 项单元测试、97 项隔离集成测试、类型检查与构建通过；实际浏览器试玩待复核。见 [实现与验证](docs/58-starlight-trial-stage.md)、[生产发布](docs/59-starlight-trial-stage-release.md)。
 
 全场景背包与菜单（2026-11-11，已上线）：固定「地图 / 背包 / 建造 / 伙伴 / 更多」，在主人、参观和外围探索查看自己的材料、家具与摆件、蓝图和收藏，阅读页提供精简入口。沿用原有归属与扣料接口，无账本迁移。174 项单元测试、97 项隔离集成测试、类型检查与构建通过；浏览器试玩待复核。见 [实现与边界](docs/56-global-backpack-menu-implementation.md)、[生产发布](docs/57-global-backpack-menu-release.md)、[原规划](docs/55-global-backpack-and-menu-plan.md)。
 

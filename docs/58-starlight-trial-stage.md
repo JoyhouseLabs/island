@@ -1,6 +1,6 @@
 # 星影试炼台与场景光影
 
-2026-11-11。用户确认保持 Three.js / React Three Fiber，先将星光秘境的试炼升级为场景内固定战斗台，不引入外部游戏引擎。代码与隔离验证完成，生产状态另记 docs/59。
+2026-11-11。用户确认保持 Three.js / React Three Fiber，先将星光秘境的试炼升级为场景内固定战斗台，不引入外部游戏引擎。代码与隔离验证完成，已部署 `20261111-starlight-arena-v1`，见 [生产发布](59-starlight-trial-stage-release.md)。
 
 ## 体验与实现
 
