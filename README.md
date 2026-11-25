@@ -266,3 +266,5 @@ pnpm build
 2026-10-21 已重做并切换 [JoyHouse 官网](https://joyhouse.chat/)，源码为 `apps/website/`，采用当前 Island 场景实拍和响应式静态页面。应用已部署到 `app.joyhouse.chat`，统一授权复用 `auth.joyhouse.chat`，支持微信扫码与微信内授权入口；管理台已于 2026-10-22 切换到 `joy-admin.joyhouse.chat`，使用独立的统一登录回调和管理员权限校验。真实微信最终确认的验收状态见部署文档。
 
 详见 [官网发布和回滚记录](apps/website/README.md) 与 [域名部署衔接](docs/08-production-domains.md)。
+
+2026-11-25：同一台服务器上的 `support.dorylus.chat` 与 `web.joyhouse.chat` 已停用（非 Island 域名，Island 配置未改动）。该机 Nginx 仍由手工启动的进程运行、pid 文件为空，域名配置变更后需向 master 进程发 HUP 才能重载；详见 [域名停用记录](docs/64-retired-domains-and-nginx-reload.md)。
