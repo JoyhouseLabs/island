@@ -11,6 +11,7 @@ import { TrainingController, TrainingService } from "./training.js";
 import { CreditsService, CreditsController, AdminCreditsController } from "./credits.js";
 import { WechatPay } from "./wechat-pay.js";
 import { ShopService, ShopController } from "./shop.js";
+import { SocietyService, SocietyController, SocietyAdminController } from "./society.js";
 import "reflect-metadata";
 import { ExplorationController, ExplorationService } from "./exploration.js";
 import { LearningController, LearningService } from "./learning.js";
@@ -164,6 +165,7 @@ export async function createApplication(config: Config = loadConfig()) {
       IntelligenceController,
       ReadingController,
       StudioController, StoriesController,
+      SocietyController, SocietyAdminController,
       InventoryController, BackpackController,
       StarlightController,
       CreationsController,
@@ -188,6 +190,7 @@ export async function createApplication(config: Config = loadConfig()) {
       NpcService,
       ReadingService,
       StudioService, StoriesService,
+      SocietyService,
       InventoryService, BackpackService,
       StarlightService,
       CreationsService,
@@ -223,7 +226,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/stories") || req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
+      if (req.url.startsWith("/api/stories") || req.url.startsWith("/api/society") || req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&

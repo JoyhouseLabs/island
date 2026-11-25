@@ -19,6 +19,7 @@ import Places from "./pages/Places";
 import Cards from "./pages/Cards";
 import Lessons from "./pages/Lessons";
 import Islands from "./pages/Islands";
+import Society from "./pages/Society";
 
 type Session = {
   user: User | null;
@@ -195,6 +196,7 @@ function Shell() {
           <Link to="/books">书籍</Link>
           <Link to="/animals">动物</Link>
           <Link to="/agents">AI 居民</Link>
+          <Link to="/society">动物社会</Link>
           <Link to="/places">场景</Link>
           <Link to="/cards">图鉴卡片</Link>
           <Link to="/assets">素材库</Link>
@@ -216,6 +218,7 @@ function Shell() {
         <Routes>
           <Route path="/" element={<Overview />} />
           <Route path="/agents" element={<Agents />} />
+          <Route path="/society" element={<Society />} />
           <Route path="/island" element={<Navigate to="/" replace />} />
           <Route path="/lessons" element={<Lessons />} />
           <Route path="/lessons/:id" element={<Lessons />} />

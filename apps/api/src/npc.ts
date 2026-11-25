@@ -29,6 +29,7 @@ import { WorldsService } from "./worlds.js";
 import { CONFIG, type Config } from "./config.js";
 import { requireFeature } from "./features.js";
 import { LlmService, SlidingWindow, type ChatMessage } from "./llm.js";
+import { SocietyService } from "./society.js";
 import { ApiError } from "./errors.js";
 
 const CHAT_LIMIT = { count: 20, windowMs: 60_000 };
@@ -112,6 +113,7 @@ export class NpcService {
     @Inject(LlmService) private llm: LlmService,
     @Inject(AgentRuntime) private agents: AgentRuntime,
     @Inject(CONFIG) private config: Config,
+    @Inject(SocietyService) private society: SocietyService,
   ) {}
   status(): IntelligenceStatus {
     return {
@@ -282,7 +284,8 @@ export class NpcService {
     }
     if (!user)
       throw new ApiError(401, "LOGIN_REQUIRED", "先登录，再和岛上的伙伴说话。");
-    const { speakerId, message, env, world, token } = parsed.data;
+    const { speakerId, message, env, world, token, discussionId } =
+      parsed.data;
     const worldRow = world
       ? await this.worlds.readableWorld(world, user.id, token)
       : null;
@@ -326,6 +329,11 @@ export class NpcService {
             )
           : null;
       await this.agents.assertEpoch(thread, context.epoch);
+      // A discussion this resident just took part in rides along for this one
+      // reply as a record, never as memory: nothing of it reaches the thread.
+      const recalled = discussionId
+        ? await this.society.recalled(ownerId, discussionId, profile.key)
+        : null;
       await this.llm.streamChat(req, reply, {
         temperature: 0.8,
         maxTokens: 400,
@@ -343,6 +351,7 @@ export class NpcService {
               }),
           },
           ...this.agents.prompt(context),
+          ...(recalled ? [{ role: "system" as const, content: recalled }] : []),
           ...(decision?.status === "completed"
             ? [
                 {

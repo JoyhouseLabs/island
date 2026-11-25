@@ -4,7 +4,8 @@ import { ApiError } from "./errors.js";
  * Independent feature switches for the interaction-model phases. Each ships
  * dark and can be rolled back alone: cards (knowledge cards), speaking
  * entities (deep chat for built-in residents and devices), ecology (the
- * bounded animal-population simulation).
+ * bounded animal-population simulation), society (residents gathering to
+ * discuss a topic, with a live feed).
  */
 export function featuresEnabled() {
   return {
@@ -13,6 +14,7 @@ export function featuresEnabled() {
     cards: process.env.KNOWLEDGE_CARDS_ENABLED === "true",
     speakingEntities: process.env.SPEAKING_ENTITIES_ENABLED === "true",
     ecology: process.env.ECOLOGY_ENABLED === "true",
+    society: process.env.SOCIETY_ENABLED === "true",
   };
 }
 export type FeatureFlags = ReturnType<typeof featuresEnabled>;
