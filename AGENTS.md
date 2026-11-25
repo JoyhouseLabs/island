@@ -1,6 +1,6 @@
 # Island 协作约定
 
-本目录是独立的三维岛屿项目（React + R3F + Three.js 客户端，NestJS + Fastify + PostgreSQL 服务端）。上级 train-child 目录的亲子课程约定（单文件教学页面、lessons/ 结构等）不适用于本工程；仅保留亲子友好、自由创作、清晰反馈的设计原则。
+本目录是独立的三维岛屿项目（React + R3F + Three.js 客户端，NestJS + Fastify + PostgreSQL 服务端），位于 `/Users/joyhouse/workspace/island`，2026-11-25 从 `train-child/island/` 迁出；旧路径已不存在，脚本与配置中不要写回旧路径。亲子课程项目的约定（单文件教学页面、lessons/ 结构等）不适用于本工程；仅保留亲子友好、自由创作、清晰反馈的设计原则。
 
 ## 状态与文档
 

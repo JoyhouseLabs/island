@@ -63,5 +63,5 @@
 
 - 客户端类型检查与生产构建通过。
 - `pnpm test`：26 个文件、154 项通过；新增 6 项覆盖同名动物身份隔离、账号/世界切换、重复绑定、对象离场、清空后的异步回复和记录容量限制。
-- 独立单文件预览已生成：`/Users/joyhouse/workspace/train-child/work/animal-details-preview/index.html`，内联脚本与样式，脚本语法检查通过。
+- 独立单文件预览已生成：`/Users/joyhouse/workspace/island/.local/animal-details-preview/index.html`（原在 `train-child/work/`，2026-11-25 随 Island 迁出），内联脚本与样式，脚本语法检查通过。
 - 当前浏览器连接不可用，尚未执行真实点击、移动端布局、WebGL 预览、语音取消或流式换会话的浏览器验收。发布前已重跑集成测试，但 73 项均被本机 PostgreSQL 连接 EPERM 阻断，未计为通过。发布结果见 docs/39。

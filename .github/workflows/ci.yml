@@ -67,8 +67,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Block scalar on purpose: inline `{ key: value }` has a ": " that YAML
+      # reads as a nested mapping, which makes the whole workflow fail to load.
       - name: 创建测试库
-        run: node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
+        run: |
+          node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm assets:prepare
       - run: pnpm test:integration
 
@@ -111,7 +114,9 @@ jobs:
       # refuses to start without a *_test database — the same isolation rule
       # as the integration job.
       - name: 创建测试库
-        run: node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
+        run: |
+          node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm db:migrate
       - run: pnpm exec playwright install --with-deps chrome
+      - run: pnpm test:e2e:learning
       - run: pnpm test:e2e
