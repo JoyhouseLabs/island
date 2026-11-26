@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { AuthService } from "./auth.js";
 import { ApiError } from "./errors.js";
+import { wechatLoginPage } from "./wechat-login-page.js";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const cookie = "island_joyhouse_oauth";
@@ -23,9 +24,10 @@ export class JoyhouseAuthController {
     if (!c.joyhouseOAuth) throw new ApiError(503, "AUTH_NOT_CONFIGURED", "统一登录尚未配置。");
     const returnPath = learningReturnPath((req.query as Record<string, unknown>).returnTo);
     const requested = (req.query as Record<string, unknown>).mode;
-    if (requested !== undefined && requested !== "scan" && requested !== "h5")
-      throw new ApiError(400, "INVALID_AUTH_MODE", "请选择微信扫码或微信内授权。");
-    const mode = requested ?? (/MicroMessenger/i.test(req.headers["user-agent"] ?? "") ? "h5" : "scan");
+    if (requested !== undefined && requested !== "scan" && requested !== "h5" && requested !== "desktop")
+      throw new ApiError(400, "INVALID_AUTH_MODE", "请选择微信快捷登录、扫码或微信内授权。");
+    const mode = requested ?? (/MicroMessenger/i.test(req.headers["user-agent"] ?? "") ? "h5" : "desktop");
+    reply.header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer");
     const state = randomBytes(32).toString("base64url");
     const browser = randomBytes(32).toString("base64url");
     const verifier = randomBytes(48).toString("base64url");
@@ -44,11 +46,10 @@ export class JoyhouseAuthController {
       code_challenge_method: "S256",
     });
     const authorizeUrl = `${c.joyhouseOAuth.origin}/oauth/authorize?${params}`;
-    if (mode === "h5") {
+    if (mode === "h5" || mode === "desktop") {
       // The existing central authorize API creates a PKCE transaction and redirects
-      // to its scan gateway. Its parallel H5 gateway accepts exactly the same
-      // transaction. Resolve only this hop server-side and validate every boundary;
-      // keep Cloud's code exchange and identity resolution unchanged.
+      // to its scan gateway. Both login views retain that transaction, PKCE and
+      // central identity resolution. Never follow arbitrary upstream redirects.
       try {
         const response = await fetch(authorizeUrl, { redirect: "manual", signal: AbortSignal.timeout(10000) });
         const location = response.headers.get("location");
@@ -58,10 +59,29 @@ export class JoyhouseAuthController {
             gateway.pathname !== "/api/v1/wechat/gw/scan" ||
             gateway.searchParams.get("origin") !== c.joyhouseOAuth.origin ||
             !opaque(gateway.searchParams.get("state"), 512)) throw new Error();
-        const h5 = new URL("/api/v1/wechat/gw/h5", c.joyhouseOAuth.origin);
-        h5.searchParams.set("origin", c.joyhouseOAuth.origin);
-        h5.searchParams.set("state", gateway.searchParams.get("state")!);
-        return reply.redirect(h5.href, 302);
+        if (mode === "h5") {
+          const h5 = new URL("/api/v1/wechat/gw/h5", c.joyhouseOAuth.origin);
+          h5.searchParams.set("origin", c.joyhouseOAuth.origin);
+          h5.searchParams.set("state", gateway.searchParams.get("state")!);
+          return reply.redirect(h5.href, 302);
+        }
+        const scan = await fetch(gateway.href, { redirect: "manual", signal: AbortSignal.timeout(10000) });
+        const scanLocation = scan.headers.get("location");
+        if (![302, 303, 307, 308].includes(scan.status) || !scanLocation) throw new Error();
+        const provider = new URL(scanLocation);
+        if (provider.origin !== "https://open.weixin.qq.com" || provider.username || provider.password ||
+            provider.pathname !== "/connect/qrconnect" ||
+            provider.searchParams.get("scope") !== "snsapi_login" ||
+            provider.searchParams.get("response_type") !== "code" ||
+            !/^wx[a-zA-Z0-9]{16}$/.test(provider.searchParams.get("appid") ?? "") ||
+            !provider.searchParams.get("state")) throw new Error();
+        const callback = new URL(provider.searchParams.get("redirect_uri") ?? "");
+        if (callback.protocol !== "https:" || callback.username || callback.password) throw new Error();
+        return reply
+          .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-src https://open.weixin.qq.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+          .header("Permissions-Policy", 'local-network-access=(self "https://open.weixin.qq.com")')
+          .type("text/html; charset=utf-8")
+          .send(wechatLoginPage(provider, returnPath));
       } catch {
         await this.auth.db.pool.query("DELETE FROM joyhouse_oauth_attempts WHERE state_hash=$1", [hash(state)]);
         reply.clearCookie(cookie, { path });

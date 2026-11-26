@@ -39,7 +39,7 @@ try {
  // Production login rendering: central OAuth enabled, local development login disabled.
  await page.route('**/api/auth/config',route=>route.fulfill({json:{development:false,website:false,h5:false,joyhouse:true}}));
  await page.reload();
- await expect(page.getByRole('link',{name:'微信扫码登录'})).toHaveAttribute('href','/api/auth/joyhouse/start?mode=scan');
+ await expect(page.getByRole('link',{name:'微信登录（快捷 / 扫码）'})).toHaveAttribute('href','/api/auth/joyhouse/start');
  await expect(page.getByRole('link',{name:'微信内授权登录'})).toHaveAttribute('href','/api/auth/joyhouse/start?mode=h5');
  await expect(page.getByLabel('开发账号')).toHaveCount(0);
  await page.setViewportSize({width:390,height:844});

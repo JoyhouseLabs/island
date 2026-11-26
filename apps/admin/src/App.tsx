@@ -92,9 +92,9 @@ function Login() {
           <>
             <a
               className="button primary"
-              href="/api/auth/joyhouse/start?mode=scan"
+              href="/api/auth/joyhouse/start"
             >
-              微信扫码登录
+              微信登录（快捷 / 扫码）
             </a>
             <a className="button" href="/api/auth/joyhouse/start?mode=h5">
               微信内授权登录

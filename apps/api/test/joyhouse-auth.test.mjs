@@ -12,12 +12,12 @@ const pool = new pg.Pool({connectionString: databaseUrl});
 const appOrigin = 'https://island.test';
 const clientId = 'island-test';
 const grants = new Map();
-let exchanges = 0, app, http, central, gatewayLocation = '';
+let exchanges = 0, app, http, central, gatewayLocation = '', providerLocation = '';
 const authorizationRequests = [];
 const hash = value => createHash('sha256').update(value).digest('hex');
 const subject = `test_${randomUUID()}`;
 const start = async () => {
-  const r = await http.inject({method:'GET',url:'/api/auth/joyhouse/start'});
+  const r = await http.inject({method:'GET',url:'/api/auth/joyhouse/start?mode=scan'});
   assert.equal(r.statusCode,302);
   const u = new URL(r.headers.location);
   assert.equal(u.pathname,'/oauth/authorize');
@@ -39,6 +39,13 @@ before(async()=>{
   // persistent *_test database as the other integration suites.
   await migrateTestDatabase(pool);
   central=createServer(async(req,res)=>{
+    if (req.url.startsWith('/api/v1/wechat/gw/scan?')) {
+      const location = providerLocation || `https://open.weixin.qq.com/connect/qrconnect?${new URLSearchParams({
+        appid:'wx0123456789abcdef',scope:'snsapi_login',response_type:'code',
+        redirect_uri:'https://legacy-auth.test/api/v1/wechat/open/callback',state:'gateway_transaction_state',
+      })}#wechat_redirect`;
+      res.writeHead(307,{Location:location}).end();return;
+    }
     if (req.url.startsWith('/oauth/authorize?')) {
       const u = new URL(req.url,'http://central.test'); authorizationRequests.push(u);
       const location = gatewayLocation || `http://127.0.0.1:${central.address().port}/api/v1/wechat/gw/scan?${new URLSearchParams({origin:`http://127.0.0.1:${central.address().port}`,state:randomUUID()})}`;
@@ -115,4 +122,63 @@ test('WeChat H5 and auto-detection retain central PKCE; QR remains explicit; unt
   assert.equal((await http.inject({method:'GET',url:'/api/auth/joyhouse/start?mode=unknown'})).statusCode,400);
   gatewayLocation='https://evil.example/api/v1/wechat/gw/scan';
   assert.equal((await http.inject({method:'GET',url:'/api/auth/joyhouse/start?mode=h5'})).statusCode,502);
+  gatewayLocation='';
+});
+
+test('desktop widget delegates local access to official WeChat and retains PKCE, browser binding and learning return path',async()=>{
+  for (const url of ['/api/auth/joyhouse/start','/api/auth/joyhouse/start?mode=desktop&returnTo=/learn/programs']) {
+    const r=await http.inject({method:'GET',url});
+    assert.equal(r.statusCode,200);
+    assert.match(r.headers['content-type'],/text\/html/);
+    assert.equal(r.headers['cache-control'],'no-store');
+    assert.equal(r.headers['referrer-policy'],'no-referrer');
+    assert.match(r.headers['content-security-policy'],/frame-src https:\/\/open\.weixin\.qq\.com/);
+    assert.match(r.headers['permissions-policy'],/local-network-access=/);
+    assert.match(r.body,/allow="local-network-access"/);
+    const widget=new URL(r.body.match(/<iframe[^>]+src="([^"]+)"/)[1].replaceAll('&amp;','&'));
+    assert.equal(widget.origin,'https://open.weixin.qq.com');
+    assert.equal(widget.searchParams.get('fast_login'),'1');
+    assert.equal(widget.searchParams.get('self_redirect'),'false');
+    assert.equal(widget.searchParams.get('login_type'),'jssdk');
+    assert.equal(widget.searchParams.get('state'),'gateway_transaction_state');
+    assert.equal(widget.searchParams.get('redirect_uri'),'https://legacy-auth.test/api/v1/wechat/open/callback');
+    assert.match(r.body,/打开微信官方登录页/);
+    assert.doesNotMatch(r.body,/localhost\.weixin\.qq\.com|<script/);
+    const auth=authorizationRequests.at(-1);
+    const attempt={cookie:r.headers['set-cookie'].split(';')[0],state:auth.searchParams.get('state'),challenge:auth.searchParams.get('code_challenge')};
+    const result=await callback(attempt,{code:grant(attempt)});
+    assert.equal(result.statusCode,302);
+    assert.equal(result.headers.location,`${appOrigin}${url.includes('returnTo')?'/learn/programs':'/island'}`);
+    assert.equal((await callback(attempt,{code:grant(attempt)})).statusCode,400);
+  }
+});
+
+test('desktop login rejects untrusted redirects and cleans up its pending browser attempt',async()=>{
+  const good=new URL(`https://open.weixin.qq.com/connect/qrconnect?${new URLSearchParams({
+    appid:'wx0123456789abcdef',scope:'snsapi_login',response_type:'code',
+    redirect_uri:'https://legacy-auth.test/callback',state:'gateway_transaction_state',
+  })}`);
+  const invalid=[
+    'https://evil.example/connect/qrconnect',
+    good.href.replace('open.weixin.qq.com','open.weixin.qq.com.evil.example'),
+    good.href.replace('https:','http:'),
+    good.href.replace('/connect/qrconnect','/other'),
+    good.href.replace('https://','https://user@'),
+    good.href.replace('snsapi_login','snsapi_userinfo'),
+    good.href.replace('gateway_transaction_state',''),
+  ];
+  const badCallback=new URL(good);badCallback.searchParams.set('redirect_uri','javascript:alert(1)');invalid.push(badCallback.href);
+  try {
+    for (const location of invalid) {
+      providerLocation=location;
+      const r=await http.inject({method:'GET',url:'/api/auth/joyhouse/start?mode=desktop'});
+      assert.equal(r.statusCode,502,location);
+      assert.doesNotMatch(r.body,/iframe|evil\.example|alert\(1\)/);
+      const state=authorizationRequests.at(-1).searchParams.get('state');
+      assert.equal((await pool.query('SELECT 1 FROM joyhouse_oauth_attempts WHERE state_hash=$1',[hash(state)])).rowCount,0);
+      assert.match(JSON.stringify(r.headers['set-cookie']),/Max-Age=0/);
+    }
+    gatewayLocation='https://evil.example/api/v1/wechat/gw/scan';
+    assert.equal((await http.inject({method:'GET',url:'/api/auth/joyhouse/start?mode=desktop'})).statusCode,502);
+  } finally {providerLocation='';gatewayLocation='';}
 });
