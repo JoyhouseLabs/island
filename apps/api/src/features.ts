@@ -5,7 +5,8 @@ import { ApiError } from "./errors.js";
  * dark and can be rolled back alone: cards (knowledge cards), speaking
  * entities (deep chat for built-in residents and devices), ecology (the
  * bounded animal-population simulation), society (residents gathering to
- * discuss a topic, with a live feed).
+ * discuss a topic, with a live feed), birds (catching the two wild birds
+ * with balls the server hands out).
  */
 export function featuresEnabled() {
   return {
@@ -15,6 +16,7 @@ export function featuresEnabled() {
     speakingEntities: process.env.SPEAKING_ENTITIES_ENABLED === "true",
     ecology: process.env.ECOLOGY_ENABLED === "true",
     society: process.env.SOCIETY_ENABLED === "true",
+    birds: process.env.BIRDS_ENABLED === "true",
   };
 }
 export type FeatureFlags = ReturnType<typeof featuresEnabled>;

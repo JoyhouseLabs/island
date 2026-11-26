@@ -106,9 +106,15 @@ export class PresenceHub {
   /** Match an authenticated live walking session, rather than trusting HTTP coordinates alone.
    * Movement is still the existing client-simulated presence protocol, not anti-cheat physics. */
   hasPlayerNear(parent: string, scene: string, user: string, point: { x: number; z: number }) {
+    return this.hasPlayerWhere(parent, scene, user, (pos) =>
+      Math.hypot(pos.x - point.x, pos.z - point.z) <= 1.5);
+  }
+  /** The same live walking session as hasPlayerNear; the caller says where it
+   *  has to stand (an area rather than one point). */
+  hasPlayerWhere(parent: string, scene: string, user: string, accepts: (pos: { x: number; z: number }) => boolean) {
     return [...(this.registry?.rooms.get(`${parent}:${scene}`)?.values() ?? [])].some(c =>
       c.user === user && c.host && c.socket.readyState === c.socket.OPEN && c.lastPos &&
-      Math.hypot(c.lastPos.x - point.x, c.lastPos.z - point.z) <= 1.5);
+      accepts({ x: c.lastPos.x, z: c.lastPos.z }));
   }
   /** Tell a room its world changed (owner save or visitor planting), so
    *  clients can refresh their snapshots. Silently ignored pre-bind. */
