@@ -24,6 +24,7 @@ import {
   collectItem,
   emptyGrowth,
   type GrowthState,
+  type TaskDef,
 } from "@island/world-core";
 import { Database } from "./database.js";
 import { AuthService } from "./auth.js";
@@ -110,6 +111,10 @@ export class InventoryService {
     if (!parsed.success)
       throw new ApiError(400, "INVALID_ACTION", "这个记录动作无法识别。");
     const action = parsed.data.action;
+    // Whether a study question was answered right is the server's to say
+    // (StudyService.answer judges it and records it): the browser may not.
+    if (action.op === "event" && action.type.startsWith("study."))
+      throw new ApiError(403, "EVENT_NOT_YOURS", "这件事由伙伴替你记下。");
     return this.db.transaction(async (c) => {
       await this.lock(c, userId);
       const prior = (
@@ -146,6 +151,38 @@ export class InventoryService {
     });
   }
 
+  /**
+   * Records one deed in the journal on the server's own authority, for
+   * deeds the browser is not trusted to report (a study question answered
+   * right). Inside a transaction the caller has begun, so the deed lands
+   * together with the record that earned it and neither can exist without
+   * the other. The caller must hold the journal's lock first
+   * (`await this.lockJournal(c, userId)`).
+   */
+  async recordEventIn(
+    c: PoolClient,
+    userId: string,
+    event: { type: string; detail?: string },
+  ): Promise<TaskDef[]> {
+    const journal = (
+      await c.query("SELECT * FROM growth_journals WHERE user_id=$1", [userId])
+    ).rows[0];
+    const items = (
+      await c.query(
+        "SELECT item_id, quantity FROM inventory_items WHERE user_id=$1",
+        [userId],
+      )
+    ).rows;
+    const { state, completed } = applyGrowthEvent(
+      journal ? compose(journal, items) : blank(),
+      event,
+    );
+    if (Object.keys(state.counts).length > 200)
+      throw new ApiError(422, "TOO_MANY_EVENTS", "记录的事情已经太多了。");
+    await this.write(c, userId, fromGrowth(state));
+    return completed;
+  }
+
   private limit(userId: string) {
     if (!this.hits.allow(userId, 120, 60_000))
       throw new ApiError(429, "TOO_MANY_ACTIONS", "记事太快了，歇一会儿再试。");
@@ -174,10 +211,19 @@ export class InventoryService {
     }
   }
 
-  private async lock(c: PoolClient, userId: string): Promise<{ fresh: boolean }> {
+  /** Takes the journal's lock for a transaction about to read or write the
+   *  journal. Held until that transaction ends. One lock for every writer:
+   *  the browser's own deeds, and the server's (see recordEventIn). */
+  async lockJournal(c: PoolClient, userId: string) {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [
       `inventory:${userId}`,
     ]);
+  }
+
+  /** The journal's lock, then whether the journal is still empty enough for
+   *  the browser's own to be imported over it. */
+  private async lock(c: PoolClient, userId: string): Promise<{ fresh: boolean }> {
+    await this.lockJournal(c, userId);
     const journal = (
       await c.query("SELECT stars, counts, done FROM growth_journals WHERE user_id=$1", [
         userId,

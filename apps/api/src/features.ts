@@ -6,7 +6,8 @@ import { ApiError } from "./errors.js";
  * entities (deep chat for built-in residents and devices), ecology (the
  * bounded animal-population simulation), society (residents gathering to
  * discuss a topic, with a live feed), birds (catching the two wild birds
- * with balls the server hands out).
+ * with balls the server hands out), study (the learning questions an animal
+ * asks the child who pats it).
  */
 export function featuresEnabled() {
   return {
@@ -17,6 +18,7 @@ export function featuresEnabled() {
     ecology: process.env.ECOLOGY_ENABLED === "true",
     society: process.env.SOCIETY_ENABLED === "true",
     birds: process.env.BIRDS_ENABLED === "true",
+    study: process.env.STUDY_ENABLED === "true",
   };
 }
 export type FeatureFlags = ReturnType<typeof featuresEnabled>;

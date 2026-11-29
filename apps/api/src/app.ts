@@ -13,6 +13,10 @@ import { CreditsService, CreditsController, AdminCreditsController } from "./cre
 import { WechatPay } from "./wechat-pay.js";
 import { ShopService, ShopController } from "./shop.js";
 import { SocietyService, SocietyController, SocietyAdminController } from "./society.js";
+import { StudyService } from "./study.service.js";
+import { StudyController } from "./study.controller.js";
+import { StudyAdminController, StudyAdminService } from "./study.admin.js";
+import { StudyGenerateController, StudyGenerateService } from "./study.generate.js";
 import "reflect-metadata";
 import { ExplorationController, ExplorationService } from "./exploration.js";
 import { LearningController, LearningService } from "./learning.js";
@@ -167,6 +171,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ReadingController,
       StudioController, StoriesController,
       SocietyController, SocietyAdminController,
+      StudyController, StudyAdminController, StudyGenerateController,
       InventoryController, BackpackController,
       StarlightController,
       BirdController,
@@ -193,6 +198,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ReadingService,
       StudioService, StoriesService,
       SocietyService,
+      StudyService, StudyAdminService, StudyGenerateService,
       InventoryService, BackpackService,
       StarlightService,
       BirdService,
@@ -229,7 +235,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/stories") || req.url.startsWith("/api/society") || req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/birds") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits"))
+      if (req.url.startsWith("/api/stories") || req.url.startsWith("/api/society") || req.url.startsWith("/api/study") || req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/birds") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits") || req.url.startsWith("/api/admin/study"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&
