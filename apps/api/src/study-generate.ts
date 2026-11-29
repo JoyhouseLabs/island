@@ -121,14 +121,36 @@ function rules(kind: StudyKind, level: StudyDraft["level"]): string {
       "题目的原文一律取自内置的经典文本，不许自己默写或改写原文。",
       "内置的经典文本（按四字一句列出，保持原顺序）：",
       ...Object.entries(classicTexts).map(([id, phrases]) => `- ${id}（《${classicTitles[id] ?? id}》）：${phrases.join("")}`),
-      "每道的结构（“接一接”）：",
-      '{"kind":"recite","mode":"next","source":"qianziwen","given":{"source":"qianziwen","text":"上一句，后一句。"},"answer":{"source":"qianziwen","text":"紧接在后的两句。"},"wrong":[{"source":"qianziwen","text":"书里别处的句子。"}, … 两个]}',
-      "- given 是书里相连的两句（八个字，中间用逗号，句末用句号），answer 必须是书中紧接在 given 之后的同样长度的原文。",
-      "- wrong 是书里别处的句子，用来当干扰项；不要和 given 或 answer 相同。",
-      "每道的结构（“找一找”）：",
-      '{"kind":"recite","mode":"find","source":"qianziwen","anchor":{"source":"qianziwen","text":"书里的一句。"},"answer":{"source":"qianziwen","text":"书里真的有的一句。"},"wrong":[{"source":"qianziwen","text":"像书里的句子，但书里其实没有。"}, … 两个]}',
-      "- answer 必须是书里真有的一句；wrong 是模仿原文写法、但书里没有的句子（换一个字、颠倒顺序都可以）。",
-      "- anchor 是书里真有的、离 answer 不远的一句，用来告诉孩子该往哪里想。",
+      // Examples whole, and each one a question that passes the rules: the
+      // model writes what it is shown. (A sketch with "… two" for the wrong
+      // options once cost five good questions, each sent with two.)
+      "每道的结构（“接一接”）——一个完整的例子：",
+      JSON.stringify({
+        kind: "recite", mode: "next", source: "qianziwen",
+        given: { source: "qianziwen", text: "天地玄黄，宇宙洪荒。" },
+        answer: { source: "qianziwen", text: "日月盈昃，辰宿列张。" },
+        wrong: [
+          { source: "qianziwen", text: "寒来暑往，秋收冬藏。" },
+          { source: "qianziwen", text: "云腾致雨，露结为霜。" },
+          { source: "qianziwen", text: "金生丽水，玉出昆冈。" },
+        ],
+      }),
+      "- given 是书里相连的两句（八个字，中间用逗号，句末用句号），answer 是书中紧接在 given 之后的同样两句。",
+      "- wrong 必须正好 3 个：书里别处的、和 given 与 answer 都不相同的两句。连同 answer，一道题正好 4 个选项。",
+      "每道的结构（“找一找”）——一个完整的例子：",
+      JSON.stringify({
+        kind: "recite", mode: "find", source: "qianziwen",
+        anchor: { source: "qianziwen", text: "寒来暑往，秋收冬藏。" },
+        answer: { source: "qianziwen", text: "闰余成岁，律吕调阳。" },
+        wrong: [
+          { source: "qianziwen", text: "闰余成岁，律吕调阴。" },
+          { source: "qianziwen", text: "律吕调阳，闰余成岁。" },
+          { source: "qianziwen", text: "岁余成闰，律吕调阳。" },
+        ],
+      }),
+      "- 这里的“一句”都是相连的两个四字短语（八个字，中间用逗号，句末用句号），和例子一样长。",
+      "- answer 是书里真有的一句；anchor 是书里真有的、离 answer 不远的一句。",
+      "- wrong 必须正好 3 个，每一个都要和 answer 一样长：把书里的句子换一个字、颠倒顺序写出来，做成书里其实没有的句子。换过的句子要再对照原文看一眼，书里有的不能用。",
     ].join("\n");
   return [
     ...common,
@@ -166,6 +188,8 @@ export function studyPrompts(
         题型: kind,
         数量: count,
         说明: brief,
+        // Both ways with a classic are described above; say which is wanted.
+        ...(kind === "recite" ? { 本批只要: /找一找|find/.test(brief) ? "找一找" : "接一接" } : {}),
       }),
     },
   ];

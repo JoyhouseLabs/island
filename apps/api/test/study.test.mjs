@@ -1004,6 +1004,42 @@ test("a classic the model misremembers is refused; one it quotes rightly is kept
   assert.match(lastPrompts.system, /天地玄黄宇宙洪荒/);
 });
 
+test("what the model is told asks for questions the rules would take", async () => {
+  // A prompt is only any use if doing exactly what it says makes a question
+  // that passes. The first real run against a model came back with five good
+  // classic questions, each turned away: the prompt's sketch had shown two
+  // wrong options where four options need three.
+  const { studyPrompts, readReply } = await import("../dist/study-generate.js");
+  const { studyItemSchema } = await import("../../../open/packages/contracts/dist/index.js");
+  const rules = await import("../dist/study-rules.js");
+  for (const kind of ["arithmetic", "recite", "shape"]) {
+    const [system, user] = studyPrompts(kind, "easy", "随便", 3);
+    // Every object in the prompt that is shaped like a question is one that
+    // may be asked as it stands.
+    const examples = [...system.content.matchAll(/\{"kind":"[a-z]+"[^\n]*?\}(?=\n|$)/g)].map((m) => m[0]);
+    assert.ok(examples.length >= 1, `${kind}: the prompt shows an example`);
+    for (const text of examples) {
+      let item;
+      try {
+        item = JSON.parse(text);
+      } catch {
+        continue; // a description with "…" in it is not an example
+      }
+      const parsed = studyItemSchema.safeParse(item);
+      assert.ok(parsed.success, `${kind}: the example is a well-formed question: ${text.slice(0, 60)}`);
+      assert.equal(rules.studyRefusal(parsed.data), null, `${kind}: the example may be asked as it stands: ${text.slice(0, 60)}`);
+    }
+    // And the number of wrong options is spelled out, where it applies.
+    if (kind !== "shape")
+      assert.match(system.content, /正好 3 个|三个错误的选项/, `${kind}: says how many wrong options`);
+    assert.equal(user.role, "user");
+  }
+  // Told which way with a classic is wanted, the prompt says so back.
+  assert.equal(JSON.parse(studyPrompts("recite", "easy", "出找一找的题", 3)[1].content)["本批只要"], "找一找");
+  assert.equal(JSON.parse(studyPrompts("recite", "easy", "接下一句", 3)[1].content)["本批只要"], "接一接");
+  assert.equal(readReply(JSON.stringify({ questions: [] })).failure, "no_questions");
+});
+
 test("a shape the model draws wrongly, or names wrongly, is refused", async () => {
   genCookie = await adminNamed("study_gen3");
   await wipe("console-shapes");

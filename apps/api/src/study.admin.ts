@@ -137,7 +137,11 @@ export class StudyAdminService {
       if (!parsed.success)
         throw new ApiError(400, "INVALID_DRAFT", "草稿校验未通过，先把它改好。");
       if (!parsed.data.questions.length)
-        throw new ApiError(400, "EMPTY_THEME", "这个主题还没有题目。");
+        throw new ApiError(
+          400,
+          "EMPTY_THEME",
+          "这个主题还没有题目，发布不了。先用 AI 写一批，或等题目加进来。",
+        );
       const faults = draftFaults(parsed.data);
       if (faults.length)
         throw new ApiError(

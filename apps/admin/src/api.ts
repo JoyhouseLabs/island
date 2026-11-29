@@ -170,3 +170,55 @@ export const tutorStatus = () =>
     "/tutor/status",
   );
 export const health = () => api<{ status: string; storage: string }>("/health");
+
+/* ------------------------------ 学习题库 ------------------------------ */
+
+/** A theme of study questions as the console keeps it: with its answers. */
+export type StudyDraft = import("@island/contracts").StudyDraft;
+export type StudyThemeItem = {
+  id: string;
+  status: "draft" | "published" | "retired";
+  latestVersion: number;
+  versions: number;
+  updatedAt: string;
+  draft: unknown;
+  /** What stands between the draft and publishing it, as it is now. */
+  faults: { index: number; reasons: string[] }[];
+};
+export type StudyAttempt = {
+  id: string;
+  themeId: string;
+  brief: string;
+  accepted: number;
+  refused: number;
+  refusals: { index: number; reason: string }[];
+  rawOutput: string | null;
+  error: string | null;
+  model: string | null;
+  createdAt: string;
+};
+export const listStudy = () =>
+  api<{ themes: StudyThemeItem[] }>("/admin/study");
+export const saveStudy = (draft: StudyDraft) =>
+  api<{ ok: boolean; faults: { index: number; reasons: string[] }[] }>(
+    `/admin/study/${draft.id}`,
+    { method: "PUT", body: JSON.stringify({ draft }) },
+  );
+export const publishStudy = (id: string) =>
+  api<{ ok: boolean; version: number }>(`/admin/study/${id}/publish`, {
+    method: "POST",
+  });
+export const retireStudy = (id: string) =>
+  api<{ ok: boolean }>(`/admin/study/${id}/retire`, { method: "POST" });
+export const generateStudy = (themeId: string, brief: string, count: number) =>
+  api<{
+    added: unknown[];
+    refusals: { index: number; reason: string }[];
+    failure: string | null;
+    questionsInDraft: number;
+  }>(`/admin/study/${themeId}/generate`, {
+    method: "POST",
+    body: JSON.stringify({ themeId, brief, count }),
+  });
+export const listStudyAttempts = (themeId: string) =>
+  api<{ attempts: StudyAttempt[] }>(`/admin/study/${themeId}/generations`);
