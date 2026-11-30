@@ -23,6 +23,7 @@ import {
   buyUnlock,
   collectItem,
   emptyGrowth,
+  starterTasks,
   type GrowthState,
   type TaskDef,
 } from "@island/world-core";
@@ -33,6 +34,8 @@ import { ApiError } from "./errors.js";
 import { SlidingWindow } from "./llm.js";
 
 type Stored = InventoryState & { fresh: boolean };
+const isStudyEvent = (type: string) => type.startsWith("study.");
+const studyTaskIds = starterTasks.filter((task) => isStudyEvent(task.goal.event)).map((task) => task.id);
 
 @Injectable()
 export class InventoryService {
@@ -95,6 +98,11 @@ export class InventoryService {
     const parsed = inventoryStateSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "INVALID_INVENTORY", "背包记录格式不正确。");
+    if (
+      Object.keys(parsed.data.counts).some(isStudyEvent) ||
+      studyTaskIds.some((id) => Object.hasOwn(parsed.data.done, id))
+    )
+      throw new ApiError(403, "EVENT_NOT_YOURS", "学习进度由伙伴替你记下。");
     this.checkKnown(parsed.data);
     return this.db.transaction(async (c) => {
       const current = await this.lock(c, userId);
@@ -113,7 +121,7 @@ export class InventoryService {
     const action = parsed.data.action;
     // Whether a study question was answered right is the server's to say
     // (StudyService.answer judges it and records it): the browser may not.
-    if (action.op === "event" && action.type.startsWith("study."))
+    if (action.op === "event" && isStudyEvent(action.type))
       throw new ApiError(403, "EVENT_NOT_YOURS", "这件事由伙伴替你记下。");
     return this.db.transaction(async (c) => {
       await this.lock(c, userId);

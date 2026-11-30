@@ -370,6 +370,14 @@ test("the same animal does not ask twice within the cooldown, however often it i
   assert.ok(ok(await offer(me.cookie, { animalId: "island-same", species: "fox" })));
 });
 
+test("concurrent pats of the same animal share one offer cooldown", async () => {
+  const me = await signedIn("stu_offer_race");
+  const results = await Promise.all(
+    Array.from({ length: 6 }, () => offer(me.cookie, { animalId: "island-same", species: "fox" })),
+  );
+  assert.equal(results.map((result) => ok(result)).filter(Boolean).length, 1);
+});
+
 test("a question once asked is left alone for a while, then comes back", async () => {
   const me = await signedIn("stu_repeat");
   const one = {
@@ -626,6 +634,22 @@ test("the browser may not report a study deed itself", async () => {
     ),
   );
   assert.equal((await journal(me.id)).counts["flower.planted"], 1);
+});
+
+test("a local inventory import cannot set the server's study progress", async () => {
+  const me = await signedIn("stu_import");
+  const empty = { stars: 0, counts: {}, done: {}, deeds: [], owned: {}, collected: {} };
+  for (const change of [
+    { counts: { "study.correct": 1 } },
+    { done: { "first-lesson": true } },
+  ]) {
+    const response = await call("POST", "/inventory/import", { ...empty, ...change }, me.cookie);
+    assert.equal(response.statusCode, 403, response.body);
+  }
+  assert.equal(await journal(me.id), null);
+  const regular = { ...empty, counts: { "flower.planted": 1 } };
+  assert.ok((await call("POST", "/inventory/import", regular, me.cookie)).statusCode < 300);
+  assert.deepEqual((await journal(me.id)).counts, regular.counts);
 });
 
 /* ------------------------------ the console ------------------------------ */
