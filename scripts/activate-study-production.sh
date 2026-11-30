@@ -17,7 +17,7 @@ flock -n 9
 [[ $(readlink -f "$web_path") == "$previous/web" ]]
 [[ $(readlink -f "$admin_path") == "$previous/admin" ]]
 grep -qxF "WorkingDirectory=$previous" "$admin_unit"
-diff -qr "$previous/core-assets" /var/lib/island/core-assets
+diff -qr -x '._*' "$previous/core-assets" /var/lib/island/core-assets
 diff -qr "$previous/core-assets" "$release/core-assets"
 python3 - "$release" "$previous" <<'PY'
 import hashlib
