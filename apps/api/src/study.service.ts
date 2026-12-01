@@ -26,6 +26,7 @@ import {
   type StudyItem,
   type StudyOffer,
   type StudyResult,
+  type StudyUnavailable,
 } from "@island/contracts";
 import { starterTasks, type TaskDef } from "@island/world-core";
 import { AuthService } from "./auth.js";
@@ -88,7 +89,7 @@ export function packsFrom(rows: PackRow[]): StudyPack[] {
   return packs;
 }
 
-type RecentRow = { item: unknown; cooling: boolean };
+type RecentRow = { item: unknown; retry_at: Date | null };
 
 @Injectable()
 export class StudyService {
@@ -115,14 +116,14 @@ export class StudyService {
     req: FastifyRequest,
     world: string | undefined,
     body: unknown,
-  ): Promise<StudyOffer | null> {
+  ): Promise<StudyOffer | StudyUnavailable | null> {
     const user = await this.asker(req);
     if (!this.offerHits.allow(`study:${user.id}`, OFFER_LIMIT.count, OFFER_LIMIT.windowMs))
       throw new ApiError(429, "STUDY_BUSY", "伙伴们还在想下一道题，稍等一下。");
     const parsed = studyOfferRequestSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "STUDY_REQUEST", "出题请求的格式不正确。");
-    const { animalId, species } = parsed.data;
+    const { animalId, species, intent } = parsed.data;
     if (world) {
       const { rows } = await this.db.pool.query(
         "SELECT 1 FROM worlds WHERE id=$1 AND owner_id=$2",
@@ -139,20 +140,25 @@ export class StudyService {
       const recent = (
         await c.query(
           `SELECT item,
-                  animal_id=$2 AND created_at > statement_timestamp() - $3 * interval '1 millisecond' AS cooling
+                  CASE WHEN animal_id=$2
+                    AND created_at > statement_timestamp() - $3 * interval '1 millisecond'
+                    THEN created_at + $3 * interval '1 millisecond' END AS retry_at
            FROM study_offers
-           WHERE user_id=$1 AND created_at > statement_timestamp() - $4 * interval '1 millisecond'`,
+           WHERE user_id=$1 AND created_at > statement_timestamp() - $4 * interval '1 millisecond'
+           ORDER BY created_at DESC`,
           [user.id, animalId, STUDY_RULES.cooldownMs, LOOKBACK_MS],
         )
       ).rows as RecentRow[];
-      if (recent.some((offer) => offer.cooling)) return null;
+      const retryAt = recent.find((offer) => offer.retry_at)?.retry_at;
+      if (retryAt)
+        return intent === "practice" ? { reason: "cooldown", retryAt: retryAt.getTime() } : null;
       const { rows } = await c.query(
         `SELECT t.id, v.definition FROM study_themes t
          JOIN study_versions v ON v.theme_id=t.id AND v.version=t.latest_version
          WHERE t.status='published'`,
       );
       const chosen = chooseQuestion(packsFrom(rows as PackRow[]), species, recent.map((offer) => offer.item));
-      if (!chosen) return null;
+      if (!chosen) return intent === "practice" ? { reason: "empty" } : null;
       const presented = studyPresent(chosen.item);
       const offerId = randomUUID();
       const { rows: inserted } = await c.query<{ created_at: Date }>(

@@ -264,6 +264,7 @@ test("a visitor and a guest are never asked", async () => {
   const elsewhere = await offer(visitor.cookie, { animalId: "island-a", species: "fox" }, world.id);
   assert.equal(elsewhere.statusCode, 200);
   assert.equal(elsewhere.json(), null);
+  assert.equal(ok(await offer(visitor.cookie, { animalId: "island-a", species: "fox", intent: "practice" }, world.id)), null);
   const nowhere = await offer(visitor.cookie, { animalId: "island-a", species: "fox" }, randomUUID());
   assert.equal(nowhere.statusCode, 200);
   assert.equal(nowhere.json(), null);
@@ -355,6 +356,10 @@ test("the same animal does not ask twice within the cooldown, however often it i
   const me = await signedIn("stu_cooldown");
   const first = ok(await offer(me.cookie, { animalId: "island-same", species: "fox" }));
   assert.ok(first);
+  const practice = ok(await offer(me.cookie, { animalId: "island-same", species: "fox", intent: "practice" }));
+  assert.equal(practice.reason, "cooldown");
+  assert.ok(practice.retryAt > Date.now());
+  assert.ok(practice.retryAt <= Date.now() + 90_000);
   for (let i = 0; i < 5; i++)
     assert.equal(ok(await offer(me.cookie, { animalId: "island-same", species: "fox" })), null);
   // Another animal is asked meanwhile.
@@ -413,6 +418,7 @@ test("with nothing published, a pat brings no question", async () => {
   try {
     assert.equal(ok(await offer(me.cookie, { animalId: "island-a", species: "fox" })), null);
     assert.equal(ok(await offer(me.cookie, { animalId: "island-b", species: "panda" })), null);
+    assert.deepEqual(ok(await offer(me.cookie, { animalId: "island-a", species: "fox", intent: "practice" })), { reason: "empty" });
   } finally {
     for (const t of before)
       await pool.query("UPDATE study_themes SET status=$2 WHERE id=$1", [t.id, t.status]);
