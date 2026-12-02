@@ -117,7 +117,7 @@ flowchart TB
 
 - `JoyhouseLabs/deepseek-harness-joyhouse` 的 `joyhouse/plugins/island/`：公开 bundle 的唯一源码位置，计划包含 Host 桥接、Desktop 面板、居民会话适配；同一产物可独立安装或随 Joyhouse 发行版内置。2026-11-08 用户确认建立发行仓库后采用此位置，取代原先放在 `island-open` 的拟议位置；当前已有本地 Host 服务原型，面板和联网桥接未实现。
 - `open/packages/contracts/`：版本化设备协议、能力与任务事件 schema。
-- `apps/api/src/agents/`：设备配对、任务租约/事件、居民绑定与编排接口；沿用 Nest/PG。
+- `apps/api/src/residents/agents/`：设备配对、任务租约/事件、居民绑定与编排接口；沿用 Nest/PG。
 - `open/apps/web/src/animals/`：动物能力、任务进度、人工问答与成果界面。
 - 现有 `open/packages/island-runner/`：保持讨论 v1；后续按同一 v2 协议演进，不作为 Desktop 插件的子进程。
 

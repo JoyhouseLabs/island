@@ -36,7 +36,7 @@
 - `open/packages/world-core/src/birds.ts`：纯规则 `applyBirdPlay`——校验版本号、领球、投球、概率、保底、休息、记录最近 20 次投球。随机数由调用方传入。`birdInRange` 判断一个位置能不能向某只鸟投球。服务端和不登录时的客户端调用同一个函数。
 - 物种照常登记在三处：`species.ts`（`zapdos`、`zapfist`，人设、台词、叫声、`naturalBirth=false`、`encounters=false`）、`AnimalMesh.tsx`（`BirdMesh`，一套造型两套配色）、`prepare-assets.mjs`（两条叫声配方）。收服后的住处登记在 `residents.ts`，带 `catchId`。
 
-### 服务端（`apps/api/src/bird-play.ts`）
+### 服务端（`apps/api/src/residents/bird-play.ts`）
 
 - `GET /api/birds/:worldId`：岛主可读；访客凭有效的分享链接可读，但不会被提示领球。回答里带 `giftReady`（今天的球还没领）。
 - `POST /api/birds/:worldId/actions`：只有岛主。动作是 `{op:"gift"}` 或 `{op:"throw", bird}`。顺序：限流（每人每分钟 100 次）→ 格式 → 是不是这座岛的岛主 → 回执 → 位置 → 规则 → 写入。

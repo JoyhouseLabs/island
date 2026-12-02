@@ -40,7 +40,7 @@
 | 纯规则 | `open/packages/world-core/src/starlight-play.ts` |
 | UI、请求恢复 | `open/apps/web/src/starlight/StarlightPlay.tsx`、`useStarlightState.ts` |
 | 几何和试炼演示 | `open/apps/web/src/starlight/StarlightObjects.tsx`、`TrialArena.tsx` |
-| 服务端事务、权限 | `apps/api/src/starlight-play.ts` |
+| 服务端事务、权限 | `apps/api/src/residents/starlight-play.ts` |
 | 持久化迁移 | `packages/database/migrations/0026_starlight_play.sql` |
 | 测试 | `open/packages/world-core/starlight-play.test.ts`、`apps/api/test/starlight-unit.test.mjs`、`starlight.test.mjs` |
 

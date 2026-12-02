@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import type { KnowledgeCard } from "@island/contracts";
 import { SPECIES } from "@island/contracts";
-import {
-  listAssets,
-  listCards,
-  publishCard,
-  retireCard,
-  saveCard,
-  type ContentItem,
-} from "../api";
+import { listAssets, listCards, publishCard, retireCard, saveCard } from "../api";
+import { formatTime } from "../lib/format";
+import { useContentEditor } from "../lib/useContentEditor";
+import { useContentList } from "../lib/useContentList";
+import { ContentEditorActions } from "../ui/ContentEditorActions";
+import { EmptyState, ErrorNotice, Loading, OkNotice } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
+import { StatusBadge } from "../ui/StatusBadge";
+import { TableFrame } from "../ui/TableFrame";
 
 const blank = (): KnowledgeCard => ({
   id: "",
@@ -36,94 +37,85 @@ export default function Cards() {
 }
 
 function CardList() {
-  const [items, setItems] = useState<ContentItem<KnowledgeCard>[] | null>(null),
-    [error, setError] = useState("");
-  useEffect(() => {
-    listCards()
-      .then(setItems)
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
-  }, []);
+  const { items, error } = useContentList(listCards);
   return (
     <>
-      <header className="page-head">
-        <h2>图鉴卡片</h2>
-        <Link className="button" to="/cards/new">
-          新卡片
-        </Link>
-      </header>
-      <p className="muted">
-        讲解采集物和动物的小卡片；内置的十二张可以用相同 id 覆盖。发布后在「岛屿配置」里装到某个人的岛上。
-      </p>
-      {error && <p className="error">{error}</p>}
+      <PageHead
+        title="图鉴卡片"
+        description="讲解采集物和动物的小卡片；内置的十二张可以用相同 id 覆盖。发布后在「岛屿配置」里装到某个人的岛上。"
+        actions={
+          <Link className="button" to="/cards/new">
+            新卡片
+          </Link>
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
       {!items ? (
-        <p className="muted">正在读取…</p>
+        <Loading />
       ) : items.length === 0 ? (
-        <p className="muted">还没有自建的卡片（内置卡片不在列表里）。</p>
+        <EmptyState>还没有自建的卡片（内置卡片不在列表里）。</EmptyState>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>标题</th>
-              <th>id</th>
-              <th>subject</th>
-              <th>特性条数</th>
-              <th>状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <Link to={`/cards/${item.id}`}>{item.definition.title}</Link>
-                </td>
-                <td className="mono">{item.id}</td>
-                <td className="mono">{item.definition.subject}</td>
-                <td>{item.definition.facts.length}</td>
-                <td>
-                  <span className={`badge ${item.status}`}>
-                    {item.status === "published"
-                      ? `已发布 v${item.published_version ?? "?"}`
-                      : item.status === "retired"
-                        ? "已下架"
-                        : "草稿"}
-                  </span>
-                </td>
+        <TableFrame>
+          <table>
+            <thead>
+              <tr>
+                <th>标题</th>
+                <th>id</th>
+                <th>subject</th>
+                <th>特性条数</th>
+                <th>状态</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <Link to={`/cards/${item.id}`}>
+                      {item.definition.title || item.id}
+                    </Link>
+                  </td>
+                  <td className="mono">{item.id}</td>
+                  <td className="mono">{item.definition.subject}</td>
+                  <td>{(item.definition.facts ?? []).length}</td>
+                  <td>
+                    <StatusBadge
+                      status={item.status}
+                      version={item.published_version}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
       )}
     </>
   );
 }
 
 function CardEditor({ id }: { id: string }) {
-  const navigate = useNavigate();
-  const [card, setCard] = useState<KnowledgeCard>(blank),
-    [isNew, setIsNew] = useState(id === "new"),
-    [item, setItem] = useState<ContentItem<KnowledgeCard> | null>(null),
-    [images, setImages] = useState<Awaited<ReturnType<typeof listAssets>>>([]),
-    [message, setMessage] = useState(""),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+  const [images, setImages] = useState<Awaited<ReturnType<typeof listAssets>>>([]);
   useEffect(() => {
-    listAssets()
+    void listAssets()
       .then((all) => setImages(all.filter((a) => a.kind === "image")))
       .catch(() => {});
-    if (id === "new") return;
-    void listCards()
-      .then((items) => {
-        const found = items.find((i) => i.id === id);
-        if (!found) {
-          setError("找不到这张卡片。");
-          return;
-        }
-        setItem(found);
-        setCard({ ...blank(), ...found.definition });
-        setIsNew(false);
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
-  }, [id]);
+  }, []);
+  const editor = useContentEditor<KnowledgeCard>({
+    id,
+    blank: blank(),
+    api: { list: listCards, save: saveCard, publish: publishCard, retire: retireCard },
+    listPath: "/cards",
+    notFound: "找不到这张卡片。",
+    fromStored: (stored) => ({ ...blank(), ...stored }),
+  });
+  const {
+    definition: card,
+    setDefinition: setCard,
+    item,
+    isNew,
+    message,
+    error,
+  } = editor;
   const set = (patch: Partial<KnowledgeCard>) =>
     setCard((c) => ({ ...c, ...patch }));
   const setTaxa = (patch: Partial<KnowledgeCard["taxa"]>) =>
@@ -133,69 +125,32 @@ function CardEditor({ id }: { id: string }) {
       ...c,
       facts: c.facts.map((f, i) => (i === index ? { ...f, ...patch } : f)),
     }));
-  const save = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      await saveCard(card);
-      setMessage("草稿已保存。");
-      if (isNew) {
-        setIsNew(false);
-        navigate(`/cards/${card.id}`);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const act = async (fn: () => Promise<unknown>, note: string) => {
-    setBusy(true);
-    setError("");
-    try {
-      await saveCard(card);
-      await fn();
-      setMessage(note);
-      setItem((await listCards()).find((i) => i.id === card.id) ?? null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "操作失败");
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <>
-      <header className="page-head">
-        <h2>{isNew ? "新卡片" : `编辑：${card.title || id}`}</h2>
-        <div className="row-actions">
-          <Link className="button" to="/cards">
-            返回列表
-          </Link>
-          {item?.status === "published" && (
-            <button
-              disabled={busy}
-              onClick={() => void act(() => retireCard(card.id), "已下架。")}
-            >
-              下架
-            </button>
-          )}
-          {item && (
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() => void act(() => publishCard(card.id), "已发布新版本。")}
-            >
-              发布
-            </button>
-          )}
-          <button className="primary" disabled={busy || !card.id} onClick={() => void save()}>
-            保存草稿
-          </button>
-        </div>
-      </header>
-      {error && <p className="error">{error}</p>}
-      {message && <p className="ok">{message}</p>}
+      <PageHead
+        sticky
+        title={isNew ? "新卡片" : `编辑：${card.title || id}`}
+        meta={
+          item && (
+            <>
+              <StatusBadge
+                status={item.status}
+                version={item.published_version}
+              />{" "}
+              · 草稿版本 v{item.latest_version} · {formatTime(item.updated_at)}
+            </>
+          )
+        }
+        actions={
+          <ContentEditorActions
+            backTo="/cards"
+            editor={editor}
+            canSave={!!card.id}
+          />
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {message && <OkNotice>{message}</OkNotice>}
       <div className="form-grid">
         <label>
           id（小写字母、数字、连字符；覆盖内置卡请用相同 id）

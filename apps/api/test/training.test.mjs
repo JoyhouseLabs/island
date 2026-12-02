@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { createApplication } from "../dist/app.js";
-import { learningReturnPath } from "../dist/joyhouse-auth.js";
-import { trainingProgress } from "../dist/training/progress.js";
-import { programs, assess } from "../dist/training/programs.js";
+import { learningReturnPath } from "../dist/auth/joyhouse-auth.js";
+import { trainingProgress } from "../dist/learning/progress.js";
+import { programs, assess } from "../dist/learning/programs.js";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))

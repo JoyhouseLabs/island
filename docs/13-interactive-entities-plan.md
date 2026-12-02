@@ -32,7 +32,7 @@
 
 ## 能力开关
 
-`apps/api/src/features.ts`，三个独立环境变量（默认全关），`GET /api/capabilities` 的 `features` 字段暴露；客户端 `contentStore.featuresStatus()` 缓存读取、失败读全关：
+`apps/api/src/core/features.ts`，三个独立环境变量（默认全关），`GET /api/capabilities` 的 `features` 字段暴露；客户端 `contentStore.featuresStatus()` 缓存读取、失败读全关：
 
 - `KNOWLEDGE_CARDS_ENABLED` —— 关闭时 `/content/cards` 403、管理台保存/发布 403、客户端不挂 CardModal（点击无响应，回退现状）。
 - `SPEAKING_ENTITIES_ENABLED`（第二期）、`ECOLOGY_ENABLED`（第三期）—— 同模式。

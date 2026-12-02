@@ -18,26 +18,26 @@ const srcDir = join(
 /** Deliberately public handlers (no session, no per-user data). Every
  * addition here should be justifiable in review the same way these are. */
 const PUBLIC_HANDLERS = new Set([
-  "agents/chain-status.ts:status", // public contract identity and read-only chain verification; no user data
+  "residents/agents/chain-status.ts:status", // public contract identity and read-only chain verification; no user data
   "app.ts:health", // liveness + non-sensitive version identity
   "app.ts:manifest", // asset manifest (hashes, sizes)
   "app.ts:asset", // core asset bytes by content hash
-  "auth.ts:config", // which login options this deployment offers
-  "auth.ts:development", // dev-only login; refuses to start in production
-  "auth.ts:guest", // visitor name pickup on share links
-  "auth.ts:start", // WeChat OAuth redirect start
-  "auth.ts:callback", // WeChat OAuth callback (state/cookie checked inside)
-  "joyhouse-auth.ts:start", // central OAuth PKCE start
-  "joyhouse-auth.ts:callback", // central OAuth PKCE callback
-  "building.ts:read", // public room snapshot by share token (checked in service)
-  "content.ts:asset", // published content assets
-  "credits.ts:options", // static recharge SKUs
-  "npc.ts:status", // speaking-entities feature flags
-  "reading.ts:readers", // public reading circle roster
-  "shop.ts:catalog", // furniture catalog
-  "studio.ts:status", // AI studio availability flags
-  "studio.ts:voiced", // published voiceover bytes
-  "tutor.ts:status", // tutor availability flags
+  "auth/auth.ts:config", // which login options this deployment offers
+  "auth/auth.ts:development", // dev-only login; refuses to start in production
+  "auth/auth.ts:guest", // visitor name pickup on share links
+  "auth/auth.ts:start", // WeChat OAuth redirect start
+  "auth/auth.ts:callback", // WeChat OAuth callback (state/cookie checked inside)
+  "auth/joyhouse-auth.ts:start", // central OAuth PKCE start
+  "auth/joyhouse-auth.ts:callback", // central OAuth PKCE callback
+  "worlds/building.ts:read", // public room snapshot by share token (checked in service)
+  "content/content.ts:asset", // published content assets
+  "payments/credits.ts:options", // static recharge SKUs
+  "residents/npc.ts:status", // speaking-entities feature flags
+  "reading/reading.ts:readers", // public reading circle roster
+  "payments/shop.ts:catalog", // furniture catalog
+  "studio/studio.ts:status", // AI studio availability flags
+  "studio/studio.ts:voiced", // published voiceover bytes
+  "learning/tutor.ts:status", // tutor availability flags
 ]);
 
 const routeRe =

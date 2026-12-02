@@ -1,36 +1,44 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { health, overview, tutorStatus } from "../api";
+import { Loading } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
+
+type State = {
+  counts: Awaited<ReturnType<typeof overview>> | null;
+  llm: Awaited<ReturnType<typeof tutorStatus>> | null;
+  api: Awaited<ReturnType<typeof health>> | null;
+};
 
 export default function Overview() {
-  const [state, setState] = useState<
-    | { loading: true }
-    | {
-        loading: false;
-        counts: Awaited<ReturnType<typeof overview>>;
-        llm: Awaited<ReturnType<typeof tutorStatus>> | null;
-        api: Awaited<ReturnType<typeof health>> | null;
-      }
-  >({ loading: true });
+  const [state, setState] = useState<State | null>(null);
   useEffect(() => {
     void (async () => {
+      // Each figure stands on its own: one that cannot be read shows as "—".
       const [counts, llm, api] = await Promise.all([
         overview().catch(() => null),
         tutorStatus().catch(() => null),
         health().catch(() => null),
       ]);
-      if (counts)
-        setState({ loading: false, counts, llm: llm ?? null, api: api ?? null });
-      else setState({ loading: false, counts: null as never, llm, api });
+      setState({ counts, llm, api });
     })();
   }, []);
-  if (state.loading) return <p className="muted">正在读取…</p>;
+  if (!state)
+    return (
+      <>
+        <PageHead
+          title="总览"
+          description="发布的内容会在玩家小岛即时生效；已发布版本不可变，再发布会成为新版本。"
+        />
+        <Loading />
+      </>
+    );
   return (
     <>
-      <header className="page-head">
-        <h2>总览</h2>
-        <p>发布的内容会在玩家小岛即时生效；已发布版本不可变，再发布会成为新版本。</p>
-      </header>
+      <PageHead
+        title="总览"
+        description="发布的内容会在玩家小岛即时生效；已发布版本不可变，再发布会成为新版本。"
+      />
       <div className="cards">
         <div className="card">
           <span>API 服务</span>
@@ -39,14 +47,19 @@ export default function Overview() {
         </div>
         <div className="card">
           <span>大模型</span>
-          <strong>{state.llm ? (state.llm.chat ? "已配置" : "未配置") : "读取失败"}</strong>
+          <strong>
+            {state.llm ? (state.llm.chat ? "已配置" : "未配置") : "读取失败"}
+          </strong>
           <small>{state.llm?.model ?? "在服务端设置模型服务配置"}</small>
-          {state.llm?.chat && <small>尚未验证连接；密钥有效性以实际模型请求为准。</small>}
+          {state.llm?.chat && (
+            <small>尚未验证连接；密钥有效性以实际模型请求为准。</small>
+          )}
         </div>
         <Link className="card" to="/books">
           <span>书籍</span>
           <strong>
-            {state.counts?.book.published ?? "—"} / {state.counts?.book.total ?? "—"}
+            {state.counts?.book.published ?? "—"} /{" "}
+            {state.counts?.book.total ?? "—"}
           </strong>
           <small>已发布 / 全部</small>
         </Link>
@@ -69,7 +82,8 @@ export default function Overview() {
         <Link className="card" to="/cards">
           <span>图鉴卡片</span>
           <strong>
-            {state.counts?.card.published ?? "—"} / {state.counts?.card.total ?? "—"}
+            {state.counts?.card.published ?? "—"} /{" "}
+            {state.counts?.card.total ?? "—"}
           </strong>
           <small>已发布 / 全部</small>
         </Link>

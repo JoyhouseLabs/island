@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import type { AnimalConfig } from "@island/contracts";
 import { SPECIES, contentSceneSchema, speciesLabels } from "@island/contracts";
 import {
@@ -8,8 +8,15 @@ import {
   publishAnimal,
   retireAnimal,
   saveAnimal,
-  type ContentItem,
 } from "../api";
+import { formatTime } from "../lib/format";
+import { useContentEditor } from "../lib/useContentEditor";
+import { useContentList } from "../lib/useContentList";
+import { ContentEditorActions } from "../ui/ContentEditorActions";
+import { EmptyState, ErrorNotice, Loading, OkNotice } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
+import { StatusBadge } from "../ui/StatusBadge";
+import { TableFrame } from "../ui/TableFrame";
 
 const scenes = contentSceneSchema.options;
 const blank = (): AnimalConfig => ({
@@ -25,97 +32,96 @@ export default function Animals() {
 }
 
 function AnimalList() {
-  const [items, setItems] = useState<ContentItem<AnimalConfig>[] | null>(null),
-    [error, setError] = useState("");
-  useEffect(() => {
-    listAnimals()
-      .then(setItems)
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
-  }, []);
+  const { items, error } = useContentList(listAnimals);
   return (
     <>
-      <header className="page-head">
-        <h2>动物</h2>
-        <Link className="button" to="/animals/new">
-          新动物
-        </Link>
-      </header>
-      {error && <p className="error">{error}</p>}
+      <PageHead
+        title="动物"
+        actions={
+          <Link className="button" to="/animals/new">
+            新动物
+          </Link>
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
       {!items ? (
-        <p className="muted">正在读取…</p>
+        <Loading />
       ) : items.length === 0 ? (
-        <p className="muted">还没有配置过动物。配置发布后会走进对应场景。</p>
+        <EmptyState>
+          还没有配置过动物。配置发布后会走进对应场景。
+        </EmptyState>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>名字</th>
-              <th>id</th>
-              <th>物种</th>
-              <th>场景</th>
-              <th>人设</th>
-              <th>状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <Link to={`/animals/${item.id}`}>{item.definition.name}</Link>
-                </td>
-                <td className="mono">{item.id}</td>
-                <td>
-                  {item.definition.species === "custom"
-                    ? "自定义模型"
-                    : item.definition.species}
-                </td>
-                <td>{item.definition.placement.scene}</td>
-                <td>{item.definition.persona ? "已配置" : "—"}</td>
-                <td>
-                  <span className={`badge ${item.status}`}>
-                    {item.status === "published"
-                      ? `已发布 v${item.published_version ?? "?"}`
-                      : item.status === "retired"
-                        ? "已下架"
-                        : "草稿"}
-                  </span>
-                </td>
+        <TableFrame>
+          <table>
+            <thead>
+              <tr>
+                <th>名字</th>
+                <th>id</th>
+                <th>物种</th>
+                <th>场景</th>
+                <th>人设</th>
+                <th>状态</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <Link to={`/animals/${item.id}`}>
+                      {item.definition.name || item.id}
+                    </Link>
+                  </td>
+                  <td className="mono">{item.id}</td>
+                  <td>
+                    {item.definition.species === "custom"
+                      ? "自定义模型"
+                      : item.definition.species}
+                  </td>
+                  <td>{item.definition.placement.scene}</td>
+                  <td>{item.definition.persona ? "已配置" : "—"}</td>
+                  <td>
+                    <StatusBadge
+                      status={item.status}
+                      version={item.published_version}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
       )}
     </>
   );
 }
 
 function AnimalEditor({ id }: { id: string }) {
-  const navigate = useNavigate();
-  const [animal, setAnimal] = useState<AnimalConfig>(blank),
-    [isNew, setIsNew] = useState(id === "new"),
-    [item, setItem] = useState<ContentItem<AnimalConfig> | null>(null),
-    [models, setModels] = useState<Awaited<ReturnType<typeof listAssets>>>([]),
-    [message, setMessage] = useState(""),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+  const [models, setModels] = useState<Awaited<ReturnType<typeof listAssets>>>([]);
   useEffect(() => {
-    listAssets()
+    void listAssets()
       .then((all) => setModels(all.filter((a) => a.kind === "model")))
       .catch(() => {});
-    if (id === "new") return;
-    void listAnimals()
-      .then((items) => {
-        const found = items.find((i) => i.id === id);
-        if (!found) {
-          setError("找不到这只动物。");
-          return;
-        }
-        setItem(found);
-        setAnimal(found.definition);
-        setIsNew(false);
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
-  }, [id]);
+  }, []);
+  const editor = useContentEditor<AnimalConfig>({
+    id,
+    blank: blank(),
+    api: {
+      list: listAnimals,
+      save: saveAnimal,
+      publish: publishAnimal,
+      retire: retireAnimal,
+    },
+    listPath: "/animals",
+    notFound: "找不到这只动物。",
+  });
+  const {
+      definition: animal,
+      setDefinition: setAnimal,
+      item,
+      isNew,
+      message,
+      error,
+    } = editor;
   const set = (patch: Partial<AnimalConfig>) =>
     setAnimal((a) => ({ ...a, ...patch }));
   const setPlacement = (patch: Partial<AnimalConfig["placement"]>) =>
@@ -125,73 +131,32 @@ function AnimalEditor({ id }: { id: string }) {
       ...a,
       persona: { temperament: "", speechStyle: "", likes: "", ...a.persona, ...patch },
     }));
-  const save = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      await saveAnimal(animal);
-      setMessage("草稿已保存。");
-      if (isNew) {
-        setIsNew(false);
-        navigate(`/animals/${animal.id}`);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const act = async (fn: () => Promise<unknown>, note: string) => {
-    setBusy(true);
-    setError("");
-    try {
-      await saveAnimal(animal);
-      await fn();
-      setMessage(note);
-      setItem(
-        (await listAnimals()).find((i) => i.id === animal.id) ?? null,
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "操作失败");
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <>
-      <header className="page-head">
-        <h2>{isNew ? "新动物" : `编辑：${animal.name || id}`}</h2>
-        <div className="row-actions">
-          <Link className="button" to="/animals">
-            返回列表
-          </Link>
-          {item?.status === "published" && (
-            <button
-              disabled={busy}
-              onClick={() => void act(() => retireAnimal(animal.id), "已下架。")}
-            >
-              下架
-            </button>
-          )}
-          {item && (
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() =>
-                void act(() => publishAnimal(animal.id), "已发布新版本。")
-              }
-            >
-              发布
-            </button>
-          )}
-          <button className="primary" disabled={busy || !animal.id} onClick={() => void save()}>
-            保存草稿
-          </button>
-        </div>
-      </header>
-      {error && <p className="error">{error}</p>}
-      {message && <p className="ok">{message}</p>}
+      <PageHead
+        sticky
+        title={isNew ? "新动物" : `编辑：${animal.name || id}`}
+        meta={
+          item && (
+            <>
+              <StatusBadge
+                status={item.status}
+                version={item.published_version}
+              />{" "}
+              · 草稿版本 v{item.latest_version} · {formatTime(item.updated_at)}
+            </>
+          )
+        }
+        actions={
+          <ContentEditorActions
+            backTo="/animals"
+            editor={editor}
+            canSave={!!animal.id}
+          />
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {message && <OkNotice>{message}</OkNotice>}
       <div className="form-grid">
         <label>
           id（小写字母、数字、连字符）

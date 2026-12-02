@@ -5,9 +5,9 @@ import {
   endpointURL,
   rpcResult,
   McpConnection,
-} from "../dist/agents/mcp.js";
-import { parseDecision } from "../dist/agents/runtime.js";
-import { validateToolInput } from "../dist/agents/tool-schema.js";
+} from "../dist/residents/agents/mcp.js";
+import { parseDecision } from "../dist/residents/agents/runtime.js";
+import { validateToolInput } from "../dist/residents/agents/tool-schema.js";
 import {
   agentConfigSchema,
   mcpSkillSchema,

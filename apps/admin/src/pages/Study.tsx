@@ -19,6 +19,12 @@ import {
   type StudyAttempt,
   type StudyThemeItem,
 } from "../api";
+import { errorText, formatTime } from "../lib/format";
+import { EditorActions } from "../ui/EditorActions";
+import { EmptyState, ErrorNotice, Loading, OkNotice } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
+import { StatusBadge } from "../ui/StatusBadge";
+import { TableFrame } from "../ui/TableFrame";
 
 const kindNames: Record<StudyKind, string> = {
   arithmetic: "算一算（加减乘）",
@@ -100,7 +106,7 @@ function StudyList() {
   useEffect(() => {
     listStudy()
       .then((r) => setItems(r.themes))
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
+      .catch((e) => setError(errorText(e, "读取失败")));
   }, []);
   /** How many questions a theme's draft holds; a draft that is not shaped
    *  like one (an older save, say) is shown as empty rather than failing. */
@@ -114,60 +120,59 @@ function StudyList() {
   };
   return (
     <>
-      <header className="page-head">
-        <h2>学习题库</h2>
-        <Link className="button primary" to="/study/new">
-          新主题
-        </Link>
-      </header>
-      <p className="muted">
-        岛上的动物会在被摸摸时，偶尔从这些主题里出一道小题。题目先放在草稿里，
-        检查过了再发布；发布之后全岛的动物都会用。一道题的答案会被重新核对
-        （算式重算、原文查书、边数按角点数），核对不过的不能发布。
-      </p>
-      {error && <p className="error">{error}</p>}
+      <PageHead
+        title="学习题库"
+        description="岛上的动物会在被摸摸时，偶尔从这些主题里出一道小题。题目先放在草稿里，检查过了再发布；发布之后全岛的动物都会用。一道题的答案会被重新核对（算式重算、原文查书、边数按角点数），核对不过的不能发布。"
+        actions={
+          <Link className="button" to="/study/new">
+            新主题
+          </Link>
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
       {!items ? (
-        <p className="muted">正在读取…</p>
+        <Loading />
       ) : items.length === 0 ? (
-        <p className="muted">还没有主题。建一个主题，写几句说明，让 AI 生成一批题目试试。</p>
+        <EmptyState>
+          还没有主题。建一个主题，写几句说明，让 AI 生成一批题目试试。
+        </EmptyState>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>主题</th>
-              <th>题型</th>
-              <th>难度</th>
-              <th>题目</th>
-              <th>待修</th>
-              <th>状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <Link to={`/study/${item.id}`}>
-                    {field(item, "title", "") || item.id}
-                  </Link>
-                  <div className="meta-line mono">{item.id}</div>
-                </td>
-                <td>{kindNames[field(item, "kind", "arithmetic") ]}</td>
-                <td>{levelNames[field(item, "level", "easy")]}</td>
-                <td>{questions(item)}</td>
-                <td>{item.faults.length ? item.faults.length : "—"}</td>
-                <td>
-                  <span className={`badge ${item.status}`}>
-                    {item.status === "published"
-                      ? `已发布 v${item.latestVersion}`
-                      : item.status === "retired"
-                        ? "已停用"
-                        : "草稿"}
-                  </span>
-                </td>
+        <TableFrame>
+          <table>
+            <thead>
+              <tr>
+                <th>主题</th>
+                <th>题型</th>
+                <th>难度</th>
+                <th>题目</th>
+                <th>待修</th>
+                <th>状态</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <Link to={`/study/${item.id}`}>
+                      {field(item, "title", "") || item.id}
+                    </Link>
+                    <div className="meta-line mono">{item.id}</div>
+                  </td>
+                  <td>{kindNames[field(item, "kind", "arithmetic")]}</td>
+                  <td>{levelNames[field(item, "level", "easy")]}</td>
+                  <td>{questions(item)}</td>
+                  <td>{item.faults.length ? item.faults.length : "—"}</td>
+                  <td>
+                    <StatusBadge
+                      status={item.status}
+                      version={item.latestVersion}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
       )}
     </>
   );
@@ -206,24 +211,26 @@ function StudyEditor({ id }: { id: string }) {
           .then((a) => setAttempts(a.attempts))
           .catch(() => {});
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
+      .catch((e) => setError(errorText(e, "读取失败")));
   }, [id]);
 
   const set = (patch: Partial<StudyDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const run = async (what: string, action: () => Promise<void>) => {
+  /** Run one of the editor's actions with its notices. */
+  const run = async (fallback: string, action: () => Promise<void>) => {
     setBusy(true);
     setMessage("");
     setError("");
     try {
       await action();
     } catch (e) {
-      setError(e instanceof Error ? e.message : `${what}失败`);
+      setError(errorText(e, fallback));
     } finally {
       setBusy(false);
     }
   };
+  /** Save the draft. A new theme then moves on to its own address. */
   const save = () =>
-    run("保存", async () => {
+    run("保存失败", async () => {
       if (!draft.id) {
         setError("先给主题起一个编号（小写字母、数字和连字符）。");
         return;
@@ -234,22 +241,31 @@ function StudyEditor({ id }: { id: string }) {
       if (isNew) navigate(`/study/${draft.id}`, { replace: true });
       setIsNew(false);
     });
+  /** Save the draft, then publish it as a new version. */
   const publish = () =>
-    run("发布", async () => {
+    run("发布失败", async () => {
+      if (!draft.id) {
+        setError("先给主题起一个编号（小写字母、数字和连字符）。");
+        return;
+      }
       await saveStudy(draft);
       const r = await publishStudy(draft.id);
       setStatus("published");
       setLatest(r.version);
       setMessage(`已发布第 ${r.version} 版。全岛的动物现在会从「${draft.title}」里出题。`);
+      if (isNew) {
+        setIsNew(false);
+        navigate(`/study/${draft.id}`, { replace: true });
+      }
     });
   const retire = () =>
-    run("停用", async () => {
+    run("下架失败", async () => {
       await retireStudy(draft.id);
       setStatus("retired");
-      setMessage("已停用。这个主题的题目不再出现，题目和版本都还留着。");
+      setMessage("已下架。这个主题的题目不再出现，题目和版本都还留着。");
     });
   const generate = () =>
-    run("生成", async () => {
+    run("生成失败", async () => {
       const r = await generateStudy(draft.id, brief, count);
       setLast(r);
       // The server's draft has grown, and its faults with it: read it again.
@@ -279,91 +295,96 @@ function StudyEditor({ id }: { id: string }) {
 
   return (
     <>
-      <header className="page-head">
-        <h2>{isNew ? "新主题" : draft.title || id}</h2>
-        <Link className="button" to="/study">
-          回到题库
-        </Link>
-      </header>
-      <p className="meta-line">
-        {isNew ? "还没有保存" : `状态：${status === "published" ? `已发布 v${latest}` : status === "retired" ? "已停用" : "草稿"}　·　草稿里 ${draft.questions.length} 道题`}
-      </p>
-      {message && <p className="ok">{message}</p>}
-      {error && <p className="error">{error}</p>}
+      <PageHead
+        sticky
+        title={isNew ? "新主题" : draft.title || id}
+        meta={
+          <>
+            {isNew ? (
+              "还没有保存"
+            ) : (
+              <StatusBadge status={status} version={latest} />
+            )}{" "}
+            · 草稿里 {draft.questions.length} 道题
+          </>
+        }
+        actions={
+          <EditorActions
+            backTo="/study"
+            busy={busy}
+            canSave={!!draft.id}
+            canRetire={status === "published"}
+            actions={{ save, publish, retire }}
+          />
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {message && <OkNotice>{message}</OkNotice>}
 
       <div className="cards">
         <section className="card">
           <h3>主题</h3>
-          <label className="form-grid">
-            编号
-            <input
-              value={draft.id}
-              disabled={!isNew}
-              placeholder="qianziwen-easy"
-              onChange={(e) => set({ id: e.target.value.trim() })}
-            />
-          </label>
-          <label className="form-grid">
-            名字
-            <input
-              value={draft.title}
-              placeholder="千字文 · 接一接"
-              onChange={(e) => set({ title: e.target.value })}
-            />
-          </label>
-          <label className="form-grid">
-            题型
-            <select
-              value={draft.kind}
-              onChange={(e) => set({ kind: e.target.value as StudyKind })}
-            >
-              {studyKinds.map((k) => (
-                <option key={k} value={k}>
-                  {kindNames[k]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="form-grid">
-            难度
-            <select
-              value={draft.level}
-              onChange={(e) => set({ level: e.target.value as StudyLevel })}
-            >
-              {studyLevels.map((l) => (
-                <option key={l} value={l}>
-                  {levelNames[l]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="form-grid">
-            哪些动物出这个主题的题
-            <input
-              value={draft.species.join(", ")}
-              placeholder="留空 = 所有动物"
-              onChange={(e) =>
-                set({
-                  species: e.target.value
-                    .split(/[,，、\s]+/)
-                    .map((s) => s.trim())
-                    .filter(Boolean),
-                })
-              }
-            />
-          </label>
-          <p className="muted">动物的物种编号，用逗号分开，例如 fox, cat。</p>
-          <div className="row-actions">
-            <button className="button primary" disabled={busy || !draft.id} onClick={save}>
-              保存草稿
-            </button>
-            <button disabled={busy || isNew || status === "retired"} onClick={publish}>
-              发布
-            </button>
-            <button disabled={busy || isNew || status === "retired"} onClick={retire}>
-              停用
-            </button>
+          <div className="form-stack">
+            <label>
+              编号
+              <input
+                value={draft.id}
+                disabled={!isNew}
+                placeholder="qianziwen-easy"
+                onChange={(e) => set({ id: e.target.value.trim() })}
+              />
+            </label>
+            <label>
+              名字
+              <input
+                value={draft.title}
+                placeholder="千字文 · 接一接"
+                onChange={(e) => set({ title: e.target.value })}
+              />
+            </label>
+            <label>
+              题型
+              <select
+                value={draft.kind}
+                onChange={(e) => set({ kind: e.target.value as StudyKind })}
+              >
+                {studyKinds.map((k) => (
+                  <option key={k} value={k}>
+                    {kindNames[k]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              难度
+              <select
+                value={draft.level}
+                onChange={(e) => set({ level: e.target.value as StudyLevel })}
+              >
+                {studyLevels.map((l) => (
+                  <option key={l} value={l}>
+                    {levelNames[l]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              哪些动物出这个主题的题
+              <input
+                value={draft.species.join(", ")}
+                placeholder="留空 = 所有动物"
+                onChange={(e) =>
+                  set({
+                    species: e.target.value
+                      .split(/[,，、\s]+/)
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  })
+                }
+              />
+            </label>
           </div>
+          <p className="muted">动物的物种编号，用逗号分开，例如 fox, cat。</p>
         </section>
 
         <section className="card">
@@ -372,25 +393,27 @@ function StudyEditor({ id }: { id: string }) {
             写清楚要什么样的题，模型会写出若干道。每一道的答案都会被重新核对，
             核对不过的会退回并写明原因；通过的放进草稿，等你看过了再发布。
           </p>
-          <label className="form-grid">
-            要求
-            <textarea
-              rows={3}
-              value={brief}
-              placeholder="20 以内的加法，讲小动物采果子的小故事"
-              onChange={(e) => setBrief(e.target.value)}
-            />
-          </label>
-          <label className="form-grid">
-            写几道
-            <input
-              type="number"
-              min={1}
-              max={10}
-              value={count}
-              onChange={(e) => setCount(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
-            />
-          </label>
+          <div className="form-stack">
+            <label>
+              要求
+              <textarea
+                rows={3}
+                value={brief}
+                placeholder="20 以内的加法，讲小动物采果子的小故事"
+                onChange={(e) => setBrief(e.target.value)}
+              />
+            </label>
+            <label>
+              写几道
+              <input
+                type="number"
+                min={1}
+                max={10}
+                value={count}
+                onChange={(e) => setCount(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+              />
+            </label>
+          </div>
           <div className="row-actions">
             <button
               className="button primary"
@@ -451,9 +474,9 @@ function StudyEditor({ id }: { id: string }) {
           </ol>
         )}
         {shownFaults.length > 0 && (
-          <p className="error">
+          <ErrorNotice>
             有 {shownFaults.length} 道题还不能发布，带着题号的都标了原因。把它们去掉之后就能发布。
-          </p>
+          </ErrorNotice>
         )}
       </section>
 
@@ -470,7 +493,7 @@ function StudyEditor({ id }: { id: string }) {
                 <strong>{a.accepted} 道采纳</strong>
                 {a.refused > 0 && `，${a.refused} 道退回`}
                 {" · "}
-                {new Date(a.createdAt).toLocaleString("zh-CN", { hour12: false })}
+                {formatTime(a.createdAt)}
                 <div className="muted">{a.brief}</div>
                 {a.refusals.length > 0 && (
                   <ul>

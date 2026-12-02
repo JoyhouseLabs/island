@@ -61,7 +61,7 @@
 
 ### 与已有共读书架的关系
 
-当前已有 `/books`、`/books/:bookId`、`BooksPage.tsx` 和 `BookReaderPage.tsx`，支持正文/PDF、双页翻阅、共读笔记与阅读伙伴；相关协议在 `contracts/src/books.ts`、`content.ts`，服务在 `apps/api/src/reading.ts`。这些是既有能力，不重建或覆盖。
+当前已有 `/books`、`/books/:bookId`、`BooksPage.tsx` 和 `BookReaderPage.tsx`，支持正文/PDF、双页翻阅、共读笔记与阅读伙伴；相关协议在 `contracts/src/books.ts`、`content.ts`，服务在 `apps/api/src/reading/reading.ts`。这些是既有能力，不重建或覆盖。
 
 互动课程先使用 `/learn/books` 的独立入口；后续可在共读书架聚合展示，点击按内容类型进入相应阅读器。聚合目录需增加经过版本校验的类型分支，不能把实验包伪装为 PDF 或普通章节字符串。旧链接、PDF页码、内容安装与笔记继续按原语义工作。
 

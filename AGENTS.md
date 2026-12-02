@@ -37,6 +37,7 @@
 - 几何搭建约定（源自 2026-10-26 小屋门口台阶 z-fighting 修复，见 `Island.tsx` 的 Building 组件）：相邻或叠放的几何体不得共面——同高度顶面贴合、同平面贴面会在相机移动时深度冲突闪烁。需要贴合或叠放时，留出约 0.02 的偏移（台阶顶面高于台基、背面与墙面脱开各 2cm）。新建房屋、台阶、平台、装饰叠加几何时按此自查。
 - 通行/碰撞属性统一（2026-10-26）：新增物体类型必须登记 `world-core/src/surfaces.ts` 的对应注册表（实体 / 场所道具 / 家具形状，Record 类型在编译期强制登记）；场景静态物一律写进 `world-core/src/statics.ts` 数据表，渲染与碰撞共用同一份数据，禁止再把坐标或半径手工抄写到碰撞表或渲染组件里。
 - 物种注册表（2026-10-27）：动物物种的唯一登记处是 `open/packages/contracts/src/species.ts`（SPECIES + SpeciesProfile：中文名、LLM 人设、空格对话台词、叫声素材 id、行为参数、生态名字库与偏好、可选解锁）。新增物种固定只改三处：species.ts 一条登记、`web/src/animals/AnimalMesh.tsx` 一个造型函数加分发表一行（`Record<Species,…>` 漏写会编译报错）、`open/scripts/prepare-assets.mjs` 的 voiceRecipes 一条叫声配方。其余消费方（subject 正则、管理台物种枚举、api 物种名、叫声映射、Animal 行为参数、ecology、走近台词、解锁过滤）一律从注册表派生，不得再新增散落的物种枚举。
+- 源码布局（2026-12-02）：服务端 `apps/api/src` 按领域分目录——`core`、`auth`、`payments`、`worlds`、`content`、`learning`（含 `study/`）、`reading`、`studio`、`residents`（含 `agents/`），只有入口 `main.ts` 与装配 `app.ts` 留在根目录。新模块进对应目录，文件名用连字符；同一功能族的多个角色用子目录加角色名，不再新增 `x.y.ts` 或与文件夹混排的平铺写法。`data/` 目录位置只在 `core/paths.ts` 计算；构建前清空 `dist`，测试与脚本按 `dist/<目录>/<文件>.js` 引用；`scripts/check-auth.mjs` 的公开路由按源码相对路径登记，移动文件要同步改。管理台 `apps/admin` 的入口、分组与路由只在 `src/navigation.tsx` 定义，页面统一用 `src/ui/`（页头、状态标签、提示、编辑器操作区）和 `src/lib/`（内容编辑器与列表逻辑）；加页面先在导航表登记，不在页面里另写一套。管理台叫法统一为：下架、保存并发布新版、返回列表、查找用户。
 
 ## 后续明确要求优先
 

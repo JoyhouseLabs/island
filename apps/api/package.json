@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "pnpm clean && tsc",
     "typecheck": "tsc --noEmit",
     "dev": "tsc-watch --onSuccess \"node --env-file-if-exists=../../.env dist/main.js\"",
     "start": "node --env-file-if-exists=../../.env dist/main.js"

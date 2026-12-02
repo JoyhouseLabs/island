@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import WebSocket from "ws";
 import { createApplication } from "../dist/app.js";
-import { CollaborationService } from "../dist/agents/collaboration.js";
-import { LlmService } from "../dist/llm.js";
+import { CollaborationService } from "../dist/residents/agents/collaboration.js";
+import { LlmService } from "../dist/core/llm.js";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 import {
   ecologyState,

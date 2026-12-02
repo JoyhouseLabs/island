@@ -2,7 +2,7 @@ import { afterEach, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Logger } from '@nestjs/common';
-import { LlmService } from '../dist/llm.js';
+import { LlmService } from '../dist/core/llm.js';
 const llm = {baseUrl:'https://models.example.test/v1', apiKey:'fixture-private-key', model:'test-model'};
 afterEach(() => mock.restoreAll());
 for (const [status, expected] of [[401,'LLM_AUTH_FAILED'],[403,'LLM_AUTH_FAILED'],[402,'LLM_QUOTA_EXHAUSTED'],[429,'LLM_RATE_LIMITED'],[400,'LLM_REQUEST_REJECTED'],[404,'LLM_REQUEST_REJECTED'],[422,'LLM_REQUEST_REJECTED'],[500,'LLM_UPSTREAM']]) {

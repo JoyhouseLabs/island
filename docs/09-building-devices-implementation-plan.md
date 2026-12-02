@@ -73,11 +73,11 @@
 | `open/packages/world-core/src/physics.ts` | 当前主要是圆形排斥、表面支撑和攀爬辅助，不足以描述完整房屋碰撞 |
 | `open/apps/web/src/player/Player.tsx` | 行走、跳跃、跟随和第一人称；现有角色半径常量为 0.4，需要统一角色高度定义 |
 | `open/apps/web/src/useVisit.ts`、`VisitSession.tsx` | 参观、分享令牌、访客种植及世界更新后的刷新 |
-| `apps/api/src/worlds.ts` | 所有权、事务、乐观版本、租约、幂等、历史、分享与通知 |
-| `apps/api/src/reading.ts` | 共读笔记目前每次只取最新 100 条，没有分页；不是数据库仅能存 100 条 |
+| `apps/api/src/worlds/worlds.ts` | 所有权、事务、乐观版本、租约、幂等、历史、分享与通知 |
+| `apps/api/src/reading/reading.ts` | 共读笔记目前每次只取最新 100 条，没有分页；不是数据库仅能存 100 条 |
 | `open/packages/contracts/src/content.ts` | 共读笔记单条目前最多 500 字符；书籍、动物和场所定义 |
-| `apps/api/src/inventory.ts`、`open/packages/contracts/src/items.ts` | 背包行为和物品定义；背包按 itemId 加数量存储 |
-| `apps/api/src/content.ts` | 内容版本与安装内容读取 |
+| `apps/api/src/content/inventory.ts`、`open/packages/contracts/src/items.ts` | 背包行为和物品定义；背包按 itemId 加数量存储 |
+| `apps/api/src/content/content.ts` | 内容版本与安装内容读取 |
 | `packages/database/migrations/0014_island_installs.sql` | 当前安装按 user_id 关联，不是按每个 world_id 关联 |
 | `apps/api/src/app.ts`、`open/apps/web/src/useWorld.ts` | 当前普通请求和旧存档导入存在 2 MiB 限制 |
 | `apps/api/test/integration.test.mjs`、`e2e/` | 真实数据库及浏览器验证入口 |

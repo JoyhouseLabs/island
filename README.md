@@ -218,12 +218,30 @@ pnpm build
 | 目录 | 职责 |
 |---|---|
 | `open/apps/web`（开源） | React 界面、R3F 场景、音频、草稿与同步 |
-| `apps/api` | NestJS/Fastify 身份、世界、资源接口 |
-| `apps/admin` | 内容管理台 |
+| `apps/api` | NestJS/Fastify 身份、世界、资源接口；源码按领域分目录，见下文「服务端源码布局」 |
+| `apps/admin` | 内容管理台；入口与路由只在 `src/navigation.tsx` 定义，页面共用 `src/ui/` 与 `src/lib/` |
 | `open/packages/contracts`（开源） | Zod 运行时校验、世界与 API 类型 |
 | `open/packages/world-core`（开源） | 确定性生成、地形采样、保护区、生长、巡游路径、物体通行注册表（`surfaces.ts`）与场景静态物数据表（`statics.ts`） |
 | `packages/database` | Drizzle 表定义与 SQL 迁移 |
 | `scripts` | 专用数据库启动与迁移；资源准备在 `open/scripts` |
+
+### 服务端源码布局（`apps/api/src`）
+
+`main.ts` 与 `app.ts` 是入口和装配，留在根目录；其余按领域分目录。2026-12-02 完成：只移动文件并改引用，接口、校验和行为不变，不涉及线上数据，随下一次常规发布上线。
+
+| 目录 | 内容 |
+|---|---|
+| `core/` | 配置、数据库连接、错误类型、功能开关、模型服务、在线状态广播；`paths.ts` 是唯一计算 `data/` 位置的地方 |
+| `auth/` | 账号与会话、家园统一登录（OAuth）、微信登录页 |
+| `payments/` | Credit 钱包与流水、充值与商城、微信支付（`wechat-pay` 与 `wechat-pay-v2` 两套接口的适配）、支付配置与错误 |
+| `worlds/` | 小岛存档与租约、场景内容（家具与摆放）、外围探索、建造能力接口 |
+| `content/` | 后台内容接口（书籍、动物、场景、卡片、课程）、已发布内容与素材、背包与物品 |
+| `learning/` | 学习中心、系统化训练（`training`、`programs`、`progress`）、书屋老师；`study/` 是学习小题：`service`、`admin`、`controller`、`generate`（后台「用 AI 写一批」）、`rules`（出题与判题）、`prompts`（给模型的提示与回复解析） |
+| `reading/` | 共读笔记与阅读圈 |
+| `studio/` | AI 配音工作台、故事创作、作品组合 |
+| `residents/` | 居民对话与记忆、动物社会（含人工示范）、野鸟、星光秘境；`agents/` 是居民智能体：运行时、MCP 技能、Runner 连接、协作、链上状态、后台接口 |
+
+约定：新模块放进对应的领域目录，文件名用连字符；同一功能族的多个角色用子目录加角色名（如 `learning/study/`），不再写 `study.admin.ts`、`study-generate.ts` 这类平铺文件名。`dist/` 与 `src/` 同构，测试和脚本按 `dist/<目录>/<文件>.js` 引用；构建前先清空 `dist`，没有源码的旧产物不会让漏改的引用在本地碰巧能跑。`scripts/check-auth.mjs` 的公开路由清单按源码相对路径登记，移动文件时要同步改。
 
 当前界限：建筑内部、角色步行控制、NavMesh、昆虫生态及其他动物、自动生态演化、真实星图、背景音乐、地图/内容包发布编辑器、对象存储/CDN、付费内容包权益和完整多人协作功能尚未实现。当前“生长”是用户触发的有界状态变化；季节切换为外观变化，不代表植物物候模拟。动物社会首版只在主岛、只含五只常驻居民，没有动物关系、全岛漫游或实体告示牌；动物远行只有绕开小屋的简单转向，没有寻路。iOS/Android 微信真机性能、音频与后台恢复尚需验收。
 

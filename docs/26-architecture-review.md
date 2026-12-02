@@ -30,7 +30,7 @@ P1 表示应先于下一批功能扩张处理；P2 表示在多房间、多人�
 
 ## 1 权限撤销必须覆盖已经建立的连接
 
-[presence.ts](../apps/api/src/presence.ts#L215) 在握手时检查会话和 `resolveRoom`，后续循环直接转发位置和气泡；30 秒心跳只检查连接存活。[setSharing](../apps/api/src/worlds.ts#L224) 更新数据库分享状态，但没有通知 PresenceHub 踢出旧访客。[VisitSession](../open/apps/web/src/VisitSession.tsx#L59) 的断开主要依赖卸载，不能承担服务端权限保证。
+[presence.ts](../apps/api/src/core/presence.ts#L215) 在握手时检查会话和 `resolveRoom`，后续循环直接转发位置和气泡；30 秒心跳只检查连接存活。[setSharing](../apps/api/src/worlds/worlds.ts#L224) 更新数据库分享状态，但没有通知 PresenceHub 踢出旧访客。[VisitSession](../open/apps/web/src/VisitSession.tsx#L59) 的断开主要依赖卸载，不能承担服务端权限保证。
 
 隔离测试创建岛主和访客，双方通过合法会话连接；岛主关闭分享后，HTTP 参观返回 403，旧 WebSocket 仍处于 OPEN，并收到了随后发送的 `hi` 气泡。记录见 [撤销权限实验](validation/architecture-presence-revocation.json)。这是实时消息权限问题，不代表 HTTP 私有正文接口能被读取。
 
@@ -86,7 +86,7 @@ P1 表示应先于下一批功能扩张处理；P2 表示在多房间、多人�
 
 ## 7 容量扩大前先处理全量复制和长事务
 
-[worlds.commitRevision](../apps/api/src/worlds.ts#L701) 每次操作更新完整世界 JSON，同时向历史写入完整快照；虽有历史裁剪，小修改仍支付整份快照的写入成本。[scene-content.owner](../apps/api/src/scene-content.ts#L90) 锁住世界行，正文命令与 [完整导出](../apps/api/src/scene-content.ts#L714) 共用这把锁；导出将全部正文读入内存，多次 `JSON.stringify` 后把大包存到数据库。当前上限降低了风险，但不等于并发容量已验证。
+[worlds.commitRevision](../apps/api/src/worlds/worlds.ts#L701) 每次操作更新完整世界 JSON，同时向历史写入完整快照；虽有历史裁剪，小修改仍支付整份快照的写入成本。[scene-content.owner](../apps/api/src/worlds/scene-content.ts#L90) 锁住世界行，正文命令与 [完整导出](../apps/api/src/worlds/scene-content.ts#L714) 共用这把锁；导出将全部正文读入内存，多次 `JSON.stringify` 后把大包存到数据库。当前上限降低了风险，但不等于并发容量已验证。
 
 建议先记录每个房间的锁等待、请求耗时、快照/历史字节和进程峰值内存，再按证据处理：正文命令使用文档/条目及计数器锁，统一锁顺序；备份用一致性快照读取、文件暂存和流式输出；布局采用定期检查点加操作日志或分区块持久化。改动必须继续保证一致导出、幂等回执和 ABA 检查，不能只为减锁放松校验。
 
@@ -96,7 +96,7 @@ P1 表示应先于下一批功能扩张处理；P2 表示在多房间、多人�
 
 ## 8 实时连接需要明确容量与运行模型
 
-[RoomRegistry](../apps/api/src/presence.ts#L36) 是进程内 Map，适合单进程，但多 API 进程的房间互不共享。[握手队列](../apps/api/src/presence.ts#L190) 未限制积压条数/字节，[broadcast](../apps/api/src/presence.ts#L52) 未按 `bufferedAmount` 处理慢连接；位置帧限频发生在消费阶段，不能代替入口和出口的队列预算。
+[RoomRegistry](../apps/api/src/core/presence.ts#L36) 是进程内 Map，适合单进程，但多 API 进程的房间互不共享。[握手队列](../apps/api/src/core/presence.ts#L190) 未限制积压条数/字节，[broadcast](../apps/api/src/core/presence.ts#L52) 未按 `bufferedAmount` 处理慢连接；位置帧限频发生在消费阶段，不能代替入口和出口的队列预算。
 
 短期保持单实例，限制每账号/房间连接数、握手队列大小和 WebSocket payload；丢弃过时位置帧，可靠事件单独处理，对持续慢连接断开并允许重新同步。正文提交、访客种植等限流 Map 也需要 TTL 清理，避免长期保留不活跃用户键。
 

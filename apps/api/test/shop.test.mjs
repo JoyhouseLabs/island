@@ -3,7 +3,7 @@ import {
   signWechatV2,
   verifyWechatV2,
   wechatXml,
-} from "../dist/wechat-pay-v2.js";
+} from "../dist/payments/wechat-pay-v2.js";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -15,7 +15,7 @@ import {
 } from "node:crypto";
 import pg from "pg";
 import { createApplication } from "../dist/app.js";
-import { verifyWechat, decryptWechat } from "../dist/wechat-pay.js";
+import { verifyWechat, decryptWechat } from "../dist/payments/wechat-pay.js";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 import { furniturePlacementError } from "../../../open/packages/world-core/dist/index.js";
 const url = process.env.TEST_DATABASE_URL;

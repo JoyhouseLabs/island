@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import pg from "pg";
 import WebSocket from "ws";
 import { createApplication } from "../dist/app.js";
-import { loadConfig } from "../dist/config.js";
+import { loadConfig } from "../dist/core/config.js";
 import { placementError, dinosaurPlacementError } from "../../../open/packages/world-core/dist/index.js";
 
 // Never run destructive setup against the development world database.

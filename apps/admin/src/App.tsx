@@ -1,5 +1,3 @@
-import Agents from "./pages/Agents";
-import Credits from "./pages/Credits";
 import {
   createContext,
   useCallback,
@@ -8,19 +6,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Link, Navigate, Route, Routes, useNavigate } from "react-router";
+import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router";
 import type { User } from "@island/contracts";
 import { devLogin, logout as apiLogout, authConfig, me } from "./api";
-import Overview from "./pages/Overview";
-import Books from "./pages/Books";
-import Animals from "./pages/Animals";
-import Assets from "./pages/Assets";
-import Places from "./pages/Places";
-import Cards from "./pages/Cards";
-import Lessons from "./pages/Lessons";
-import Islands from "./pages/Islands";
-import Society from "./pages/Society";
-import Study from "./pages/Study";
+import { NAV_GROUPS, ROUTES, pageLabel, pagePath } from "./navigation";
 
 type Session = {
   user: User | null;
@@ -192,18 +181,25 @@ function Shell() {
       <aside className="sidebar">
         <h1>心灵家园</h1>
         <nav>
-          <Link to="/">总览</Link>
-          <Link to="/lessons">学习课程</Link>
-          <Link to="/study">学习题库</Link>
-          <Link to="/books">书籍</Link>
-          <Link to="/animals">动物</Link>
-          <Link to="/agents">AI 居民</Link>
-          <Link to="/society">动物社会</Link>
-          <Link to="/places">场景</Link>
-          <Link to="/cards">图鉴卡片</Link>
-          <Link to="/assets">素材库</Link>
-          <Link to="/credits">积分与交易</Link>
-          <Link to="/islands">岛屿配置</Link>
+          {NAV_GROUPS.map((group, index) => (
+            <div className="nav-group" key={group.title ?? index}>
+              {group.title && (
+                <div className="nav-group-title">{group.title}</div>
+              )}
+              {group.pages.map((key) => (
+                <NavLink
+                  key={key}
+                  to={pagePath(key)}
+                  end={pagePath(key) === "/"}
+                  className={({ isActive }) =>
+                    isActive ? "active" : undefined
+                  }
+                >
+                  {pageLabel(key)}
+                </NavLink>
+              ))}
+            </div>
+          ))}
         </nav>
         <footer>
           <span>{user?.name}</span>
@@ -218,25 +214,9 @@ function Shell() {
       </aside>
       <div className="content">
         <Routes>
-          <Route path="/" element={<Overview />} />
-          <Route path="/agents" element={<Agents />} />
-          <Route path="/society" element={<Society />} />
-          <Route path="/island" element={<Navigate to="/" replace />} />
-          <Route path="/lessons" element={<Lessons />} />
-          <Route path="/lessons/:id" element={<Lessons />} />
-          <Route path="/study" element={<Study />} />
-          <Route path="/study/:id" element={<Study />} />
-          <Route path="/books" element={<Books />} />
-          <Route path="/books/:id" element={<Books />} />
-          <Route path="/animals" element={<Animals />} />
-          <Route path="/animals/:id" element={<Animals />} />
-          <Route path="/places" element={<Places />} />
-          <Route path="/places/:id" element={<Places />} />
-          <Route path="/cards" element={<Cards />} />
-          <Route path="/cards/:id" element={<Cards />} />
-          <Route path="/assets" element={<Assets />} />
-          <Route path="/credits" element={<Credits />} />
-          <Route path="/islands" element={<Islands />} />
+          {ROUTES.map((route) => (
+            <Route key={route.path} path={route.path} element={route.element} />
+          ))}
         </Routes>
       </div>
     </div>

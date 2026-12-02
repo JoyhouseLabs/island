@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 import { createApplication } from "../dist/app.js";
-import { LlmService } from "../dist/llm.js";
-import { parseStoryCompletion } from "../dist/stories.js";
+import { LlmService } from "../dist/core/llm.js";
+import { parseStoryCompletion } from "../dist/studio/stories.js";
 import { sampleStory } from "../../../open/packages/contracts/dist/index.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;

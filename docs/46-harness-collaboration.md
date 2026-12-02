@@ -22,7 +22,7 @@
 
 ## 代码入口与使用
 
-- API：`apps/api/src/agents/collaboration.ts`、`runner-socket.ts`。
+- API：`apps/api/src/residents/agents/collaboration.ts`、`runner-socket.ts`。
 - UI：`open/apps/web/src/animals/ResidentCollaboration.tsx`，由动物档案的“协同”页签进入。
 - 共享协议：`open/packages/contracts/src/collaboration.ts`。
 - Runner、bundle 和安装步骤：[Runner README](../open/packages/island-runner/README.md)。

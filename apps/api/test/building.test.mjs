@@ -520,7 +520,7 @@ test("consistent complete export and atomic import remap every reference, reject
   const bundle = ok(await req("GET", `/worlds/${w.id}/exports/${exp.id}`));
   assert.equal(bundle.documentEntries[0].text, "不能丢");
   assert.equal(bundle.completeness.trash, true);
-  const { SceneContentService } = await import("../dist/scene-content.js");
+  const { SceneContentService } = await import("../dist/worlds/scene-content.js");
   const service = app.get(SceneContentService);
   const bad = structuredClone(bundle);
   bad.documentEntries[0].documentId = randomUUID();
@@ -759,7 +759,7 @@ test("multipart backup over 2 MiB imports every entry atomically; malformed orde
     cursor = r.nextCursor;
   } while (cursor);
   assert.equal(total, 210);
-  const { SceneContentService } = await import("../dist/scene-content.js"),
+  const { SceneContentService } = await import("../dist/worlds/scene-content.js"),
     service = app.get(SceneContentService);
   const damaged = structuredClone(bundle);
   damaged.documentEntries[1].position = 0;

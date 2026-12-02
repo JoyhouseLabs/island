@@ -5,7 +5,7 @@ import { residentChain } from "@island/contracts";
 import {
   readResidentChain,
   ResidentChainService,
-} from "../dist/agents/chain-status.js";
+} from "../dist/residents/agents/chain-status.js";
 
 const runtimes = JSON.parse(
   readFileSync(
