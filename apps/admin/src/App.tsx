@@ -8,7 +8,9 @@ import {
 } from "react";
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router";
 import type { User } from "@island/contracts";
-import { devLogin, logout as apiLogout, authConfig, me } from "./api";
+import { api, devLogin, logout as apiLogout, authConfig, me } from "./api";
+import { errorText } from "./lib/format";
+import { ErrorNotice, OkNotice } from "./ui/Notices";
 import { NAV_GROUPS, ROUTES, pageLabel, pagePath } from "./navigation";
 
 type Session = {
@@ -29,6 +31,9 @@ function Login() {
   const { signIn } = useSession(),
     navigate = useNavigate();
   const [name, setName] = useState("admin"),
+    [email, setEmail] = useState(""),
+    [password, setPassword] = useState(""),
+    [notice, setNotice] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [config, setConfig] = useState<Awaited<
@@ -46,24 +51,58 @@ function Login() {
       signIn(await devLogin(name.trim()));
       navigate("/");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "登录失败。");
+      setError(errorText(e, "登录失败。"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submitEmail = async () => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      signIn(
+        await api<User>("/auth/email/login", {
+          method: "POST",
+          body: JSON.stringify({ email: email.trim(), password }),
+        }),
+      );
+      navigate("/");
+    } catch (e) {
+      setError(errorText(e, "登录失败。"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const forgot = async () => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const answer = await api<{ message: string }>("/auth/email/forgot", {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      setNotice(answer.message);
+    } catch (e) {
+      setError(errorText(e, "发送失败。"));
     } finally {
       setBusy(false);
     }
   };
   return (
     <main className="login-screen">
-      <form
-        className="login-card"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
+      <div className="login-card">
         <h1>心灵家园 · 管理台</h1>
         <p>配置书籍、动物与素材。发布后按人装到对应的岛上。</p>
         {config?.development && (
-          <>
+          <form
+            className="login-choice"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
             <label>
               开发账号
               <input
@@ -76,7 +115,7 @@ function Login() {
             <button className="primary" disabled={busy || !name.trim()}>
               {busy ? "登录中…" : "登录"}
             </button>
-          </>
+          </form>
         )}
         {config?.joyhouse && (
           <>
@@ -96,9 +135,58 @@ function Login() {
             微信扫码登录
           </a>
         )}
-        {error && <p className="error">{error}</p>}
+        {config?.email && (
+          <form
+            className="login-choice login-email"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitEmail();
+            }}
+          >
+            <label>
+              邮箱
+              <input
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoFocus={!config.development}
+              />
+            </label>
+            <label>
+              密码
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+            <button
+              className="primary"
+              disabled={busy || !email.trim() || !password}
+            >
+              {busy ? "登录中…" : "用邮箱登录"}
+            </button>
+            {config.emailReset && (
+              <button
+                type="button"
+                disabled={busy || !email.trim()}
+                onClick={() => void forgot()}
+              >
+                忘记密码？
+              </button>
+            )}
+            <small>
+              管理员账号先在游戏站用邮箱注册，再由管理员用
+              scripts/grant-admin.mjs 授权，才能进入这里。
+            </small>
+          </form>
+        )}
+        {error && <ErrorNotice>{error}</ErrorNotice>}
+        {notice && <OkNotice>{notice}</OkNotice>}
         <small>使用家园统一账号登录，只有已获授权的管理员可以进入。</small>
-      </form>
+      </div>
     </main>
   );
 }
