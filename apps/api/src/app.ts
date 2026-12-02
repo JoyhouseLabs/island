@@ -42,7 +42,6 @@ import websocket from "@fastify/websocket";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { readFile, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { CONFIG, loadConfig, type Config } from "./config.js";
 import { Database } from "./database.js";
@@ -62,14 +61,7 @@ import { InventoryService, InventoryController } from "./inventory.js";
 import { registerPresence, PresenceHub } from "./presence.js";
 import { ApiError } from "./errors.js";
 import type { AssetManifest } from "@island/contracts";
-/**
- * 核心素材不从开源子模块目录读取。`pnpm assets:prepare` 生成客户端
- * 素材后，复制到本仓库 data/core-assets（或 CORE_ASSETS_DIR），
- * 部署时只需带上这个目录。
- */
-const assetRoot = process.env.CORE_ASSETS_DIR
-  ? resolve(process.env.CORE_ASSETS_DIR)
-  : fileURLToPath(new URL("../../../data/core-assets/", import.meta.url));
+import { coreAssetsDir } from "./core/paths.js";
 @Controller()
 class HealthContentController {
   constructor(@Inject(Database) private db: Database) {}
@@ -95,7 +87,7 @@ class HealthContentController {
   @Get("content/core") async manifest() {
     try {
       return JSON.parse(
-        await readFile(resolve(assetRoot, "manifest.json"), "utf8"),
+        await readFile(resolve(coreAssetsDir, "manifest.json"), "utf8"),
       );
     } catch {
       throw new ApiError(
@@ -113,7 +105,7 @@ class HealthContentController {
     const a = manifest.assets.find((a) => a.id === id);
     if (!a || !/^[\w.-]+$/.test(a.file))
       throw new ApiError(404, "ASSET_NOT_FOUND", "资源不存在。");
-    const path = resolve(assetRoot, a.file);
+    const path = resolve(coreAssetsDir, a.file);
     await stat(path);
     reply
       .header("Cache-Control", "public, max-age=3600")

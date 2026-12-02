@@ -33,7 +33,8 @@ import { AuthService } from "./auth.js";
 import { Database } from "./database.js";
 import { ApiError, uuid } from "./errors.js";
 import { requireFeature } from "./features.js";
-import { assetStoreDir, ensureAssetStore } from "./content.js";
+import { ensureAssetStore } from "./content.js";
+import { assetStoreDir } from "./core/paths.js";
 
 type ContentKind = "book" | "animal" | "place" | "card" | "lesson";
 const itemIdPattern = /^[a-z0-9-]{2,40}$/;

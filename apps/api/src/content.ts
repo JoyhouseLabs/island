@@ -11,7 +11,6 @@ import {
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { stat, mkdir } from "node:fs/promises";
 import { createReadStream } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import {
   animalConfigSchema,
@@ -31,11 +30,8 @@ import { AuthService } from "./auth.js";
 import { WorldsService } from "./worlds.js";
 import { ApiError, uuid } from "./errors.js";
 import { requireFeature } from "./features.js";
+import { assetStoreDir } from "./core/paths.js";
 
-/** Uploaded asset files live outside the app packages: <repo>/data/assets. */
-export const assetStoreDir = fileURLToPath(
-  new URL("../../../data/assets/", import.meta.url),
-);
 export async function ensureAssetStore() {
   await mkdir(assetStoreDir, { recursive: true });
 }

@@ -27,6 +27,7 @@ import { CONFIG, type Config } from "./config.js";
 import { AuthService } from "./auth.js";
 import { ApiError } from "./errors.js";
 import { LlmService, SlidingWindow } from "./llm.js";
+import { voiceoverDir } from "./core/paths.js";
 
 const START_LIMIT = { count: 4, windowMs: 60_000 };
 const POLL_LIMIT = { count: 60, windowMs: 60_000 };
@@ -36,11 +37,6 @@ const VOICEOVER_ID = /^[0-9a-f]{16}$/;
 /** Narrated clips are local leftovers, not content: keep them an hour or two. */
 const VOICEOVER_TTL_MS = 2 * 60 * 60_000;
 const MAX_CLIP_BYTES = 32 * 1024 * 1024;
-/** Uploaded asset files live in <repo>/data; temp mux output goes next door. */
-const VOICEOVER_DIR = new URL(
-  "../../../data/tmp/studio-vo/",
-  import.meta.url,
-);
 const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
 const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
 const run = promisify(execFile);
@@ -378,14 +374,14 @@ export class StudioService {
     clip: Buffer,
     audio: Buffer,
   ): Promise<string> {
-    await mkdir(VOICEOVER_DIR, { recursive: true });
-    const work = new URL(`${id}/`, VOICEOVER_DIR);
+    await mkdir(voiceoverDir, { recursive: true });
+    const work = new URL(`${id}/`, voiceoverDir);
     await mkdir(work, { recursive: true });
     const inPath = new URL("in.mp4", work).pathname;
     const audioPath = new URL("audio", work).pathname;
     // The finished clip must not live inside `work` — the finally below
     // sweeps the working directory away.
-    const outPath = new URL(`${id}.mp4`, VOICEOVER_DIR).pathname;
+    const outPath = new URL(`${id}.mp4`, voiceoverDir).pathname;
     await Promise.all([writeFile(inPath, clip), writeFile(audioPath, audio)]);
     try {
       const seconds = await this.durationOf(inPath);
