@@ -46,6 +46,7 @@ import { resolve } from "node:path";
 import { CONFIG, loadConfig, type Config } from "./core/config.js";
 import { Database } from "./core/database.js";
 import { AuthService, AuthController } from "./auth/auth.js";
+import { EmailAuthController, EmailAuthService } from "./auth/email-auth.js";
 import { JoyhouseAuthController } from "./auth/joyhouse-auth.js";
 import { SceneContentService, SceneContentController } from "./worlds/scene-content.js";
 import { CapabilitiesController } from "./worlds/building.js";
@@ -147,6 +148,7 @@ export async function createApplication(config: Config = loadConfig()) {
     controllers: [
       CapabilitiesController, SceneContentController,
       AuthController,
+      EmailAuthController,
       LearningController,
       TrainingController,
       JoyhouseAuthController,
@@ -178,6 +180,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ResidentChainService,
       CollaborationService,
       AuthService,
+      EmailAuthService,
       LearningService,
       TrainingService,
       WorldsService,

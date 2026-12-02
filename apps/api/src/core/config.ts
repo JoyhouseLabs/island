@@ -28,6 +28,9 @@ export interface Config {
   production: boolean;
   devAuth: boolean;
   joyhouseOAuth?: { origin: string; clientId: string } | null;
+  /** Signing up and logging in with an email address and a password; null
+   *  unless EMAIL_AUTH_ENABLED is "true". */
+  emailAuth: EmailAuthConfig | null;
   port: number;
   host: string;
   websiteId: string;
@@ -73,6 +76,7 @@ export function loadConfig(): Config {
       throw new Error("JOYHOUSE_AUTH_ORIGIN must be an HTTPS origin (loopback HTTP allowed only in development)");
     joyhouseOAuth = { origin: authUrl.origin, clientId };
   }
+  const emailAuth = loadEmailAuth();
   const listed = (value: string | undefined) =>
     (value ?? "")
       .split(",")
@@ -115,6 +119,7 @@ export function loadConfig(): Config {
     production,
     devAuth: !production && process.env.DEV_AUTH_ENABLED === "true",
     joyhouseOAuth,
+    emailAuth,
     port: Number(process.env.PORT ?? 3001),
     host: process.env.HOST ?? "127.0.0.1",
     websiteId: process.env.WECHAT_WEBSITE_APP_ID ?? "",
@@ -164,6 +169,78 @@ export function loadConfig(): Config {
       .map((s) => s.trim())
       .filter(Boolean),
     adminOrigins,
+  };
+}
+/** Signing up and logging in with an email address and a password, which
+ *  needs no WeChat. Off until EMAIL_AUTH_ENABLED is "true". A mail server is
+ *  optional: with one, an address is confirmed by mail and a forgotten
+ *  password is reset by mail; without one, neither, and nothing is ever sent. */
+export interface EmailAuthConfig {
+  /** The mail server as the mailer takes it: smtps:// connects over TLS from
+   *  the start, smtp:// to another machine must offer STARTTLS, and smtp:// to
+   *  this machine may stay in clear text. Null when there is none. */
+  smtp: {
+    host: string;
+    port: number;
+    secure: boolean;
+    requireTLS: boolean;
+    auth: { user: string; pass: string } | undefined;
+  } | null;
+  /** The sender, as `"心灵家园 <no-reply@example.com>"`; empty without a mail server. */
+  from: string;
+}
+function loadEmailAuth(): EmailAuthConfig | null {
+  if (process.env.EMAIL_AUTH_ENABLED !== "true") return null;
+  const from = process.env.EMAIL_FROM?.trim() ?? "",
+    raw = process.env.SMTP_URL?.trim();
+  if (!raw) {
+    if (from)
+      throw new Error(
+        "EMAIL_FROM is set but SMTP_URL is not, so nothing could be sent from it.",
+      );
+    return { smtp: null, from: "" };
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(
+      "SMTP_URL must be a URL such as smtp://user:pass@smtp.example.com:465",
+    );
+  }
+  if (
+    !["smtp:", "smtps:"].includes(url.protocol) ||
+    !url.port ||
+    (url.pathname !== "" && url.pathname !== "/") ||
+    url.search ||
+    url.hash
+  )
+    throw new Error(
+      "SMTP_URL must be smtp:// or smtps:// with an explicit port, such as smtp://user:pass@smtp.example.com:465",
+    );
+  if (!from)
+    throw new Error(
+      "EMAIL_FROM is required when SMTP_URL is set: the address the mail comes from.",
+    );
+  if (!/<[^\s<>@]+@[^\s<>@]+>$/.test(from))
+    throw new Error(
+      'EMAIL_FROM must end with an address in angle brackets, such as "心灵家园 <no-reply@example.com>"',
+    );
+  // A mail server on another machine is reached over TLS only: smtps:// from
+  // the start, or smtp:// with STARTTLS required. In clear text, only a local
+  // one, such as a relay on the same host.
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const user = decodeURIComponent(url.username),
+    pass = decodeURIComponent(url.password);
+  return {
+    smtp: {
+      host: url.hostname,
+      port: Number(url.port),
+      secure: url.protocol === "smtps:",
+      requireTLS: url.protocol === "smtp:" && !local,
+      auth: user ? { user, pass } : undefined,
+    },
+    from,
   };
 }
 export const CONFIG = Symbol("CONFIG");

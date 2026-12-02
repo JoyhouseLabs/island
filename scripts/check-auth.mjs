@@ -29,6 +29,12 @@ const PUBLIC_HANDLERS = new Set([
   "auth/auth.ts:callback", // WeChat OAuth callback (state/cookie checked inside)
   "auth/joyhouse-auth.ts:start", // central OAuth PKCE start
   "auth/joyhouse-auth.ts:callback", // central OAuth PKCE callback
+  "auth/email-auth.ts:register", // email sign-up: only a new account, rate-limited per address
+  "auth/email-auth.ts:login", // email login: one refusal for unknown address and wrong password, rate-limited
+  "auth/email-auth.ts:forgot", // mails a reset link; answers the same whether or not the address is registered
+  "auth/email-auth.ts:resetForm", // the reset page, for a reset link not yet spent
+  "auth/email-auth.ts:reset", // spends one reset link
+  "auth/email-auth.ts:verify", // spends one confirmation link
   "worlds/building.ts:read", // public room snapshot by share token (checked in service)
   "content/content.ts:asset", // published content assets
   "payments/credits.ts:options", // static recharge SKUs
