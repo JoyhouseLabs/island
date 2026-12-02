@@ -8,18 +8,31 @@ import { ApiError } from "./errors.js";
  *  local/dev; a multi-instance deploy would move this to Redis. */
 export class SlidingWindow {
   private hits = new Map<string, number[]>();
+  /** The uses of `key` inside the window, having dropped the older ones. */
+  private recent(key: string, windowMs: number) {
+    const now = Date.now();
+    const list = (this.hits.get(key) ?? []).filter((t) => now - t < windowMs);
+    this.hits.set(key, list);
+    return list;
+  }
+  /** Whether `key` may be used once more, counting nothing. */
+  peek(key: string, limit: number, windowMs: number): boolean {
+    return this.recent(key, windowMs).length < limit;
+  }
+  /** Count one use of `key`. For a limit on failures, look with `peek`
+   *  first and record only what failed. */
+  record(key: string) {
+    const list = this.hits.get(key) ?? [];
+    list.push(Date.now());
+    this.hits.set(key, list);
+  }
   allow(key: string, limit: number, windowMs: number): boolean {
     const now = Date.now();
     if (this.hits.size > 1000)
       for (const [k, list] of this.hits)
         if (list.every((t) => now - t >= windowMs)) this.hits.delete(k);
-    const list = (this.hits.get(key) ?? []).filter((t) => now - t < windowMs);
-    if (list.length >= limit) {
-      this.hits.set(key, list);
-      return false;
-    }
-    list.push(now);
-    this.hits.set(key, list);
+    if (!this.peek(key, limit, windowMs)) return false;
+    this.record(key);
     return true;
   }
 }

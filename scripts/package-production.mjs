@@ -11,7 +11,7 @@ run('pnpm',['--filter','@island/api','deploy','--legacy','--prod',join(root,'app
 await mkdir(join(root,'scripts'),{recursive:true});
 await mkdir(join(root,'packages/database'),{recursive:true});
 await cp('packages/database/migrations',join(root,'packages/database/migrations'),{recursive:true});
-for(const name of ['migrate.mjs','grant-admin.mjs','activate-production.sh','activate-full-production.sh','activate-credit-production.sh','configure-credit-payment.py','reconcile-credits.mjs'])await cp(`scripts/${name}`,join(root,'scripts',name));
+for(const name of ['migrate.mjs','grant-admin.mjs','activate-production.sh','activate-full-production.sh','activate-credit-production.sh','configure-credit-payment.py','reconcile-credits.mjs','set-password.mjs','publish-starter-study.mjs'])await cp(`scripts/${name}`,join(root,'scripts',name));
 await cp('infra/systemd',join(root,'infra/systemd'),{recursive:true});
 await mkdir(join(root,'infra/nginx'),{recursive:true});
 await cp('infra/nginx/app.joyhouse.chat.conf',join(root,'infra/nginx/app.joyhouse.chat.conf'));

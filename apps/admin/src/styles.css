@@ -99,6 +99,16 @@ summary:focus-visible {
 .login-card small {
   color: var(--muted);
 }
+/* One way of signing in on the login card: the development account, or the
+   email address and password. */
+.login-choice {
+  display: grid;
+  gap: 10px;
+}
+.login-email {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
 
 /* ------------------------------------------------------------------ */
 /* 4. Shell and sidebar                                                */

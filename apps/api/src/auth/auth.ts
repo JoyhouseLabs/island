@@ -17,10 +17,38 @@ import { Database } from "../core/database.js";
 import { ApiError } from "../core/errors.js";
 import { SlidingWindow } from "../core/llm.js";
 import { PresenceHub } from "../core/presence.js";
+import type { PoolClient } from "@island/database";
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const cookieName = "island_session";
 const guestCookie = "island_guest";
+/** One transaction at a time may link an identity to a user, so that two
+ *  first arrivals of the same account cannot both create a user. */
+const identityLock =
+  "SELECT pg_advisory_xact_lock(hashtext('island-identity-link'))";
+/** The session a request carries, if any: the raw token of its cookie. */
+export const sessionToken = (req: FastifyRequest) => {
+  const token = req.cookies[cookieName];
+  return typeof token === "string" && token ? token : undefined;
+};
+/** A user as their own session tells them: an email account is shown its own
+ *  address, and no other kind of account has one. */
+const sessionUser = (row: {
+  id: string;
+  name: string;
+  role: "user" | "admin";
+  provider: User["provider"];
+  email?: string | null;
+  verified_at?: Date | null;
+}): User => ({
+  id: row.id,
+  name: row.name,
+  role: row.role,
+  provider: row.provider,
+  ...(row.email
+    ? { email: { address: row.email, verified: !!row.verified_at } }
+    : {}),
+});
 @Injectable()
 export class AuthService {
   constructor(
@@ -32,12 +60,12 @@ export class AuthService {
     if (!token)
       throw new ApiError(401, "UNAUTHENTICATED", "请先登录，再同步你的家园。");
     const { rows } = await this.db.pool.query(
-      "SELECT u.id,u.name,u.role,s.provider FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()",
+      "SELECT u.id,u.name,u.role,s.provider,ea.email,ea.verified_at FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN email_accounts ea ON ea.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()",
       [hash(token)],
     );
     if (!rows[0])
       throw new ApiError(401, "SESSION_EXPIRED", "登录已过期，请重新登录。");
-    return rows[0] as User;
+    return sessionUser(rows[0]);
   }
   async issue(
     user: User,
@@ -115,9 +143,7 @@ export class AuthService {
     displayName?: string,
   ): Promise<User> {
     return this.db.transaction(async (c) => {
-      await c.query(
-        "SELECT pg_advisory_xact_lock(hashtext('island-identity-link'))",
-      );
+      await c.query(identityLock);
       const existing = (
         await c.query(
           "SELECT user_id FROM auth_identities WHERE provider=$1 AND app_id=$2 AND subject=$3",
@@ -163,6 +189,38 @@ export class AuthService {
       return { ...user, provider } as User;
     });
   }
+  /** A user for an identity that must be new, created inside the caller's
+   *  transaction so that whatever else the account needs is written with it,
+   *  or not at all. Takes the same lock as `resolve`, so it cannot race with
+   *  another first registration of the same account. */
+  async insertIdentity(
+    c: PoolClient,
+    provider: "wechat" | "joyhouse" | "email",
+    appId: string,
+    subject: string,
+    name: string,
+  ): Promise<string> {
+    await c.query(identityLock);
+    const existing = (
+      await c.query(
+        "SELECT user_id FROM auth_identities WHERE provider=$1 AND app_id=$2 AND subject=$3",
+        [provider, appId, subject],
+      )
+    ).rows[0];
+    if (existing)
+      throw new ApiError(
+        409,
+        "IDENTITY_TAKEN",
+        "这个账号已经注册过，请直接登录。",
+      );
+    const userId = randomUUID();
+    await c.query("INSERT INTO users(id,name) VALUES($1,$2)", [userId, name]);
+    await c.query(
+      "INSERT INTO auth_identities(id,user_id,provider,app_id,subject) VALUES($1,$2,$3,$4,$5)",
+      [randomUUID(), userId, provider, appId, subject],
+    );
+    return userId;
+  }
 }
 @Controller("auth")
 export class AuthController {
@@ -178,6 +236,8 @@ export class AuthController {
       guest: true,
       website: !!(c.websiteId && c.websiteSecret),
       h5: !!(c.h5Id && c.h5Secret),
+      email: !!c.emailAuth,
+      emailReset: !!c.emailAuth?.smtp,
       storage: "postgresql",
     };
   }

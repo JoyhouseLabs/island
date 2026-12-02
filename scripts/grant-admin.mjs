@@ -2,9 +2,9 @@
  * 给已经存在的用户授予管理员。生产环境没有开发登录，不能靠
  * ADMIN_DEV_SUBJECTS 获得权限。
  *
- *   node --env-file=.env scripts/grant-admin.mjs <用户名或用户 id>
+ *   node --env-file=.env scripts/grant-admin.mjs <用户名、邮箱或用户 id>
  *
- * 访客身份不能被授予。操作写入 admin_audit。
+ * 邮箱账号按注册的邮箱查找。访客身份不能被授予。操作写入 admin_audit。
  */
 import { userInfo } from "node:os";
 import pg from "pg";
@@ -13,7 +13,7 @@ const url = process.env.DATABASE_URL;
 const who = process.argv[2];
 if (!url) throw new Error("需要 DATABASE_URL。");
 if (!who) {
-  console.error("用法: node --env-file=.env scripts/grant-admin.mjs <用户名或用户 id>");
+  console.error("用法: node --env-file=.env scripts/grant-admin.mjs <用户名、邮箱或用户 id>");
   process.exit(1);
 }
 
@@ -30,6 +30,7 @@ try {
      FROM users u
      LEFT JOIN auth_identities i ON i.user_id = u.id
      WHERE u.name = $1 OR u.id::text = $1
+       OR EXISTS (SELECT 1 FROM email_accounts e WHERE e.user_id = u.id AND e.email = lower($1))
      GROUP BY u.id`,
     [who],
   );
