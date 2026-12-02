@@ -208,7 +208,7 @@ before(async () => {
   http = app.getHttpAdapter().getInstance();
   // The console's own administrator, for every test of the console.
   adminCookie = await adminNamed("study_admin");
-  const { LlmService } = await import("../dist/llm.js");
+  const { LlmService } = await import("../dist/core/llm.js");
   llm = app.get(LlmService);
   savedCompletion = llm.completion;
   // No model unless a test asks for one: the island's routes never call it.
@@ -217,7 +217,7 @@ before(async () => {
     lastPrompts = { system: options.messages[0].content, user: JSON.parse(options.messages[1].content) };
     return modelReply;
   };
-  const rules = await import("../dist/study-rules.js");
+  const rules = await import("../dist/learning/study/rules.js");
   await checkFixtures(rules);
   // Every fixture under its own id, so other suites' rows are left alone.
   for (const [key, draft] of Object.entries(drafts))
@@ -419,7 +419,7 @@ test("a right answer is judged right, and writes one right answer to the journal
   const q = found[0];
   // The right option is worked out from the stored question, not guessed:
   // the test finds it the way the server does.
-  const rules = await import("../dist/study-rules.js");
+  const rules = await import("../dist/learning/study/rules.js");
   const contracts = await import("../../../open/packages/contracts/dist/index.js");
   const row = (await pool.query("SELECT item FROM study_offers WHERE id=$1", [q.offerId])).rows[0];
   const key = contracts.studyPresent(row.item, () => 0).key;
@@ -1009,9 +1009,9 @@ test("what the model is told asks for questions the rules would take", async () 
   // that passes. The first real run against a model came back with five good
   // classic questions, each turned away: the prompt's sketch had shown two
   // wrong options where four options need three.
-  const { studyPrompts, readReply } = await import("../dist/study-generate.js");
+  const { studyPrompts, readReply } = await import("../dist/learning/study/prompts.js");
   const { studyItemSchema } = await import("../../../open/packages/contracts/dist/index.js");
-  const rules = await import("../dist/study-rules.js");
+  const rules = await import("../dist/learning/study/rules.js");
   for (const kind of ["arithmetic", "recite", "shape"]) {
     const [system, user] = studyPrompts(kind, "easy", "随便", 3);
     // Every object in the prompt that is shaped like a question is one that

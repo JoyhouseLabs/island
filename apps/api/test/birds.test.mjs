@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 import { createApplication } from "../dist/app.js";
-import { PresenceHub } from "../dist/presence.js";
-import { BirdService } from "../dist/bird-play.js";
+import { PresenceHub } from "../dist/core/presence.js";
+import { BirdService } from "../dist/residents/bird-play.js";
 
 process.env.BIRDS_ENABLED = "true";
 const databaseUrl = process.env.TEST_DATABASE_URL;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { StarlightService } from "../dist/starlight-play.js";
+import { StarlightService } from "../dist/residents/starlight-play.js";
 import { emptyStarlight } from "../../../open/packages/world-core/dist/index.js";
 
 // Transaction model fixture. Exercises service ordering/replay/rollback; does not

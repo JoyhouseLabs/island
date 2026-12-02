@@ -4,13 +4,13 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 import { createApplication } from "../dist/app.js";
-import { LlmService } from "../dist/llm.js";
-import { societyBlocked } from "../dist/society.js";
+import { LlmService } from "../dist/core/llm.js";
+import { societyBlocked } from "../dist/residents/society.js";
 import {
   curatedTopics,
   curatedTurns,
   discussionTopics,
-} from "../dist/society-curated.js";
+} from "../dist/residents/society-curated.js";
 import {
   SOCIETY_LEAD_MS,
   societyCast,

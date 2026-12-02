@@ -1,9 +1,9 @@
 // Reconcile pending WeChat orders using the configured API and the same signed
 // query/atomic crediting path as callbacks. Does not grant synthetic credit.
 import { createApplication } from "../apps/api/dist/app.js";
-import { CreditsService } from "../apps/api/dist/credits.js";
-import { Database } from "../apps/api/dist/database.js";
-import { loadConfig } from "../apps/api/dist/config.js";
+import { CreditsService } from "../apps/api/dist/payments/credits.js";
+import { Database } from "../apps/api/dist/core/database.js";
+import { loadConfig } from "../apps/api/dist/core/config.js";
 const config = loadConfig();
 if (!config.wechatPay)
   throw new Error("WECHAT_PAY_ENABLED and merchant configuration are required");

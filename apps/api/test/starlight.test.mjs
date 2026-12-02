@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
 import { createApplication } from "../dist/app.js";
-import { PresenceHub } from "../dist/presence.js";
+import { PresenceHub } from "../dist/core/presence.js";
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith("_test"))
   throw Error("Explicit _test database required");
