@@ -28,13 +28,13 @@ import {
   type SocietyState,
   type SocietyTurn,
 } from "@island/contracts";
-import { residents } from "@island/world-core";
+import { caughtResidentNames, readBirdPlay, residents } from "@island/world-core";
 import { AdminService } from "../content/admin.js";
 import { AgentRuntime } from "./agents/runtime.js";
 import { AuthService } from "../auth/auth.js";
 import { Database } from "../core/database.js";
 import { ApiError, uuid } from "../core/errors.js";
-import { requireFeature } from "../core/features.js";
+import { featuresEnabled, requireFeature } from "../core/features.js";
 import { LlmService, SlidingWindow } from "../core/llm.js";
 import { curatedTopics, curatedTurns, discussionTopics } from "./society-curated.js";
 import { WorldsService } from "../worlds/worlds.js";
@@ -410,10 +410,13 @@ export class SocietyService {
     );
     const recentTopics = (rows as { topic: string }[]).map((r) => r.topic);
     const last = JSON.stringify(rows[0]?.participants ?? []);
-    // A resident switched off in the admin console sits discussions out.
+    // A resident switched off in the admin console sits discussions out, and
+    // so does one the owner has caught with a ball: it walks with the player
+    // then, not around its home, and rejoins the others once let go.
+    const away = new Set(await this.caught(owner));
     const cast = (
       await Promise.all(
-        societyCast[SCENE]!.map(async (name) => ({
+        societyCast[SCENE]!.filter((name) => !away.has(name)).map(async (name) => ({
           name,
           on: (await this.agents.config(`resident:${name}`)).enabled,
         })),
@@ -443,6 +446,25 @@ export class SocietyService {
       places = elsewhere.length ? elsewhere : near;
     const spot = places[Math.floor(Math.random() * places.length)]!.id;
     return { topic, participants, spot, seed: randomUUID(), recentTopics };
+  }
+
+  /** Named residents of the owner's main island that are caught: away with the player. */
+  private async caught(owner: string): Promise<string[]> {
+    // With catching switched off nobody is away, whatever an old record says.
+    if (!featuresEnabled().birds) return [];
+    const { rows } = await this.db.pool.query(
+      `SELECT b.state FROM bird_play b JOIN worlds w ON w.id=b.world_id
+       WHERE w.owner_id=$1 AND w.snapshot->>'scene'='island'`,
+      [owner],
+    );
+    return rows.flatMap((row) => {
+      try {
+        return caughtResidentNames(readBirdPlay(row.state));
+      } catch {
+        // A record that cannot be read keeps nobody from a discussion.
+        return [];
+      }
+    });
   }
 
   /** Whether a model call may be spent on this island right now. */

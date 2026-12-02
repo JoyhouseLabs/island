@@ -628,6 +628,69 @@ test("a resident switched off in the console sits discussions out", async () => 
   }
 });
 
+test("a resident caught with a ball sits discussions out until it is let go", async () => {
+  const prior = process.env.BIRDS_ENABLED;
+  process.env.BIRDS_ENABLED = "true";
+  try {
+    const me = await signedIn("soc_caught");
+    // Catching is recorded against the owner's main island, as it is for a player.
+    const isle = ok(
+      await call("POST", "/worlds", { name: "收服讨论测试岛", seed: 20261205 }, me.cookie),
+      201,
+    );
+    const caught = ["tuantuan", "gaogao", "fangfang", "sylveon"];
+    const names = ["团团", "高高", "方方", "仙子伊布"];
+    await pool.query(
+      "INSERT INTO bird_play(world_id,state) VALUES($1,$2)",
+      [
+        isle.id,
+        JSON.stringify({
+          version: 2,
+          revision: 4,
+          balls: 0,
+          caught,
+          throws: {},
+          escapedInRow: {},
+          restUntil: {},
+          giftDay: null,
+          history: [],
+        }),
+      ],
+    );
+    // Four of the five are away with the owner: there is nobody to meet, and no model call is spent.
+    ok(await society(me.cookie));
+    const quiet = await until(me.cookie, (s) => !s.pending);
+    assert.equal(quiet.current, null);
+    assert.equal((await attempts(me.id)).length, 0);
+    // One let go: the two still living on the island meet, and nobody else.
+    await pool.query(
+      "UPDATE bird_play SET state = jsonb_set(state, '{caught}', $2::jsonb) WHERE world_id=$1",
+      [isle.id, JSON.stringify(["tuantuan", "gaogao", "sylveon"])],
+    );
+    const on = await until(me.cookie, (s) => s.current);
+    assert.ok(on?.current, "a discussion should appear");
+    assert.deepEqual([...on.current.participants].sort(), ["方方", "水伊布"].sort());
+    assert.deepEqual(
+      prompt.user["角色"].map((r) => r["名字"]).sort(),
+      ["方方", "水伊布"].sort(),
+    );
+    // With catching switched off, an old record keeps nobody at home.
+    process.env.BIRDS_ENABLED = "false";
+    await pool.query(
+      "UPDATE bird_play SET state = jsonb_set(state, '{caught}', $2::jsonb) WHERE world_id=$1",
+      [isle.id, JSON.stringify(caught)],
+    );
+    await endAll(me.id, "5 minutes");
+    const back = await until(me.cookie, (s) => s.current && s.current.id !== on.current.id);
+    assert.ok(back?.current, "the island meets again");
+    // 团团、高高、方方、仙子伊布 are the ones the record names.
+    assert.ok(back.current.participants.some((name) => names.includes(name)));
+  } finally {
+    if (prior === undefined) delete process.env.BIRDS_ENABLED;
+    else process.env.BIRDS_ENABLED = prior;
+  }
+});
+
 test("hand-written lines cover the whole cast and always form a valid exchange", () => {
   assert.equal(new Set(discussionTopics).size, discussionTopics.length);
   for (const { topic, lines } of curatedTopics) {

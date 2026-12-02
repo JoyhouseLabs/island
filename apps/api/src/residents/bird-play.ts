@@ -13,7 +13,6 @@ import {
 import { createHash, randomInt } from "node:crypto";
 import type { FastifyRequest } from "fastify";
 import {
-  birdPlaySchema,
   birdRequestSchema,
   type BirdResponse,
   type WorldSnapshot,
@@ -23,7 +22,9 @@ import {
   birdGiftReady,
   birdInRange,
   BirdRuleError,
+  catchTarget,
   emptyBirdPlay,
+  readBirdPlay,
 } from "@island/world-core";
 import { AuthService } from "../auth/auth.js";
 import { Database } from "../core/database.js";
@@ -32,8 +33,12 @@ import { requireFeature } from "../core/features.js";
 import { SlidingWindow } from "../core/llm.js";
 import { PresenceHub } from "../core/presence.js";
 
-/** Catching the two wild birds on an owner's main island. Every catch is
- *  decided here and written once; the client only asks and shows the result. */
+/**
+ * Catching the island's animals on an owner's main island — the two wild
+ * birds and every other named resident — and letting them go again. Every
+ * throw is decided here and written once; the client only asks and shows the
+ * result. The module kept its name from when there were only the two birds.
+ */
 @Injectable()
 export class BirdService {
   private hits = new SlidingWindow();
@@ -62,13 +67,14 @@ export class BirdService {
       (row.owner_id !== user &&
         (!token || row.sharing !== "link" || row.share_token !== token))
     )
-      throw new ApiError(404, "BIRDS_NOT_FOUND", "这座岛上的鸟儿暂时不在。");
+      throw new ApiError(404, "BIRDS_NOT_FOUND", "这座岛上的伙伴暂时不在。");
     const now = Date.now();
-    const state = row.state
-      ? birdPlaySchema.parse(row.state)
-      : emptyBirdPlay();
+    const state = row.state ? readBirdPlay(row.state) : emptyBirdPlay();
     // Balls, catches and the log are the same for everyone in the room; only
-    // the owner is offered the free ball of the day.
+    // the owner is offered the free ball of the day. A record written in the
+    // older shape (two birds only) is read as the current one; it is stored
+    // in that shape at its next change.
+
     return {
       state,
       serverTime: now,
@@ -103,9 +109,7 @@ export class BirdService {
           [id],
         )
       ).rows[0];
-      const current = row
-        ? birdPlaySchema.parse(row.state)
-        : emptyBirdPlay();
+      const current = row ? readBirdPlay(row.state) : emptyBirdPlay();
       const receipt = (
         await c.query(
           "SELECT request_hash,message,outcome FROM bird_actions WHERE world_id=$1 AND action_id=$2",
@@ -130,12 +134,19 @@ export class BirdService {
         };
       }
       // A ball may only be thrown from where the owner's walking avatar
-      // really stands, not from coordinates typed into a request.
+      // really stands, not from coordinates typed into a request. For a wild
+      // bird that is its perch or its meadow; for any other resident the
+      // whole area around its home that it may have wandered to — the server
+      // knows where homes are, not where each animal is this second. Letting
+      // one go needs no more than being the owner.
       if (request.action.op === "throw") {
-        const bird = request.action.bird;
+        const target = request.action.target;
+        // Well-formed, but nobody stands for it: said before "go closer", which would be no advice.
+        if (!catchTarget(target))
+          throw new ApiError(409, "BIRD_UNKNOWN", "岛上没有这位伙伴。");
         if (
           !this.presence.hasPlayerWhere(id, "island", user, (point) =>
-            birdInRange(bird, point),
+            birdInRange(target, point),
           )
         )
           throw new ApiError(
