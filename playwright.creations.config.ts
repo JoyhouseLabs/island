@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: /creations\.spec\.ts$/,
+  testMatch: /(?:creations|island-experience)\.spec\.ts$/,
   timeout: 120000,
   workers: 1,
   use: {
@@ -16,6 +16,7 @@ export default defineConfig({
   webServer: [
     {
       command: "node --env-file-if-exists=.env scripts/creations-test-server.mjs",
+      env: { STUDY_ENABLED: "true", LEARNING_ENABLED: "true", BIRDS_ENABLED: "true" },
       url: "http://127.0.0.1:3196/api/health",
       reuseExistingServer: false,
     },

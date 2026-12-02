@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { openCreationWorkshop } from "./creation-helpers";
 import {
   creationPlacementError,
   groundHeight,
@@ -65,7 +66,7 @@ for (const mobile of [false, true])
     page.on("pageerror", (e) => errors.push(e.message));
     await login(page);
     await page.goto("/island?buildingCheck=1");
-    await page.getByRole("button", { name: "物品工坊", exact: true }).click();
+    await openCreationWorkshop(page);
     const dialog = page.getByRole("dialog", { name: "物品工坊", exact: true });
     // User-facing templates create fully editable, validated definitions.
     for (const [kind, name] of [
@@ -159,7 +160,7 @@ for (const mobile of [false, true])
     w = await save.json();
     await page.goto("/island?buildingCheck=1");
     await expect(
-      page.getByRole("button", { name: "物品工坊", exact: true }),
+      page.getByRole("navigation", { name: "全场景主菜单" }),
     ).toBeVisible();
     const chair = placements.find((f) => f.blueprint.name === "我的小椅子"),
       table = placements.find((f) => f.blueprint.name === "我的小桌子");
