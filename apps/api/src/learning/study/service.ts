@@ -21,10 +21,12 @@ import {
   studyResultSchema,
   studySubmitSchema,
   STUDY_RULES,
+  arithmeticResult,
   type StudyAnswer,
   type StudyItem,
   type StudyOffer,
   type StudyResult,
+  type StudyUnavailable,
 } from "@island/contracts";
 import { starterTasks, type TaskDef } from "@island/world-core";
 import { AuthService } from "../../auth/auth.js";
@@ -38,6 +40,8 @@ import {
   studyGreeting,
   studyIsCorrect,
   studyRemark,
+  studyRefusal,
+  studySideCount,
   type StudyPack,
 } from "./rules.js";
 
@@ -85,7 +89,7 @@ export function packsFrom(rows: PackRow[]): StudyPack[] {
   return packs;
 }
 
-type RecentRow = { animal_id: string; item: unknown; created_at: Date };
+type RecentRow = { item: unknown; retry_at: Date | null };
 
 @Injectable()
 export class StudyService {
@@ -112,14 +116,14 @@ export class StudyService {
     req: FastifyRequest,
     world: string | undefined,
     body: unknown,
-  ): Promise<StudyOffer | null> {
+  ): Promise<StudyOffer | StudyUnavailable | null> {
     const user = await this.asker(req);
     if (!this.offerHits.allow(`study:${user.id}`, OFFER_LIMIT.count, OFFER_LIMIT.windowMs))
       throw new ApiError(429, "STUDY_BUSY", "伙伴们还在想下一道题，稍等一下。");
     const parsed = studyOfferRequestSchema.safeParse(body);
     if (!parsed.success)
       throw new ApiError(400, "STUDY_REQUEST", "出题请求的格式不正确。");
-    const { animalId, species } = parsed.data;
+    const { animalId, species, intent } = parsed.data;
     if (world) {
       const { rows } = await this.db.pool.query(
         "SELECT 1 FROM worlds WHERE id=$1 AND owner_id=$2",
@@ -130,52 +134,52 @@ export class StudyService {
       // somebody else's world id exists.
       if (!rows.length) return null;
     }
-    const recent = (
-      await this.db.pool.query(
-        `SELECT animal_id, item, created_at FROM study_offers
-         WHERE user_id=$1 AND created_at > $2
-         ORDER BY created_at DESC LIMIT 200`,
-        [user.id, new Date(Date.now() - LOOKBACK_MS)],
-      )
-    ).rows as RecentRow[];
-    // The same animal does not ask twice close together, however often it
-    // is patted. The clock is the database's own, as it wrote the rows.
-    const cooled = recent.some(
-      (o) =>
-        o.animal_id === animalId &&
-        Date.now() - new Date(o.created_at).getTime() < STUDY_RULES.cooldownMs,
-    );
-    if (cooled) return null;
-    // Every question asked inside the no-repeat window, by what it is: one
-    // of them is not asked again whichever theme it sits in.
-    const asked = recent.map((o) => o.item);
-    const { rows } = await this.db.pool.query(
-      `SELECT t.id, v.definition FROM study_themes t
-       JOIN study_versions v ON v.theme_id=t.id AND v.version=t.latest_version
-       WHERE t.status='published'`,
-    );
-    const chosen = chooseQuestion(packsFrom(rows as PackRow[]), species, asked);
-    if (!chosen) return null;
-    const presented = studyPresent(chosen.item);
-    const offerId = randomUUID();
-    await this.db.pool.query(
-      `INSERT INTO study_offers(id,user_id,theme_id,animal_id,species,item,options)
-       VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb)`,
-      [
+    return this.db.transaction(async (c) => {
+      // Another request from this account must see this offer before choosing.
+      await c.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [`study:${user.id}`]);
+      const recent = (
+        await c.query(
+          `SELECT item,
+                  CASE WHEN animal_id=$2
+                    AND created_at > statement_timestamp() - $3 * interval '1 millisecond'
+                    THEN created_at + $3 * interval '1 millisecond' END AS retry_at
+           FROM study_offers
+           WHERE user_id=$1 AND created_at > statement_timestamp() - $4 * interval '1 millisecond'
+           ORDER BY created_at DESC`,
+          [user.id, animalId, STUDY_RULES.cooldownMs, LOOKBACK_MS],
+        )
+      ).rows as RecentRow[];
+      const retryAt = recent.find((offer) => offer.retry_at)?.retry_at;
+      if (retryAt)
+        return intent === "practice" ? { reason: "cooldown", retryAt: retryAt.getTime() } : null;
+      const { rows } = await c.query(
+        `SELECT t.id, v.definition FROM study_themes t
+         JOIN study_versions v ON v.theme_id=t.id AND v.version=t.latest_version
+         WHERE t.status='published'`,
+      );
+      const chosen = chooseQuestion(packsFrom(rows as PackRow[]), species, recent.map((offer) => offer.item));
+      if (!chosen) return intent === "practice" ? { reason: "empty" } : null;
+      const presented = studyPresent(chosen.item);
+      const offerId = randomUUID();
+      const { rows: inserted } = await c.query<{ created_at: Date }>(
+        `INSERT INTO study_offers(id,user_id,theme_id,animal_id,species,item,options,created_at)
+         VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,statement_timestamp()) RETURNING created_at`,
+        [
+          offerId,
+          user.id,
+          chosen.pack.id,
+          animalId,
+          species,
+          JSON.stringify(chosen.item),
+          JSON.stringify(presented.shown.options),
+        ],
+      );
+      return studyOfferSchema.parse({
         offerId,
-        user.id,
-        chosen.pack.id,
-        animalId,
-        species,
-        JSON.stringify(chosen.item),
-        JSON.stringify(presented.shown.options),
-      ],
-    );
-    return studyOfferSchema.parse({
-      offerId,
-      greeting: studyGreeting(),
-      question: presented.shown,
-      expiresAt: Date.now() + STUDY_RULES.expiresS * 1000,
+        greeting: studyGreeting(),
+        question: presented.shown,
+        expiresAt: inserted[0]!.created_at.getTime() + STUDY_RULES.expiresS * 1000,
+      });
     });
   }
 
@@ -217,26 +221,31 @@ export class StudyService {
       await this.inventory.lockJournal(c, user);
       const row = (
         await c.query(
-          "SELECT id, item, options, created_at, answered_at FROM study_offers WHERE id=$1 AND user_id=$2 FOR UPDATE",
-          [uuid(offerId), user],
+          `SELECT id, item, options, answered_at,
+                  created_at + $3 * interval '1 second' < statement_timestamp() AS expired
+           FROM study_offers WHERE id=$1 AND user_id=$2 FOR UPDATE`,
+          [uuid(offerId), user, STUDY_RULES.expiresS],
         )
       ).rows[0] as
-        | { id: string; item: StudyItem; options: StudyAnswer[]; created_at: Date; answered_at: Date | null }
+        | { id: string; item: StudyItem; options: StudyAnswer[]; expired: boolean; answered_at: Date | null }
         | undefined;
       if (!row) throw new ApiError(404, "STUDY_NO_QUESTION", "这道题已经不在了。");
       if (row.answered_at)
         throw new ApiError(409, "STUDY_ANSWERED", "这道题已经答过啦。");
-      // The right option is worked out again from the question as stored,
-      // not read from a column: there is no stored answer to tamper with.
-      const key = studyPresent(row.item, () => 0).key;
+      // Recheck the stored question against the source text or figure before accepting its key.
+      if (studyRefusal(row.item))
+        throw new ApiError(409, "STUDY_NO_QUESTION", "这道题暂时不能作答。");
+      const item = row.item;
+      const key =
+        item.kind === "arithmetic" ? arithmeticResult(item.op, item.a, item.b) :
+        item.kind === "shape" && item.ask !== "name" ? studySideCount(item.figure) :
+        studyPresent(item, () => 0).key;
       // Right only if the choice was one of the options it was given, and is
       // the right one, and arrived before the question went away. The
       // question was written with the database's clock, so it is the
       // database's clock that says whether it has gone.
       const offered = row.options.some((o) => studyIsCorrect(o, answer));
-      const late =
-        Date.now() - new Date(row.created_at).getTime() > STUDY_RULES.expiresS * 1000;
-      const correct = !late && offered && studyIsCorrect(key, answer);
+      const correct = !row.expired && offered && studyIsCorrect(key, answer);
       const completed = correct
         ? await this.inventory.recordEventIn(c, user, { type: CORRECT_EVENT })
         : [];
