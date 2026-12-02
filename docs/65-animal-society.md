@@ -17,7 +17,7 @@
 
 ## 怎么运作
 
-### 服务端（`apps/api/src/society.ts`、`society-curated.ts`）
+### 服务端（`apps/api/src/residents/society.ts`、`society-curated.ts`）
 
 - 新表 `society_discussions`（迁移 `0028_society_discussions.sql`），按岛主存每次讨论尝试：通过的有起止时间并播出；被拦截的模型回复保留原文和原因，只供管理台查看。写入和裁剪在同一个事务里，每岛保留最近 100 条。
 - 新表 `society_settings`（迁移 `0029_society_settings.sql`）：每座岛的暂停状态和最近一次继续的时间。

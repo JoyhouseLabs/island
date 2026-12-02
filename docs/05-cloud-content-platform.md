@@ -173,7 +173,7 @@ A 世界呈现负责场景加载和设备变体；B 生态负责内容定义与�
 - **数据**：`content_items` + `content_versions`（书籍/动物配置，草稿可改、发布版本不可变）、`asset_objects`（本地磁盘存储 + sha256 元数据，经 `/api/content/asset/:id` 以 ETag 流式下发；S3 替换时只需换存储层）。素材目录 `data/assets/`，上传白名单 GLB/音频/PNG/JPG/WebP（不含 SVG，防同源脚本）。
 - **管理台**：独立应用 `apps/admin`（127.0.0.1:5179，`pnpm dev:admin`），书籍/动物的草稿-发布-下架、素材上传与引用；`users.role` + `ADMIN_DEV_SUBJECTS` 控制权限，写接口全部走 zod 校验与来源白名单（`config.origins`）。
 - **游戏端动态加载**：`apps/web/src/contentStore.ts` 会话级拉取发布内容；书架并入管理台书目（失败回退内置），`ContentAnimals` 按场景渲染配置动物——内置物种复用完整 resident 行为，custom 走上传 GLB（`useGlbModel`）。
-- **LLM 统一化**：`apps/api/src/llm.ts` 是唯一 provider 客户端（OpenAI 兼容、SSE 流式中继、滑动窗限流、后台补全），书屋老师与动物伙伴共用；`/api/npc/chat` 以 (user_id, speaker_id) 维度保存对话（`npc_messages`）并定期压缩为滚动摘要（`npc_memories`），不同账号与同一伙伴的对话因此不同。动物对话入口为脚本问候 +「再多聊聊」深聊（`dialogue/NpcChat.tsx`）。
+- **LLM 统一化**：`apps/api/src/core/llm.ts` 是唯一 provider 客户端（OpenAI 兼容、SSE 流式中继、滑动窗限流、后台补全），书屋老师与动物伙伴共用；`/api/npc/chat` 以 (user_id, speaker_id) 维度保存对话（`npc_messages`）并定期压缩为滚动摘要（`npc_memories`），不同账号与同一伙伴的对话因此不同。动物对话入口为脚本问候 +「再多聊聊」深聊（`dialogue/NpcChat.tsx`）。
 - **场景包 v1（2026-10-18 第二批）**：`kind='place'` 的到访式秘境（`placeSchema`：地面形状/尺寸/颜色、天空与星空、素材库环境声、树/花/长椅/石头/灯/池塘道具、出口门拱）。管理台「场景」页配置发布；主岛左侧「更多小天地」列出已发布秘境，路由 `/place/:sceneId`。行走规格由 `apps/web/src/places/specs.ts` 按 `place-<id>` 键注册（`PlayerRig`/`Animal`/`CustomAnimal` 统一走 `specFor`）；动物可安放进秘境（`placement.scene='place-<id>'`），秘境环境声经 `/api/content/asset/:id` 循环播放。秘境为到访式：可漫步、互动、深聊，不承载编辑与云保存（world 存档 schema 未动，编辑能力待后续随 §7 的 sceneSnapshot 一起设计）。
 
 ## 13. 参考
