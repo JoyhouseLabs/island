@@ -18,6 +18,13 @@ const blank = (): Book => ({
   chapters: [{ id: "c1", title: "第一章", lines: [""] }],
 });
 
+/** A book that reads by PDF may be stored without `chapters`; its schema
+ *  fills in an empty list, and so does the console. */
+const withChapters = (book: Book): Book => ({
+  ...book,
+  chapters: book.chapters ?? [],
+});
+
 export default function Books() {
   const { id } = useParams();
   return id === undefined ? <BookList /> : <BookEditor id={id} />;
@@ -76,7 +83,7 @@ function BookList() {
                   <Link to={`/books/${item.id}`}>{item.definition.title}</Link>
                 </td>
                 <td className="mono">{item.id}</td>
-                <td>{item.definition.chapters.length}</td>
+                <td>{withChapters(item.definition).chapters.length}</td>
                 <td>
                   <StatusBadge item={item} />
                 </td>
@@ -116,7 +123,7 @@ function BookEditor({ id }: { id: string }) {
           return;
         }
         setItem(found);
-        setBook(found.definition);
+        setBook(withChapters(found.definition));
         setIsNew(false);
       })
       .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
