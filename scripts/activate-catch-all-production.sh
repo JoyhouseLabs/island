@@ -178,11 +178,6 @@ for (const [port, on, mail, origin] of sites) {
   assert.equal(features.study, true);
   assert.equal(status, 401);
   assert.match(headers.get("cache-control") ?? "", /no-store/);
-  // Catching is on, and its record is for the owner alone: an island nobody
-  // may read is "not here", and nothing of it is ever cached.
-  const birds = await fetch(base + "/birds/0f1e2d3c-4b5a-4968-8777-66554433aabb");
-  assert.equal(birds.status, 404);
-  assert.match(birds.headers.get("cache-control") ?? "", /no-store/);
   // The change of this release is in what /study/offer answers somebody
   // signed in, which only the owner's own account can show. What can be told
   // without an account: the route is there, and refuses nobody's session.
@@ -207,6 +202,14 @@ for (const [port, on, mail, origin] of sites) {
   assert.equal(probe.status, on === "true" ? 401 : 404);
   if (port === 3001) {
     for (const flag of ["birds", "society", "learning"]) assert.equal(features[flag], true);
+    // Catching is on in the game alone, and its record is for the owner: an
+    // island nobody may read is "not here", and nothing of it is ever cached.
+    const birds = await fetch(base + "/birds/0f1e2d3c-4b5a-4968-8777-66554433aabb");
+    assert.equal(birds.status, 404);
+    assert.match(birds.headers.get("cache-control") ?? "", /no-store/);
+  } else {
+    // The console's API does not carry the game's catching switch.
+    assert.equal(features.birds, false);
   }
 }
 JS
