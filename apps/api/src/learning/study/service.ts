@@ -89,7 +89,7 @@ export function packsFrom(rows: PackRow[]): StudyPack[] {
   return packs;
 }
 
-type RecentRow = { item: unknown; retry_at: Date | null };
+type RecentRow = { item: unknown; in_cooldown: boolean };
 
 @Injectable()
 export class StudyService {
@@ -111,7 +111,8 @@ export class StudyService {
   }
 
   /** A question for the child who just patted an animal, or null when none
-   *  comes of the pat. */
+   *  comes of the pat. Asked for (`intent: "practice"`), it is a question
+   *  at once — the cooldown is for pats — or why none came. */
   async offer(
     req: FastifyRequest,
     world: string | undefined,
@@ -140,18 +141,19 @@ export class StudyService {
       const recent = (
         await c.query(
           `SELECT item,
-                  CASE WHEN animal_id=$2
-                    AND created_at > statement_timestamp() - $3 * interval '1 millisecond'
-                    THEN created_at + $3 * interval '1 millisecond' END AS retry_at
+                  animal_id=$2
+                    AND created_at > statement_timestamp() - $3 * interval '1 millisecond' AS in_cooldown
            FROM study_offers
            WHERE user_id=$1 AND created_at > statement_timestamp() - $4 * interval '1 millisecond'
            ORDER BY created_at DESC`,
           [user.id, animalId, STUDY_RULES.cooldownMs, LOOKBACK_MS],
         )
       ).rows as RecentRow[];
-      const retryAt = recent.find((offer) => offer.retry_at)?.retry_at;
-      if (retryAt)
-        return intent === "practice" ? { reason: "cooldown", retryAt: retryAt.getTime() } : null;
+      // The cooldown is for pats: an animal is not to keep asking a child who
+      // only came to pat it. A child who asks for a question — from the
+      // details card, or with "继续学习" under the last answer — is asked at
+      // once, whatever this animal asked a moment ago.
+      if (intent !== "practice" && recent.some((offer) => offer.in_cooldown)) return null;
       const { rows } = await c.query(
         `SELECT t.id, v.definition FROM study_themes t
          JOIN study_versions v ON v.theme_id=t.id AND v.version=t.latest_version
