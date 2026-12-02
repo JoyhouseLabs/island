@@ -354,25 +354,72 @@ test("a pack may say which species ask from it", async () => {
 
 test("the same animal does not ask twice within the cooldown, however often it is patted", async () => {
   const me = await signedIn("stu_cooldown");
-  const first = ok(await offer(me.cookie, { animalId: "island-same", species: "fox" }));
+  const pat = { animalId: "island-same", species: "fox" };
+  const first = ok(await offer(me.cookie, pat));
   assert.ok(first);
-  const practice = ok(await offer(me.cookie, { animalId: "island-same", species: "fox", intent: "practice" }));
-  assert.equal(practice.reason, "cooldown");
-  assert.ok(practice.retryAt > Date.now());
-  assert.ok(practice.retryAt <= Date.now() + 90_000);
-  for (let i = 0; i < 5; i++)
-    assert.equal(ok(await offer(me.cookie, { animalId: "island-same", species: "fox" })), null);
+  for (let i = 0; i < 5; i++) assert.equal(ok(await offer(me.cookie, pat)), null);
   // Another animal is asked meanwhile.
   assert.ok(ok(await offer(me.cookie, { animalId: "island-other", species: "fox" })));
   // An answered question does not lift the cooldown.
   ok(await answer(me.cookie, first.offerId, first.question.options[0]));
-  assert.equal(ok(await offer(me.cookie, { animalId: "island-same", species: "fox" })), null);
+  assert.equal(ok(await offer(me.cookie, pat)), null);
+  // A question asked for is not held back by it: the same animal, a moment later.
+  const asked = ok(await offer(me.cookie, { ...pat, intent: "practice" }));
+  assert.ok(asked && asked.offerId !== first.offerId, "asked for, and asked at once");
+  // And it is a question asked, as far as the next pat is concerned.
+  assert.equal(ok(await offer(me.cookie, pat)), null);
   // Once the cooldown has passed in the record, the animal asks again.
   await pool.query(
     "UPDATE study_offers SET created_at = now() - interval '10 minutes' WHERE user_id=$1 AND animal_id='island-same'",
     [me.id],
   );
-  assert.ok(ok(await offer(me.cookie, { animalId: "island-same", species: "fox" })));
+  assert.ok(ok(await offer(me.cookie, pat)));
+});
+
+test("a child who asks to go on is asked at once, question after question, until all were asked", async () => {
+  const me = await signedIn("stu_go_on");
+  const contracts = await import("../../../open/packages/contracts/dist/index.js");
+  const giraffe = { animalId: "island-giraffe", species: "fox", intent: "practice" };
+  // Leave only this file's themes asking, so every question there is to go on
+  // with is known (the starter themes a browser run leaves in the test
+  // database would also run the asks into the per-minute limit); each other
+  // theme is put back as it was after.
+  const others = (
+    await pool.query("SELECT id, status FROM study_themes WHERE id NOT LIKE 'fixture-%' AND status <> 'retired'")
+  ).rows;
+  await pool.query("UPDATE study_themes SET status='retired' WHERE id NOT LIKE 'fixture-%'");
+  try {
+    const onOffer = Object.values(drafts).reduce((n, draft) => n + draft.questions.length, 0);
+    // Each one asked for comes at once, from the same animal, is not one
+    // asked before in this run, and is judged and counted like any other.
+    for (let i = 1; i <= onOffer; i++) {
+      const q = ok(await offer(me.cookie, giraffe));
+      assert.ok(q, `question ${i} comes at once`);
+      const { item } = (await pool.query("SELECT item FROM study_offers WHERE id=$1", [q.offerId])).rows[0];
+      const earlier = await pool.query(
+        "SELECT count(*)::int AS n FROM study_offers WHERE user_id=$1 AND id<>$2 AND item=$3::jsonb",
+        [me.id, q.offerId, JSON.stringify(item)],
+      );
+      assert.equal(earlier.rows[0].n, 0, "not one asked before");
+      const result = ok(await answer(me.cookie, q.offerId, contracts.studyPresent(item, () => 0).key));
+      assert.equal(result.correct, true);
+      assert.equal(result.tally.answered, i);
+      assert.equal(result.tally.right, i);
+    }
+    // Every question was asked within the no-repeat window: nothing is left
+    // to go on with, and that is said rather than a question asked again.
+    assert.deepEqual(ok(await offer(me.cookie, giraffe)), { reason: "empty" });
+    // The cooldown, though, is still the rule for pats.
+    assert.equal(ok(await offer(me.cookie, { animalId: "island-giraffe", species: "fox" })), null);
+    // Once the questions are old enough, the same animal goes on again.
+    await pool.query("UPDATE study_offers SET created_at = now() - interval '10 minutes' WHERE user_id=$1", [
+      me.id,
+    ]);
+    assert.ok(ok(await offer(me.cookie, giraffe)), "asked again later");
+  } finally {
+    for (const t of others)
+      await pool.query("UPDATE study_themes SET status=$2 WHERE id=$1", [t.id, t.status]);
+  }
 });
 
 test("concurrent pats of the same animal share one offer cooldown", async () => {

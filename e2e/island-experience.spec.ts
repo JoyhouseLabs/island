@@ -39,39 +39,82 @@ async function openCreations(page: Page) {
   return bag;
 }
 
-test("the owner's animal card opens a real question and explains its cooldown", async ({
+/** Clicks something that asks the server for a question, and returns what
+ *  was asked with and what came back. */
+async function askFor(page: Page, click: () => Promise<void>) {
+  const waiting = page.waitForResponse((r) => r.url().includes("/api/study/offer"));
+  await click();
+  const response = await waiting;
+  return {
+    body: response.request().postDataJSON() as Record<string, unknown>,
+    question: (await response.json()) as { offerId?: string; reason?: string },
+  };
+}
+
+test("the owner's animal card opens a real question, and goes straight on to the next", async ({
   page,
 }) => {
   await signIn(page);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/island");
   const profile = await openGiraffe(page);
   await profile.getByRole("button", { name: "摸摸", exact: true }).click();
   await expect(profile.getByRole("status")).toContainText("收到了你的摸摸");
-  const response = page.waitForResponse((r) =>
-    r.url().includes("/api/study/offer"),
-  );
-  await profile.getByRole("button", { name: "学一学", exact: true }).click();
-  expect((await response).request().postDataJSON().intent).toBe("practice");
+  const study = () => profile.getByRole("button", { name: "学一学", exact: true });
   const question = page.getByRole("dialog", { name: "高高的小问题" });
+  /** Answers with the first option, and returns what the server judged. */
+  const answer = async () => {
+    const judged = page.waitForResponse((r) => r.url().endsWith("/api/study/answer"));
+    await question
+      .getByRole("group", { name: "选项" })
+      .getByRole("button")
+      .first()
+      .click();
+    return (await judged).json();
+  };
+
+  const first = await askFor(page, () => study().click());
+  expect(first.body.intent).toBe("practice");
+  expect(first.question.offerId).toBeTruthy();
   await expect(question).toBeVisible();
   await expect(profile).toBeHidden();
-  const answered = page.waitForResponse((r) =>
-    r.url().endsWith("/api/study/answer"),
+
+  const result = await answer();
+  await expect(question.getByText(result.remark, { exact: true })).toBeVisible();
+
+  // "继续学习": the same partner's next question takes the answer's place, at once.
+  const second = await askFor(page, () =>
+    question.getByRole("button", { name: "继续学习", exact: true }).click(),
   );
-  await question
+  expect(second.body).toEqual({ ...first.body });
+  expect(second.question.offerId).toBeTruthy();
+  expect(second.question.offerId).not.toBe(first.question.offerId);
+  await expect(question.getByText(result.remark, { exact: true })).toBeHidden();
+  await expect(question.getByRole("button", { name: "读给我听" })).toBeVisible();
+  await expect(
+    question.getByRole("group", { name: "选项" }).getByRole("button"),
+  ).toHaveCount(4);
+  for (const option of await question
     .getByRole("group", { name: "选项" })
     .getByRole("button")
-    .first()
-    .click();
-  const result = await (await answered).json();
-  await expect(
-    question.getByText(result.remark, { exact: true }),
-  ).toBeVisible();
-  await question.getByRole("button", { name: "继续玩" }).click();
+    .all())
+    await expect(option).toBeEnabled();
+
+  // Answered again, and this time back to the island.
+  await answer();
+  await expect(question.getByRole("button", { name: "继续学习", exact: true })).toBeVisible();
+  await question.getByRole("button", { name: "先去玩", exact: true }).click();
   await expect(question).toBeHidden();
+
+  // Asked for again from the card a moment later: no cooldown, a question comes.
   await openGiraffe(page);
-  await profile.getByRole("button", { name: "学一学", exact: true }).click();
-  await expect(profile.getByRole("status")).toContainText(/再等约 \d+ 秒/);
+  const third = await askFor(page, () => study().click());
+  expect(third.question.offerId).toBeTruthy();
+  await expect(question).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(question).toBeHidden();
+  expect(errors).toEqual([]);
 });
 
 test("the map marks an activity, opens the actual book and lets the player clear the mark", async ({
