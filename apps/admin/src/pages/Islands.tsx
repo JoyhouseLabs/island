@@ -12,6 +12,10 @@ import {
   type IslandInstall,
   type IslandUser,
 } from "../api";
+import { errorText } from "../lib/format";
+import { EmptyState, ErrorNotice, Loading } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
+import { TableFrame } from "../ui/TableFrame";
 
 type CatalogEntry = { id: string; name: string; kind: "book" | "animal" | "place" };
 
@@ -58,14 +62,14 @@ export default function Islands() {
         ];
         setCatalog(rows);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "读取目录失败"));
+      .catch((e) => setError(errorText(e, "读取目录失败")));
   }, []);
 
   const loadUsers = (q: string) => {
     setError("");
     searchUsers(q)
       .then((res) => setUsers(res.users))
-      .catch((e) => setError(e instanceof Error ? e.message : "找不到人"));
+      .catch((e) => setError(errorText(e, "找不到人")));
   };
   useEffect(() => {
     loadUsers("");
@@ -76,7 +80,7 @@ export default function Islands() {
     setError("");
     listInstalls(user.id)
       .then((res) => setInstalls(res.installs))
-      .catch((e) => setError(e instanceof Error ? e.message : "读取配置失败"));
+      .catch((e) => setError(errorText(e, "读取配置失败")));
   };
 
   const install = async () => {
@@ -88,7 +92,7 @@ export default function Islands() {
       setInstalls((await listInstalls(selected.id)).installs);
       setItemId("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "没装上");
+      setError(errorText(e, "没装上"));
     } finally {
       setBusy(false);
     }
@@ -101,7 +105,7 @@ export default function Islands() {
       await uninstallItem(selected.id, id);
       setInstalls((await listInstalls(selected.id)).installs);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "没卸下");
+      setError(errorText(e, "没卸下"));
     } finally {
       setBusy(false);
     }
@@ -112,53 +116,55 @@ export default function Islands() {
   );
   return (
     <>
-      <header className="page-head">
-        <h2>岛屿配置</h2>
-      </header>
-      <p className="muted">
-        每座岛按岛主单独配置。发布只是把内容放进目录，装到某个人的岛上之后，岛主和来参观的朋友才能看见。
-      </p>
-      {error && <p className="error">{error}</p>}
+      <PageHead
+        title="岛屿配置"
+        description="每座岛按岛主单独配置。发布只是把内容放进目录，装到某个人的岛上之后，岛主和来参观的朋友才能看见。"
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
       <form
-        className="row"
+        className="toolbar"
         onSubmit={(e) => {
           e.preventDefault();
           loadUsers(query);
         }}
       >
         <label>
-          找人
+          查找用户
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="名字"
           />
         </label>
-        <button className="button">查找</button>
+        <button>搜索</button>
       </form>
       {!users ? (
-        <p className="muted">正在读取…</p>
+        <Loading />
+      ) : users.length === 0 ? (
+        <EmptyState>没有找到这样的人。</EmptyState>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>名字</th>
-              <th>id</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((user) => (
-              <tr key={user.id}>
-                <td>
-                  <button className="button" onClick={() => openUser(user)}>
-                    {user.name}
-                  </button>
-                </td>
-                <td className="mono">{user.id}</td>
+        <TableFrame>
+          <table>
+            <thead>
+              <tr>
+                <th>名字</th>
+                <th>id</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {users.map((user) => (
+                <tr key={user.id} className={selected?.id === user.id ? "active" : undefined}>
+                  <td>
+                    <button className="button" onClick={() => openUser(user)}>
+                      {user.name}
+                    </button>
+                  </td>
+                  <td className="mono">{user.id}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
       )}
       {selected && (
         <section>
@@ -166,39 +172,41 @@ export default function Islands() {
           {installs.length === 0 ? (
             <p className="muted">这座岛还是基础配置，没有额外的书、动物或秘境。</p>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>内容</th>
-                  <th>种类</th>
-                  <th>版本</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {installs.map((row) => (
-                  <tr key={row.itemId}>
-                    <td>
-                      {row.name} <span className="mono">{row.itemId}</span>
-                    </td>
-                    <td>{row.kind}</td>
-                    <td>{row.version}</td>
-                    <td>
-                      <button
-                        className="button"
-                        disabled={busy}
-                        onClick={() => void remove(row.itemId)}
-                      >
-                        卸下
-                      </button>
-                    </td>
+            <TableFrame>
+              <table>
+                <thead>
+                  <tr>
+                    <th>内容</th>
+                    <th>种类</th>
+                    <th>版本</th>
+                    <th></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {installs.map((row) => (
+                    <tr key={row.itemId}>
+                      <td>
+                        {row.name} <span className="mono">{row.itemId}</span>
+                      </td>
+                      <td>{row.kind}</td>
+                      <td>{row.version}</td>
+                      <td>
+                        <button
+                          className="button"
+                          disabled={busy}
+                          onClick={() => void remove(row.itemId)}
+                        >
+                          卸下
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableFrame>
           )}
           <form
-            className="row"
+            className="toolbar"
             onSubmit={(e) => {
               e.preventDefault();
               void install();
@@ -215,9 +223,7 @@ export default function Islands() {
                 ))}
               </select>
             </label>
-            <button className="button" disabled={busy || !itemId}>
-              装到这座岛
-            </button>
+            <button disabled={busy || !itemId}>装到这座岛</button>
           </form>
         </section>
       )}

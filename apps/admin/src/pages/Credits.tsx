@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { ShopHistory } from "@island/contracts";
 import { api, searchUsers, type IslandUser } from "../api";
-const when = (value: string) =>
-  new Date(value).toLocaleString("zh-CN", { hour12: false });
+import { errorText, formatTime as when } from "../lib/format";
+import { EmptyState, ErrorNotice, Loading } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
+import { TableFrame } from "../ui/TableFrame";
 export default function Credits() {
   const [query, setQuery] = useState(""),
     [users, setUsers] = useState<IslandUser[]>([]),
@@ -16,7 +18,7 @@ export default function Credits() {
     try {
       setUsers((await searchUsers(query)).users);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "读取用户失败。");
+      setError(errorText(e, "读取用户失败。"));
     }
   };
   useEffect(() => {
@@ -50,22 +52,24 @@ export default function Credits() {
       if (stamp === requestId.current) setHistory(h);
     } catch (e) {
       if (stamp === requestId.current)
-        setError(e instanceof Error ? e.message : "查询失败。");
+        setError(errorText(e, "查询失败。"));
     } finally {
       setBusy(false);
     }
   };
+  const empty =
+    history &&
+    history.recharges.length === 0 &&
+    history.purchases.length === 0 &&
+    history.ledger.length === 0;
   return (
     <>
-      <header className="page-head">
-        <h2>积分与交易记录</h2>
-      </header>
-      <p className="muted">
-        按账号查询微信充值、家具购买和 Credit
-        流水。充值以微信服务端核验结果入账。
-      </p>
+      <PageHead
+        title="积分与交易"
+        description="按账号查询微信充值、家具购买和 Credit 流水。充值以微信服务端核验结果入账。"
+      />
       <form
-        className="row"
+        className="toolbar"
         onSubmit={(e) => {
           e.preventDefault();
           void search();
@@ -77,10 +81,12 @@ export default function Credits() {
         </label>
         <button>搜索</button>
       </form>
-      <div className="row">
+      <div className="button-row">
         {users.map((u) => (
           <button
             key={u.id}
+            className={user?.id === u.id ? "primary" : undefined}
+            aria-pressed={user?.id === u.id}
             disabled={busy}
             onClick={() => {
               setUser(u);
@@ -91,16 +97,20 @@ export default function Credits() {
           </button>
         ))}
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorNotice>{error}</ErrorNotice>}
       {user && (
         <h3>
           {user.name} · {user.id}
         </h3>
       )}
-      {history && (
+      {user && !history && !error && <Loading>正在读取交易记录…</Loading>}
+      {empty && (
+        <EmptyState>这个账号还没有充值、购买或积分变动。</EmptyState>
+      )}
+      {history && !empty && (
         <>
           <h3>微信充值</h3>
-          <div style={{ overflowX: "auto" }}>
+          <TableFrame>
             <table>
               <thead>
                 <tr>
@@ -140,9 +150,9 @@ export default function Credits() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableFrame>
           <h3>家具购买</h3>
-          <div style={{ overflowX: "auto" }}>
+          <TableFrame>
             <table>
               <thead>
                 <tr>
@@ -167,9 +177,9 @@ export default function Credits() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableFrame>
           <h3>积分流水</h3>
-          <div style={{ overflowX: "auto" }}>
+          <TableFrame>
             <table>
               <thead>
                 <tr>
@@ -197,8 +207,8 @@ export default function Credits() {
                 ))}
               </tbody>
             </table>
-          </div>
-          <div className="row">
+          </TableFrame>
+          <div className="button-row">
             <button
               disabled={!page || busy}
               onClick={() => setPage((p) => p - 1)}

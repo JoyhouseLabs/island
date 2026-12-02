@@ -20,7 +20,7 @@ export default function ResidentChain() {
     return () => abort.abort();
   }, [attempt]);
   return (
-    <section className="card" style={{ overflowWrap: "anywhere" }}>
+    <section className="card anywhere">
       <h3>居民 NFT · BSC 主网</h3>
       <p role="status">
         {error ||
@@ -45,7 +45,7 @@ export default function ResidentChain() {
         ).map(([label, address]) => (
           <div key={address}>
             <dt>{label}</dt>
-            <dd style={{ marginLeft: 0 }}>
+            <dd>
               <a
                 href={`${residentChain.explorer}/address/${address}`}
                 target="_blank"

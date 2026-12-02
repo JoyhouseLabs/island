@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import type { PlaceConfig, PlaceProp } from "@island/contracts";
 import {
   listAssets,
@@ -7,8 +7,15 @@ import {
   publishPlace,
   retirePlace,
   savePlace,
-  type ContentItem,
 } from "../api";
+import { formatTime } from "../lib/format";
+import { useContentEditor } from "../lib/useContentEditor";
+import { useContentList } from "../lib/useContentList";
+import { ContentEditorActions } from "../ui/ContentEditorActions";
+import { EmptyState, ErrorNotice, Loading, OkNotice } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
+import { StatusBadge } from "../ui/StatusBadge";
+import { TableFrame } from "../ui/TableFrame";
 
 const blank = (): PlaceConfig => ({
   id: "",
@@ -37,96 +44,88 @@ export default function Places() {
 }
 
 function PlaceList() {
-  const [items, setItems] = useState<ContentItem<PlaceConfig>[] | null>(null),
-    [error, setError] = useState("");
-  useEffect(() => {
-    listPlaces()
-      .then(setItems)
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
-  }, []);
+  const { items, error } = useContentList(listPlaces);
   return (
     <>
-      <header className="page-head">
-        <h2>场景（秘境）</h2>
-        <Link className="button" to="/places/new">
-          新秘境
-        </Link>
-      </header>
-      <p className="muted">
-        发布后还要在「岛屿配置」里装到具体某个人的岛上，才会出现在那座岛的「更多小天地」。
-      </p>
-      {error && <p className="error">{error}</p>}
+      <PageHead
+        title="场景（秘境）"
+        description="发布后还要在「岛屿配置」里装到具体某个人的岛上，才会出现在那座岛的「更多小天地」。"
+        actions={
+          <Link className="button" to="/places/new">
+            新秘境
+          </Link>
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
       {!items ? (
-        <p className="muted">正在读取…</p>
+        <Loading />
       ) : items.length === 0 ? (
-        <p className="muted">还没有配置过秘境。</p>
+        <EmptyState>还没有配置过秘境。</EmptyState>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>名字</th>
-              <th>id</th>
-              <th>地面</th>
-              <th>道具</th>
-              <th>状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <Link to={`/places/${item.id}`}>{item.definition.name}</Link>
-                </td>
-                <td className="mono">{item.id}</td>
-                <td>
-                  {item.definition.ground.shape} · {item.definition.ground.size}m
-                </td>
-                <td>{item.definition.props.length}</td>
-                <td>
-                  <span className={`badge ${item.status}`}>
-                    {item.status === "published"
-                      ? `已发布 v${item.published_version ?? "?"}`
-                      : item.status === "retired"
-                        ? "已下架"
-                        : "草稿"}
-                  </span>
-                </td>
+        <TableFrame>
+          <table>
+            <thead>
+              <tr>
+                <th>名字</th>
+                <th>id</th>
+                <th>地面</th>
+                <th>道具</th>
+                <th>状态</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <Link to={`/places/${item.id}`}>
+                      {item.definition.name || item.id}
+                    </Link>
+                  </td>
+                  <td className="mono">{item.id}</td>
+                  <td>
+                    {item.definition.ground.shape} ·{" "}
+                    {item.definition.ground.size}m
+                  </td>
+                  <td>{(item.definition.props ?? []).length}</td>
+                  <td>
+                    <StatusBadge
+                      status={item.status}
+                      version={item.published_version}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
       )}
     </>
   );
 }
 
 function PlaceEditor({ id }: { id: string }) {
-  const navigate = useNavigate();
-  const [place, setPlace] = useState<PlaceConfig>(blank),
-    [isNew, setIsNew] = useState(id === "new"),
-    [item, setItem] = useState<ContentItem<PlaceConfig> | null>(null),
-    [audios, setAudios] = useState<Awaited<ReturnType<typeof listAssets>>>([]),
-    [message, setMessage] = useState(""),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+  const [audios, setAudios] = useState<Awaited<ReturnType<typeof listAssets>>>([]);
   useEffect(() => {
-    listAssets()
+    void listAssets()
       .then((all) => setAudios(all.filter((a) => a.kind === "audio")))
       .catch(() => {});
-    if (id === "new") return;
-    void listPlaces()
-      .then((items) => {
-        const found = items.find((i) => i.id === id);
-        if (!found) {
-          setError("找不到这处秘境。");
-          return;
-        }
-        setItem(found);
-        setPlace({ ...blank(), ...found.definition });
-        setIsNew(false);
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
-  }, [id]);
+  }, []);
+  const editor = useContentEditor<PlaceConfig>({
+    id,
+    blank: blank(),
+    api: { list: listPlaces, save: savePlace, publish: publishPlace, retire: retirePlace },
+    listPath: "/places",
+    notFound: "找不到这处秘境。",
+    fromStored: (stored) => ({ ...blank(), ...stored }),
+  });
+  const {
+      definition: place,
+      setDefinition: setPlace,
+      item,
+      isNew,
+      message,
+      error,
+    } = editor;
   const set = (patch: Partial<PlaceConfig>) =>
     setPlace((p) => ({ ...p, ...patch }));
   const setGround = (patch: Partial<PlaceConfig["ground"]>) =>
@@ -138,37 +137,6 @@ function PlaceEditor({ id }: { id: string }) {
       ...p,
       props: p.props.map((x, i) => (i === index ? { ...x, ...patch } : x)),
     }));
-  const save = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      await savePlace(place);
-      setMessage("草稿已保存。");
-      if (isNew) {
-        setIsNew(false);
-        navigate(`/places/${place.id}`);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const act = async (fn: () => Promise<unknown>, note: string) => {
-    setBusy(true);
-    setError("");
-    try {
-      await savePlace(place);
-      await fn();
-      setMessage(note);
-      setItem((await listPlaces()).find((i) => i.id === place.id) ?? null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "操作失败");
-    } finally {
-      setBusy(false);
-    }
-  };
   /** Sprinkle a ring of trees and flowers inside the ground, for a quick start. */
   const scatter = (kind: "tree" | "flower", count: number) => {
     const half = place.ground.size / 2 - 6,
@@ -190,36 +158,30 @@ function PlaceEditor({ id }: { id: string }) {
   };
   return (
     <>
-      <header className="page-head">
-        <h2>{isNew ? "新秘境" : `编辑：${place.name || id}`}</h2>
-        <div className="row-actions">
-          <Link className="button" to="/places">
-            返回列表
-          </Link>
-          {item?.status === "published" && (
-            <button
-              disabled={busy}
-              onClick={() => void act(() => retirePlace(place.id), "已下架。")}
-            >
-              下架
-            </button>
-          )}
-          {item && (
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() => void act(() => publishPlace(place.id), "已发布新版本。")}
-            >
-              发布
-            </button>
-          )}
-          <button className="primary" disabled={busy || !place.id} onClick={() => void save()}>
-            保存草稿
-          </button>
-        </div>
-      </header>
-      {error && <p className="error">{error}</p>}
-      {message && <p className="ok">{message}</p>}
+      <PageHead
+        sticky
+        title={isNew ? "新秘境" : `编辑：${place.name || id}`}
+        meta={
+          item && (
+            <>
+              <StatusBadge
+                status={item.status}
+                version={item.published_version}
+              />{" "}
+              · 草稿版本 v{item.latest_version} · {formatTime(item.updated_at)}
+            </>
+          )
+        }
+        actions={
+          <ContentEditorActions
+            backTo="/places"
+            editor={editor}
+            canSave={!!place.id}
+          />
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {message && <OkNotice>{message}</OkNotice>}
       <div className="form-grid">
         <label>
           id（小写字母、数字、连字符）

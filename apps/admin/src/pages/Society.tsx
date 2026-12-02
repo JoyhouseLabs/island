@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { societySpots } from "@island/contracts";
 import { api } from "../api";
+import { formatTime } from "../lib/format";
+import { EmptyState, ErrorNotice, Loading } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
 
 type Attempt = {
   id: string;
@@ -20,8 +23,6 @@ type Attempt = {
 };
 type Filter = "all" | "model" | "curated" | "rejected";
 
-const when = (value: string) =>
-  new Date(value).toLocaleString("zh-CN", { hour12: false });
 const reasons: Record<string, string> = {
   unparseable: "不是要求的对话格式",
   structure: "角色或发言顺序不符合要求",
@@ -70,13 +71,11 @@ export default function Society() {
   );
   return (
     <>
-      <header className="page-head">
-        <h2>动物社会 · 讨论记录</h2>
-        <p className="muted">
-          每次讨论尝试都留档。通过的会在岛上播出；未通过的只在这里可见，不会出现在玩家面前。
-        </p>
-      </header>
-      <div className="row">
+      <PageHead
+        title="动物社会 · 讨论记录"
+        description="每次讨论尝试都留档。通过的会在岛上播出；未通过的只在这里可见，不会出现在玩家面前。"
+      />
+      <div className="button-row">
         {filters.map(([id, label]) => (
           <button
             key={id}
@@ -90,21 +89,17 @@ export default function Society() {
           刷新
         </button>
       </div>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {!list && !error && <p role="status">正在读取讨论记录…</p>}
+      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {!list && !error && <Loading>正在读取讨论记录…</Loading>}
       {list && !shown.length && (
-        <p className="muted">这个范围里还没有讨论记录。</p>
+        <EmptyState>这个范围里还没有讨论记录。</EmptyState>
       )}
-      <div style={{ display: "grid", gap: 12 }}>
+      <div className="stack">
         {shown.map((d) => (
-          <section className="card" key={d.id} style={{ overflowWrap: "anywhere" }}>
+          <section className="card anywhere" key={d.id}>
             <h3>{d.topic}</h3>
             <p className="muted">
-              {when(d.createdAt)} · {d.source === "model" ? "模型生成" : "人工示范"} ·{" "}
+              {formatTime(d.createdAt)} · {d.source === "model" ? "模型生成" : "人工示范"} ·{" "}
               {d.accepted ? "已播出" : "已拦截"} · {d.participants.join("、")} ·{" "}
               {societySpots.find((s) => s.id === d.spot)?.name ?? d.spot} · 岛主{" "}
               {d.ownerId}
@@ -123,9 +118,7 @@ export default function Society() {
                 <p>
                   拦截原因：{reasons[d.rejectReason ?? ""] ?? d.rejectReason}
                 </p>
-                {d.rawOutput && (
-                  <pre style={{ whiteSpace: "pre-wrap" }}>{d.rawOutput}</pre>
-                )}
+                {d.rawOutput && <pre>{d.rawOutput}</pre>}
               </>
             )}
           </section>

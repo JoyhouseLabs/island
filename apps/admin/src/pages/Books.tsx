@@ -1,14 +1,21 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import type { Book, BookChapter } from "@island/contracts";
-import { listAssets } from "../api";
 import {
+  listAssets,
   listBooks,
   publishBook,
   retireBook,
   saveBook,
-  type ContentItem,
 } from "../api";
+import { formatTime } from "../lib/format";
+import { useContentEditor } from "../lib/useContentEditor";
+import { useContentList } from "../lib/useContentList";
+import { ContentEditorActions } from "../ui/ContentEditorActions";
+import { EmptyState, ErrorNotice, Loading, OkNotice } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
+import { StatusBadge } from "../ui/StatusBadge";
+import { TableFrame } from "../ui/TableFrame";
 
 const blank = (): Book => ({
   id: "",
@@ -30,182 +37,119 @@ export default function Books() {
   return id === undefined ? <BookList /> : <BookEditor id={id} />;
 }
 
-function StatusBadge({ item }: { item: ContentItem<unknown> }) {
-  return (
-    <span className={`badge ${item.status}`}>
-      {item.status === "published"
-        ? `已发布 v${item.published_version ?? "?"}`
-        : item.status === "retired"
-          ? "已下架"
-          : "草稿"}
-    </span>
-  );
-}
-
 function BookList() {
-  const [items, setItems] = useState<ContentItem<Book>[] | null>(null),
-    [error, setError] = useState("");
-  const load = () =>
-    listBooks()
-      .then(setItems)
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
-  useEffect(() => {
-    void load();
-  }, []);
+  const { items, error } = useContentList(listBooks);
   return (
     <>
-      <header className="page-head">
-        <h2>书籍</h2>
-        <Link className="button" to="/books/new">
-          新书
-        </Link>
-      </header>
-      {error && <p className="error">{error}</p>}
+      <PageHead
+        title="书籍"
+        actions={
+          <Link className="button" to="/books/new">
+            新书
+          </Link>
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
       {!items ? (
-        <p className="muted">正在读取…</p>
+        <Loading />
       ) : items.length === 0 ? (
-        <p className="muted">还没有配置过书。内置书目始终可用。</p>
+        <EmptyState>还没有配置过书。内置书目始终可用。</EmptyState>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>书名</th>
-              <th>id</th>
-              <th>章节</th>
-              <th>状态</th>
-              <th>最近更新</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <Link to={`/books/${item.id}`}>{item.definition.title}</Link>
-                </td>
-                <td className="mono">{item.id}</td>
-                <td>{withChapters(item.definition).chapters.length}</td>
-                <td>
-                  <StatusBadge item={item} />
-                </td>
-                <td>{new Date(item.updated_at).toLocaleString("zh-CN")}</td>
+        <TableFrame>
+          <table>
+            <thead>
+              <tr>
+                <th>书名</th>
+                <th>id</th>
+                <th>章节</th>
+                <th>状态</th>
+                <th>最近更新</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <Link to={`/books/${item.id}`}>
+                      {item.definition.title || item.id}
+                    </Link>
+                  </td>
+                  <td className="mono">{item.id}</td>
+                  <td>{withChapters(item.definition).chapters.length}</td>
+                  <td>
+                    <StatusBadge
+                      status={item.status}
+                      version={item.published_version}
+                    />
+                  </td>
+                  <td>{formatTime(item.updated_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
       )}
     </>
   );
 }
 
 function BookEditor({ id }: { id: string }) {
-  const navigate = useNavigate();
   const [pdfAssets, setPdfAssets] = useState<
     Awaited<ReturnType<typeof listAssets>>
-  >([]),
-    [book, setBook] = useState<Book>(blank),
-    [isNew, setIsNew] = useState(id === "new"),
-    [item, setItem] = useState<ContentItem<Book> | null>(null),
-    [message, setMessage] = useState(""),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+  >([]);
   useEffect(() => {
     void listAssets()
       .then((all) => setPdfAssets(all.filter((a) => a.mime.includes("pdf"))))
       .catch(() => {});
   }, []);
-  useEffect(() => {
-    if (id === "new") return;
-    void listBooks()
-      .then((items) => {
-        const found = items.find((i) => i.id === id);
-        if (!found) {
-          setError("找不到这本书，可能已被删除。");
-          return;
-        }
-        setItem(found);
-        setBook(withChapters(found.definition));
-        setIsNew(false);
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : "读取失败"));
-  }, [id]);
+  const editor = useContentEditor<Book>({
+    id,
+    blank: blank(),
+    api: { list: listBooks, save: saveBook, publish: publishBook, retire: retireBook },
+    listPath: "/books",
+    notFound: "找不到这本书，可能已被删除。",
+    fromStored: withChapters,
+  });
+  const {
+      definition: book,
+      setDefinition: setBook,
+      item,
+      isNew,
+      message,
+      error,
+    } = editor;
   const set = (patch: Partial<Book>) => setBook((b) => ({ ...b, ...patch }));
   const setChapter = (index: number, patch: Partial<BookChapter>) =>
     setBook((b) => ({
       ...b,
       chapters: b.chapters.map((c, i) => (i === index ? { ...c, ...patch } : c)),
     }));
-  const save = async () => {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      await saveBook(book);
-      setMessage("草稿已保存。");
-      if (isNew) {
-        setIsNew(false);
-        navigate(`/books/${book.id}`);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const act = async (fn: () => Promise<unknown>, note: string) => {
-    setBusy(true);
-    setError("");
-    try {
-      await saveBook(book);
-      await fn();
-      setMessage(note);
-      const items = await listBooks();
-      setItem(items.find((i) => i.id === book.id) ?? null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "操作失败");
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <>
-      <header className="page-head">
-        <h2>{isNew ? "新书" : `编辑：${book.title || id}`}</h2>
-        <div className="row-actions">
-          <Link className="button" to="/books">
-            返回列表
-          </Link>
-          {item && item.status === "published" && (
-            <button
-              disabled={busy}
-              onClick={() => void act(() => retireBook(book.id), "已下架。")}
-            >
-              下架
-            </button>
-          )}
-          {item && (
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() =>
-                void act(() => publishBook(book.id), "已发布新版本。")
-              }
-            >
-              发布
-            </button>
-          )}
-          <button className="primary" disabled={busy || !book.id} onClick={() => void save()}>
-            保存草稿
-          </button>
-        </div>
-      </header>
-      {item && (
-        <p className="meta-line">
-          <StatusBadge item={item} /> · 草稿版本 v{item.latest_version} ·{" "}
-          {new Date(item.updated_at).toLocaleString("zh-CN")}
-        </p>
-      )}
-      {error && <p className="error">{error}</p>}
-      {message && <p className="ok">{message}</p>}
+      <PageHead
+        sticky
+        title={isNew ? "新书" : `编辑：${book.title || id}`}
+        meta={
+          item && (
+            <>
+              <StatusBadge
+                status={item.status}
+                version={item.published_version}
+              />{" "}
+              · 草稿版本 v{item.latest_version} · {formatTime(item.updated_at)}
+            </>
+          )
+        }
+        actions={
+          <ContentEditorActions
+            backTo="/books"
+            editor={editor}
+            canSave={!!book.id}
+          />
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {message && <OkNotice>{message}</OkNotice>}
       <div className="form-grid">
         <label>
           id（小写字母、数字、连字符）
@@ -218,15 +162,15 @@ function BookEditor({ id }: { id: string }) {
         </label>
         <label>
           书名
-          <input value={book.title} onChange={(e) => set({ title: e.target.value })} />
+          <input value={book.title ?? ""} onChange={(e) => set({ title: e.target.value })} />
         </label>
         <label>
           作者
-          <input value={book.author} onChange={(e) => set({ author: e.target.value })} />
+          <input value={book.author ?? ""} onChange={(e) => set({ author: e.target.value })} />
         </label>
         <label>
           一句话简介
-          <input value={book.note} onChange={(e) => set({ note: e.target.value })} />
+          <input value={book.note ?? ""} onChange={(e) => set({ note: e.target.value })} />
         </label>
         <label className="wide">
           PDF 整本书（选了以后按页阅读，可以不写章节）

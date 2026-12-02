@@ -11,6 +11,13 @@ import {
   type SolidKind,
 } from "@island/contracts";
 import { api, type ContentItem } from "../api";
+import { errorText } from "../lib/format";
+import { useContentList } from "../lib/useContentList";
+import { EditorActions } from "../ui/EditorActions";
+import { EmptyState, ErrorNotice, Loading, OkNotice } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
+import { StatusBadge } from "../ui/StatusBadge";
+import { TableFrame } from "../ui/TableFrame";
 const blank = (): Lesson => ({
   id: "",
   title: "",
@@ -33,66 +40,59 @@ export default function Lessons() {
   return id ? <Editor key={id} id={id} /> : <LessonList />;
 }
 function LessonList() {
-  const [items, setItems] = useState<ContentItem<Lesson>[] | null>(null),
-    [error, setError] = useState("");
-  useEffect(() => {
-    void list()
-      .then(setItems)
-      .catch((e) => setError(e.message));
-  }, []);
+  const { items, error } = useContentList(list);
   return (
     <>
-      <header className="page-head">
-        <h2>学习课程与任务</h2>
-        <Link className="button" to="/lessons/new">
-          新课程
-        </Link>
-      </header>
-      <p className="muted">
-        发布后显示在学习中心；绑定书屋的课程也会出现在小狐狸的邀请中。已开始的学习固定原版本。
-      </p>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      <PageHead
+        title="学习课程"
+        description="发布后显示在学习中心；绑定书屋的课程也会出现在小狐狸的邀请中。已开始的学习固定原版本。"
+        actions={
+          <Link className="button" to="/lessons/new">
+            新课程
+          </Link>
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
       {!items ? (
-        <p>正在读取…</p>
+        <Loading />
+      ) : items.length === 0 ? (
+        <EmptyState>还没有课程。</EmptyState>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>课程</th>
-              <th>入口</th>
-              <th>活动数</th>
-              <th>状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <Link to={`/lessons/${item.id}`}>
-                    {item.definition.title}
-                  </Link>
-                </td>
-                <td>
-                  {item.definition.trigger === "library"
-                    ? "书屋邀请"
-                    : "学习中心"}
-                </td>
-                <td>{item.definition.steps.length}</td>
-                <td>
-                  {item.status === "published"
-                    ? `已发布 v${item.latest_version}`
-                    : item.status === "retired"
-                      ? "已停用"
-                      : "草稿"}
-                </td>
+        <TableFrame>
+          <table>
+            <thead>
+              <tr>
+                <th>课程</th>
+                <th>入口</th>
+                <th>活动数</th>
+                <th>状态</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <Link to={`/lessons/${item.id}`}>
+                      {item.definition.title || item.id}
+                    </Link>
+                  </td>
+                  <td>
+                    {item.definition.trigger === "library"
+                      ? "书屋邀请"
+                      : "学习中心"}
+                  </td>
+                  <td>{item.definition.steps.length}</td>
+                  <td>
+                    <StatusBadge
+                      status={item.status}
+                      version={item.latest_version}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableFrame>
       )}
     </>
   );
@@ -100,6 +100,7 @@ function LessonList() {
 function Editor({ id }: { id: string }) {
   const navigate = useNavigate();
   const [lesson, setLesson] = useState<Lesson>(blank),
+    [item, setItem] = useState<ContentItem<Lesson> | null>(null),
     [loaded, setLoaded] = useState(id === "new"),
     [message, setMessage] = useState(""),
     [error, setError] = useState(""),
@@ -112,19 +113,33 @@ function Editor({ id }: { id: string }) {
         const found = items.find((i) => i.id === id);
         if (!found) throw new Error("课程不存在");
         setLesson(found.definition);
+        setItem(found);
         setLoaded(true);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(errorText(e, "读取失败")));
   }, [id]);
   const set = (patch: Partial<Lesson>) =>
     setLesson((l) => ({ ...l, ...patch }));
   const step = (index: number, next: LessonStep) =>
     set({ steps: lesson.steps.map((s, i) => (i === index ? next : s)) });
-  async function save(publish = false) {
+  /** Run one of the editor's actions with its notices, then read back the
+   *  lesson's state for the header. */
+  async function run(fallback: string, action: () => Promise<void>) {
     setBusy(true);
     setError("");
     setMessage("");
     try {
+      await action();
+    } catch (e) {
+      setError(errorText(e, fallback));
+    } finally {
+      setBusy(false);
+    }
+  }
+  /** Save the draft, or save it and then publish it as a new version. A new
+   *  lesson moves on to its own address. */
+  const save = (publish = false) =>
+    run("保存失败", async () => {
       const valid = lessonSchema.safeParse(lesson);
       if (!valid.success)
         throw new Error(valid.error.issues[0]?.message ?? "请检查课程内容");
@@ -140,29 +155,51 @@ function Editor({ id }: { id: string }) {
         setMessage(`第 ${result.version} 版已发布。`);
       } else setMessage("草稿已保存，学习者仍使用已发布的版本。");
       if (id === "new") void navigate(`/lessons/${lesson.id}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "保存失败");
-    } finally {
-      setBusy(false);
-    }
-  }
+      else
+        setItem(
+          (await list()).find((i) => i.id === lesson.id) ?? null,
+        );
+    });
+  const retire = () =>
+    run("操作失败", async () => {
+      await api(`/admin/lessons/${id}/retire`, { method: "POST" });
+      setMessage("已下架，已开始的学习仍可继续。");
+      setItem((await list()).find((i) => i.id === id) ?? null);
+    });
   return (
     <>
-      <header className="page-head">
-        <div>
-          <Link to="/lessons">← 课程列表</Link>
-          <h2>{id === "new" ? "新课程" : lesson.title}</h2>
-        </div>
-        <button className="button" onClick={() => setPreview((v) => !v)}>
-          {preview ? "返回编辑" : "预览草稿"}
-        </button>
-      </header>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {message && <p role="status">{message}</p>}
+      <PageHead
+        sticky
+        title={id === "new" ? "新课程" : lesson.title}
+        meta={
+          item && (
+            <>
+              <StatusBadge status={item.status} version={item.latest_version} />{" "}
+              · 草稿版本 v{item.latest_version}
+            </>
+          )
+        }
+        actions={
+          <EditorActions
+            backTo="/lessons"
+            form={preview ? undefined : "lesson-editor"}
+            busy={busy}
+            canSave={!preview}
+            canRetire={item?.status === "published"}
+            actions={{
+              save: () => void save(),
+              publish: () => void save(true),
+              retire: () => void retire(),
+            }}
+          >
+            <button type="button" onClick={() => setPreview((v) => !v)}>
+              {preview ? "返回编辑" : "预览草稿"}
+            </button>
+          </EditorActions>
+        }
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {message && <OkNotice>{message}</OkNotice>}
       {loaded &&
         (preview ? (
           <section className="panel">
@@ -176,7 +213,7 @@ function Editor({ id }: { id: string }) {
                 <h3>
                   {i + 1}. {s.title}
                 </h3>
-                <p style={{ whiteSpace: "pre-wrap" }}>{s.text}</p>
+                <p className="pre-wrap">{s.text}</p>
                 {s.kind === "choice" && (
                   <ul>
                     {s.options.map((o, j) => (
@@ -211,15 +248,13 @@ function Editor({ id }: { id: string }) {
           </section>
         ) : (
           <form
+            id="lesson-editor"
             onSubmit={(e) => {
               e.preventDefault();
               void save();
             }}
           >
-            <fieldset
-              disabled={busy}
-              style={{ border: 0, padding: 0, display: "grid", gap: 18 }}
-            >
+            <fieldset className="form-stack" disabled={busy}>
               <label>
                 课程编号
                 <input
@@ -342,16 +377,7 @@ function Editor({ id }: { id: string }) {
                 />
               </label>
               {lesson.steps.map((s, i) => (
-                <fieldset
-                  key={i}
-                  style={{
-                    padding: 20,
-                    display: "grid",
-                    gap: 12,
-                    border: "1px solid #d1dacc",
-                    borderRadius: 12,
-                  }}
-                >
+                <fieldset className="step" key={i}>
                   <legend>活动 {i + 1}</legend>
                   <label>
                     类型
@@ -610,39 +636,6 @@ function Editor({ id }: { id: string }) {
               >
                 添加活动
               </button>
-              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                <button className="button" type="submit">
-                  保存草稿
-                </button>
-                <button
-                  className="button"
-                  type="button"
-                  onClick={() => void save(true)}
-                >
-                  保存并发布新版
-                </button>
-                {id !== "new" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBusy(true);
-                      setError("");
-                      void api(`/admin/lessons/${id}/retire`, {
-                        method: "POST",
-                      })
-                        .then(() =>
-                          setMessage(
-                            "已停用新任务入口，已开始的学习仍可继续。",
-                          ),
-                        )
-                        .catch((e) => setError(e.message))
-                        .finally(() => setBusy(false));
-                    }}
-                  >
-                    停用新任务
-                  </button>
-                )}
-              </div>
             </fieldset>
           </form>
         ))}

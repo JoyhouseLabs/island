@@ -1,12 +1,43 @@
+/* ------------------------------------------------------------------ */
+/* 1. Tokens                                                           */
+/* The console's palette and measures. Every colour used below is one   */
+/* of these; the values are the ones the console has always had.        */
+/* ------------------------------------------------------------------ */
 :root {
   color-scheme: light;
   --ink: #22301f;
   --muted: #76816e;
   --line: #dde4d4;
+  --line-strong: #d1dacc;
   --paper: #f6f8f0;
   --card: #ffffff;
   --accent: #4d7a52;
+  --accent-strong: #40693f;
+  --accent-soft: #eef2e6;
+  --accent-row: #f2f6ea;
+  --focus-ring: rgba(77, 122, 82, 0.35);
+  --ok: #2f5c38;
+  --ok-line: #b9cfb4;
+  --ok-soft: #e9f2e4;
   --danger: #a54848;
+  --danger-line: #e4c9c9;
+  --danger-soft: #f9ecec;
+  --warn: #9a641c;
+  --warn-line: #d9a15c;
+  --warn-soft: #fdf5e6;
+  --note: #7a5a24;
+  --note-paper: #fffdf7;
+  --badge: #f3f5ec;
+  --field-disabled: #eef0e8;
+  --sidebar: #22301f;
+  --sidebar-ink: #e7ede0;
+  --sidebar-link: #c9d4c0;
+  --sidebar-muted: #9fb094;
+  --sidebar-hover: rgba(255, 255, 255, 0.07);
+  --sidebar-active: rgba(255, 255, 255, 0.16);
+  --sidebar-line: rgba(255, 255, 255, 0.25);
+  --radius: 8px;
+  --radius-lg: 12px;
   font-family:
     system-ui,
     -apple-system,
@@ -14,6 +45,10 @@
     "Segoe UI",
     sans-serif;
 }
+
+/* ------------------------------------------------------------------ */
+/* 2. Base                                                             */
+/* ------------------------------------------------------------------ */
 * {
   box-sizing: border-box;
 }
@@ -27,7 +62,16 @@ body {
 a {
   color: var(--accent);
 }
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
+/* ------------------------------------------------------------------ */
+/* 3. Login                                                            */
+/* ------------------------------------------------------------------ */
 .login-screen {
   min-height: 100vh;
   display: grid;
@@ -56,14 +100,19 @@ a {
   color: var(--muted);
 }
 
+/* ------------------------------------------------------------------ */
+/* 4. Shell and sidebar                                                */
+/* ------------------------------------------------------------------ */
 .shell {
+  /* The page column may shrink below the width of a table: the table then
+     scrolls inside its frame (ui/TableFrame) instead of stretching the page. */
   display: grid;
-  grid-template-columns: 200px 1fr;
+  grid-template-columns: 200px minmax(0, 1fr);
   min-height: 100vh;
 }
 .sidebar {
-  background: #22301f;
-  color: #e7ede0;
+  background: var(--sidebar);
+  color: var(--sidebar-ink);
   padding: 22px 16px;
   display: flex;
   flex-direction: column;
@@ -97,20 +146,20 @@ a {
   padding: 0 12px 4px;
   font-size: 11px;
   letter-spacing: 0.08em;
-  color: #9fb094;
+  color: var(--sidebar-muted);
 }
 .sidebar nav a {
-  color: #c9d4c0;
+  color: var(--sidebar-link);
   text-decoration: none;
   padding: 7px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 .sidebar nav a:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--sidebar-hover);
   color: #fff;
 }
 .sidebar nav a.active {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--sidebar-active);
   color: #fff;
 }
 .sidebar footer {
@@ -119,45 +168,118 @@ a {
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #9fb094;
+  color: var(--sidebar-muted);
 }
 .sidebar footer button {
   background: none;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #c9d4c0;
+  border: 1px solid var(--sidebar-line);
+  color: var(--sidebar-link);
   border-radius: 6px;
   padding: 4px 10px;
   cursor: pointer;
 }
 .content {
+  /* width is set as well as the centring margin: in the grid, auto margins
+     alone would shrink the column to the width of its content. */
+  width: 100%;
   padding: 30px 36px 60px;
   max-width: 1080px;
+  margin: 0 auto;
 }
 
+/* ------------------------------------------------------------------ */
+/* 5. Page head: the one header a page starts with (ui/PageHead)       */
+/* ------------------------------------------------------------------ */
 .page-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
+  gap: 12px 16px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
+}
+.page-head-text {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .page-head h2 {
   margin: 0;
   font-size: 20px;
+  overflow-wrap: anywhere;
 }
-.page-head p {
-  width: 100%;
-  margin: 0 0 4px;
+.page-head-text > p {
+  margin: 0;
   color: var(--muted);
   font-size: 13px;
+}
+.page-head-text > .meta-line {
+  margin-top: 4px;
+}
+/* An editor's head stays in reach while its form scrolls under it. It covers
+   the content area's own top padding, so nothing shows above it. */
+.page-head.sticky {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--paper);
+  margin: -30px -36px 16px;
+  padding: 22px 36px 12px;
+  border-bottom: 1px solid var(--line);
 }
 .meta-line {
   color: var(--muted);
   font-size: 13px;
-  margin-top: -6px;
 }
 
+/* ------------------------------------------------------------------ */
+/* 6. Notices (ui/Notices) and muted text                              */
+/* ------------------------------------------------------------------ */
+.error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-line);
+  border-radius: var(--radius);
+  padding: 9px 12px;
+  font-size: 13px;
+  margin: 0 0 14px;
+}
+.ok {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border: 1px solid var(--ok-line);
+  border-radius: var(--radius);
+  padding: 9px 12px;
+  font-size: 13px;
+  margin: 0 0 14px;
+}
+.muted {
+  color: var(--muted);
+}
+.empty-state {
+  background: var(--card);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-lg);
+  padding: 26px 18px;
+  text-align: center;
+  color: var(--muted);
+}
+.empty-state p {
+  margin: 0 0 10px;
+}
+.empty-state p:last-child {
+  margin-bottom: 0;
+}
+h3 {
+  font-size: 15px;
+  margin: 22px 0 10px;
+}
+
+/* ------------------------------------------------------------------ */
+/* 7. Cards                                                            */
+/* ------------------------------------------------------------------ */
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -166,13 +288,16 @@ a {
 .card {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   text-decoration: none;
   color: inherit;
+}
+a.card:hover {
+  border-color: var(--accent);
 }
 .card span,
 .card small {
@@ -184,6 +309,13 @@ a {
   font-weight: 600;
 }
 
+/* ------------------------------------------------------------------ */
+/* 8. Tables                                                           */
+/* ------------------------------------------------------------------ */
+.table-wrap {
+  overflow-x: auto;
+  margin-bottom: 14px;
+}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -201,20 +333,23 @@ td {
   vertical-align: middle;
 }
 th {
-  background: #eef2e6;
+  background: var(--accent-soft);
   font-weight: 600;
 }
 tbody tr:last-child td {
   border-bottom: none;
 }
 tbody tr.active {
-  background: #f2f6ea;
+  background: var(--accent-row);
 }
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
 }
 
+/* ------------------------------------------------------------------ */
+/* 9. Badges (ui/StatusBadge)                                          */
+/* ------------------------------------------------------------------ */
 .badge {
   display: inline-block;
   padding: 2px 9px;
@@ -222,14 +357,23 @@ tbody tr.active {
   font-size: 12px;
   border: 1px solid var(--line);
   color: var(--muted);
-  background: #f3f5ec;
+  background: var(--badge);
+  white-space: nowrap;
 }
 .badge.published {
-  color: #2f5c38;
-  border-color: #b9cfb4;
-  background: #e9f2e4;
+  color: var(--ok);
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
+}
+.badge.retired {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
 }
 
+/* ------------------------------------------------------------------ */
+/* 10. Buttons                                                         */
+/* ------------------------------------------------------------------ */
 button,
 .button {
   display: inline-flex;
@@ -239,7 +383,7 @@ button,
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 8px 14px;
   font-size: 13px;
   cursor: pointer;
@@ -247,7 +391,7 @@ button,
 }
 button:hover,
 .button:hover {
-  background: #eef2e6;
+  background: var(--accent-soft);
 }
 button.primary,
 .button.primary {
@@ -257,29 +401,35 @@ button.primary,
 }
 button.primary:hover,
 .button.primary:hover {
-  background: #40693f;
+  background: var(--accent-strong);
 }
 button:disabled,
 .button.disabled {
   opacity: 0.55;
   cursor: default;
 }
-.row-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
+button:disabled:hover,
+.button.disabled:hover {
+  background: var(--card);
 }
-.inline-remove {
-  align-self: end;
-  color: var(--danger);
+button.primary:disabled:hover,
+.button.primary.disabled:hover {
+  background: var(--accent);
 }
 
+/* ------------------------------------------------------------------ */
+/* 11. Forms                                                           */
+/* ------------------------------------------------------------------ */
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 12px 16px;
   margin-bottom: 18px;
+}
+/* A single column of fields, for the inside of a card. */
+.form-stack {
+  display: grid;
+  gap: 12px;
 }
 label {
   display: flex;
@@ -295,7 +445,7 @@ input,
 textarea,
 select {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 9px 10px;
   font: inherit;
   color: var(--ink);
@@ -304,11 +454,11 @@ select {
 input:focus,
 textarea:focus,
 select:focus {
-  outline: 2px solid rgba(77, 122, 82, 0.35);
+  outline: 2px solid var(--focus-ring);
   border-color: var(--accent);
 }
 input:disabled {
-  background: #eef0e8;
+  background: var(--field-disabled);
   color: var(--muted);
 }
 fieldset {
@@ -320,6 +470,22 @@ fieldset {
 }
 fieldset .form-grid {
   margin-bottom: 8px;
+}
+/* The form of an editor: a bare stack of fields, not a boxed group. */
+fieldset.form-stack {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: none;
+  gap: 18px;
+}
+/* One activity of a lesson. */
+fieldset.step {
+  padding: 20px;
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
 }
 legend {
   font-size: 13px;
@@ -335,33 +501,180 @@ details {
   overflow: hidden;
 }
 
-.error {
+/* ------------------------------------------------------------------ */
+/* 12. Layout helpers                                                  */
+/* ------------------------------------------------------------------ */
+.row-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.inline-remove {
+  align-self: end;
   color: var(--danger);
-  background: #f9ecec;
-  border: 1px solid #e4c9c9;
-  border-radius: 8px;
-  padding: 9px 12px;
-  font-size: 13px;
 }
-.ok {
-  color: #2f5c38;
-  background: #e9f2e4;
-  border: 1px solid #b9cfb4;
-  border-radius: 8px;
-  padding: 9px 12px;
-  font-size: 13px;
+/* A row of controls with its buttons at the end, such as a search. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  margin: 0 0 14px;
 }
-.muted {
-  color: var(--muted);
+.toolbar > label {
+  flex: 1 1 220px;
+  max-width: 360px;
 }
-h3 {
-  font-size: 15px;
-  margin: 22px 0 10px;
+/* A row of buttons or chips. */
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.stack {
+  display: grid;
+  gap: 12px;
+}
+.pre-wrap {
+  white-space: pre-wrap;
+}
+.anywhere {
+  overflow-wrap: anywhere;
+}
+/* A page-like block: what a learner will see, for instance. */
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 22px 24px;
+}
+.panel h1 {
+  font-size: 22px;
+  margin: 0 0 8px;
+}
+pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
+/* ------------------------------------------------------------------ */
+/* 13. AI 居民                                                          */
+/* ------------------------------------------------------------------ */
+.agent-admin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.agent-admin-grid .card {
+  display: block;
+  min-width: 0;
+}
+.agent-admin-grid label {
+  display: block;
+  margin: 14px 0;
+}
+.agent-admin-grid label input:not([type="checkbox"]),
+.agent-admin-grid select,
+.agent-admin-grid textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 6px;
+}
+.agent-admin-grid small {
+  display: block;
+  font-size: 12px;
+  color: #657464;
+}
+.agent-admin-grid textarea {
+  min-height: 80px;
+}
+.agent-admin-grid dl {
+  margin: 6px 0 0;
+}
+.agent-admin-grid dd {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* 14. 学习题库: the questions of a draft, and what the model's replies
+ *     came to.                                                         */
+/* ------------------------------------------------------------------ */
+.study-questions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.study-questions li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--note-paper);
+}
+.study-questions li.has-fault {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+.study-questions li > span {
+  flex: 1;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.study-questions li small {
+  display: block;
+  color: var(--warn);
+}
+.study-questions li .inline-remove {
+  flex: 0 0 auto;
+}
+.study-generated,
+.study-attempts {
+  font-size: 14px;
+}
+.study-generated ul,
+.study-attempts ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  color: var(--note);
+}
+.study-attempts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+.study-attempts li {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+/* ------------------------------------------------------------------ */
+/* 15. Narrow screens                                                  */
+/* ------------------------------------------------------------------ */
+@media (max-width: 850px) {
+  .agent-admin-grid {
+    grid-template-columns: 1fr;
+  }
+}
 @media (max-width: 719px) {
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .sidebar {
     position: static;
@@ -400,95 +713,8 @@ h3 {
   .content {
     padding: 20px 16px 40px;
   }
-}
-
-.agent-admin-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-.agent-admin-grid .card {
-  display: block;
-  min-width: 0;
-}
-.agent-admin-grid label {
-  display: block;
-  margin: 14px 0;
-}
-.agent-admin-grid label input:not([type="checkbox"]),
-.agent-admin-grid select,
-.agent-admin-grid textarea {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  margin-top: 6px;
-}
-.agent-admin-grid small {
-  display: block;
-  font-size: 12px;
-  color: #657464;
-}
-.agent-admin-grid textarea {
-  min-height: 80px;
-}
-@media (max-width: 850px) {
-  .agent-admin-grid {
-    grid-template-columns: 1fr;
+  .page-head.sticky {
+    margin: -20px -16px 16px;
+    padding: 14px 16px 10px;
   }
-}
-
-/* 学习题库: the questions of a draft, and what the model's replies came to. */
-.study-questions {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.study-questions li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--line, #e0e5d7);
-  border-radius: 12px;
-  background: #fffdf7;
-}
-.study-questions li.has-fault {
-  border-color: #d9a15c;
-  background: #fdf5e6;
-}
-.study-questions li > span {
-  flex: 1;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.study-questions li small {
-  display: block;
-  color: #9a641c;
-}
-.study-questions li .inline-remove {
-  flex: 0 0 auto;
-}
-.study-generated,
-.study-attempts {
-  font-size: 14px;
-}
-.study-generated ul,
-.study-attempts ul {
-  margin: 6px 0 0;
-  padding-left: 20px;
-  color: #7a5a24;
-}
-.study-attempts {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: 12px;
-}
-.study-attempts li {
-  border-top: 1px solid var(--line, #e0e5d7);
-  padding-top: 10px;
 }

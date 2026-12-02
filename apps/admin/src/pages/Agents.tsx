@@ -6,6 +6,9 @@ import {
   type McpSkill,
 } from "@island/contracts";
 import { api } from "../api";
+import { errorText } from "../lib/format";
+import { ErrorNotice, OkNotice } from "../ui/Notices";
+import { PageHead } from "../ui/PageHead";
 import ResidentChain from "./ResidentChain";
 
 type Catalog = {
@@ -33,7 +36,8 @@ export default function Agents() {
       [],
     ),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState("");
+    [message, setMessage] = useState(""),
+    [error, setError] = useState("");
   const refresh = async () => {
     const next = await api<Catalog>("/admin/agents");
     setCatalog(next);
@@ -47,15 +51,16 @@ export default function Agents() {
             agentConfigSchema.parse({}),
         ),
       )
-      .catch((e) => setMessage(e.message));
+      .catch((e) => setError(errorText(e, "读取失败")));
   }, []);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setMessage("");
+    setError("");
     try {
       await fn();
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "操作失败");
+      setError(errorText(e, "操作失败"));
     } finally {
       setBusy(false);
     }
@@ -67,6 +72,7 @@ export default function Agents() {
         agentConfigSchema.parse({}),
     );
     setMessage("");
+    setError("");
   };
   const persona = (
     field: "temperament" | "speechStyle" | "likes" | "model",
@@ -83,14 +89,13 @@ export default function Agents() {
       },
     });
   return (
-    <main>
-      <h2>AI 居民</h2>
-      <p>
-        每位居民独立设置性格、记忆与技能。设置立即影响后续请求；各账号、各岛主的私人记忆分开保存。
-      </p>
-      <p role="status" className="error">
-        {message}
-      </p>
+    <>
+      <PageHead
+        title="AI 居民"
+        description="每位居民独立设置性格、记忆与技能。设置立即影响后续请求；各账号、各岛主的私人记忆分开保存。"
+      />
+      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {message && <OkNotice>{message}</OkNotice>}
       <div className="agent-admin-grid">
         <ResidentChain />
         <section className="card">
@@ -534,6 +539,6 @@ export default function Agents() {
           </button>
         </section>
       </div>
-    </main>
+    </>
   );
 }
