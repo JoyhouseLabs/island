@@ -1,7 +1,7 @@
 import pg from "pg";
 import { studyDraftSchema } from "../apps/api/node_modules/@island/contracts/dist/index.js";
-import { draftFaults } from "../apps/api/dist/study.admin.js";
-import { studyItemKey } from "../apps/api/dist/study-rules.js";
+import { draftFaults } from "../apps/api/dist/learning/study/admin.js";
+import { studyItemKey } from "../apps/api/dist/learning/study/rules.js";
 
 const passage = (text) => ({ source: "qianziwen", text });
 const distractors = ["尺璧非宝，寸阴是竞。", "川流不息，渊澄取映。", "外受傅训，入奉母仪。"];
