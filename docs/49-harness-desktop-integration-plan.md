@@ -138,3 +138,14 @@ flowchart TB
 测试由官方 SDK 在临时目录启动隔离 Host，模型和回答使用夹具，工具实际读取测试文件。构建通过，两个测试通过；两份并行独立进程各 2/2 通过。真实 Desktop、真实模型、生产设备通道均未验收或发布。插件 README、完整验证记录和 M2 身份/协议草案分别位于新仓库 `joyhouse/plugins/island/README.md`、`joyhouse/m1-host-validation.md`、`joyhouse/m2-protocol-draft.md`。
 
 当前 GitHub 访问仍被环境限制；没有找到可启动的官方 Desktop。根仓库文档门槛因依赖下载被 EPERM 拒绝而中止，不能视为通过。原始官方 checkout 的 reset 也仍受目录写权限限制，新副本不代表原目录已清理。当前 Island 线上继续使用 v1，不因本地原型而改变执行权限。
+
+## 12. 2026-12-03 远端核验与公开状态
+
+用户要求把开源的仓库公开。核验结果和做法如下；本节取代第 10 节「远端仓库创建和推送尚未完成」的说法。
+
+- **私有仓库** `JoyhouseLabs/deepseek-harness-joyhouse` 已存在（私有，最近推送 2026-11-25），是 Joyhouse Life OS 桌面产品的内部工作区：`main` 在 `567dd38`（2026-11-13），另有 `creator-pipeline` 和四个 `codex/*` 分支，共 462 个提交。它不是第 10 节设想的插件仓库——远端任何分支上都没有 `joyhouse/` 目录；第 10、11 节说的统一计划、`joyhouse/plugins/island/` 原型、`roadmap.md`、`backlog.md` 和 M1/M2 文档只在本机 `.local/deepseek-harness-joyhouse` 工作副本的本地分支 `joyhouse`（`a457b9a`）上，从未推送，目前只有这一份。
+- **全历史审阅**（6 个分支、2656 个文件版本，两遍规则扫描加逐个阅读部署、迁移、证据、工作流文件）：没有密钥、令牌、私钥或个人数据。但有生产服务器的部署记录（主机 `116.62.105.150`、root SSH、版本目录、nginx 配置、systemd 单元、备份快照路径）、生产数据库 `joyhouse` 与 `smartstudy` 的表清单与行数、四个线上服务单元名、指向几个私有仓库和本机路径的内部说明（`AGENTS.md`、`docs/migration/`、`scripts/migration/`、`services/library-sync/deploy/`），并且 Joyhouse 自己的代码没有许可证文件（上游部分有 `apps/desktop/LICENSE` 的 MIT）。所以不把它原样公开，它保持私有。
+- **公开的是新建的快照仓库** `JoyhouseLabs/joyhouse-harness`（公开，2026-12-03）：从私有仓库 `main` 的 `567dd38` 导出，单个提交 `e39cea1`，不带历史；上游 submodule 仍锁定 `ddac9676`。导出时去掉 `AGENTS.md`、`docs/migration/`、`scripts/migration/`、`services/library-sync/deploy/`、`docs/{cloud-migration-plan,workos-integration,workspace-migration,plugin-registry-plan}.md` 和 `docs/upgrades/`，并把九个文件里指向内部资料的路径和链接改写（README 开头注明这是公开快照）。推送后用未登录方式下载复核，内部标记为零；公开仓库的 CI（产品工作区的 `pnpm check`、桌面 Rust 检查与测试）在这个提交上通过。
+- **许可证未定**：用户没有回答公开方式和许可证的问题，所以公开仓库里 Joyhouse 自己的代码暂不声明许可证（README 如实写明「声明之前仅供参考，不授权使用」）；仓库名 `joyhouse-harness` 是可改的默认选择。两者由用户决定。
+- **以后同步**：`python3 -I scripts/joyhouse-harness-public/build-public-tree.py <私有仓库.git> <输出目录> main`，再跑同目录的 `check-public-tree.py`，两步都通过才推送到公开仓库。导出脚本遇到被移走的文件或对不上的原文会直接停下，不会悄悄带出内部内容。
+- 没有发布安装包，也没有打版本标签。
