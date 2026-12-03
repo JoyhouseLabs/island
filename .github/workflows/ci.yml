@@ -57,6 +57,17 @@ jobs:
       TEST_DATABASE_URL: postgresql://island_dev:island_local_only@localhost:5432/island_test
       PUBLIC_ORIGIN: http://localhost:5178
       DEV_AUTH_ENABLED: "true"
+      # The suite assumes the switches a developer's .env turns on; without
+      # them the one behind the speaking-entities flag is refused (403).
+      BUILDING_ENABLED: "true"
+      SPEAKING_ENTITIES_ENABLED: "true"
+      KNOWLEDGE_CARDS_ENABLED: "true"
+      LEARNING_ENABLED: "true"
+      ADAPTIVE_LEARNING_ENABLED: "true"
+      ECOLOGY_ENABLED: "true"
+      PHYSICS_ENABLED: "true"
+      PHYSICS_MAINTENANCE: "false"
+      PHYSICS_MAX_ROOMS: "2"
     steps:
       - uses: actions/checkout@v4
         with:
