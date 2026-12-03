@@ -4,9 +4,9 @@
 
 当前生产版本：**游戏、API 与管理台均为 `20261203-catch-all-v1`**（2026-12-03 上线）。这一版让主岛每位常住居民都能用精灵球收服、跟着岛主走、最多带 5 个、可在伙伴档案里放生，并带上题卡的「继续学习不用等」；邮箱注册登录的代码和迁移仍在，**开关尚未打开**。见 [发布记录](docs/77-catch-all-production-release.md)。上一版 `20261202-email-login-v1`（2026-12-02）带上邮箱注册登录的代码和迁移，开关未开，见 [发布记录](docs/75-email-login-production-release.md)。上一版 `20261201-experience-v1`（2026-12-01）：伙伴档案新增「学一学」，地图可标记阅读、实验、做灯和山顶探索等活动；书屋做好的灯可从「背包 → 我的作品」带回主岛摆放。见 [生产发布记录](docs/73-island-experience-production-release.md)。上一版上线了随行伙伴与学习小题，首发题库含《千字文》、加减乘和认图形共 18 道。见 [学习小题与随行伙伴发布](docs/71-study-and-companions-production-release.md)。野鸟与精灵球保持开放：山顶的闪电鸟和绕风眠草地奔跑的格斗闪电鸟，岛主走近后投球，是否收服由服务端决定；同版上线微信桌面快捷登录（岛内登录页内嵌微信官方控件）、断线重连后的位置补发修复，以及叶子伊布靠近时消失的修复。动物社会继续运行：主岛居民每隔几分钟聚到一处讨论话题，右侧讨论流逐句显示，岛主可暂停或继续。保留由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停。
 
-## 仓库组成：闭源服务端 + 开源客户端
+## 仓库组成：服务端 + 开源客户端
 
-本仓库（`JoyhouseLabs/island`，私有）只保存服务端、管理台、数据库、部署配置和设计文档。客户端与共享规则在独立的开源仓库 `island-open`，以 git 子模块挂载在 `open/`：
+本仓库（`JoyhouseLabs/island`，2026-12-03 起公开，尚未声明许可证）保存服务端、管理台、数据库、部署配置和设计文档。客户端与共享规则在独立的开源仓库 `island-open`，以 git 子模块挂载在 `open/`：
 
 | 位置 | 仓库 | 内容 |
 |---|---|---|
@@ -14,7 +14,7 @@
 | `open/packages/contracts` | 开源 | 接口协议与 Zod 运行时校验 |
 | `open/packages/world-core` | 开源 | 确定性生成、摆放规则、成长与行走 |
 | `open/scripts/prepare-assets.mjs` | 开源 | 核心素材准备 |
-| `apps/api`、`apps/admin`、`packages/database`、`infra`、`scripts`、`e2e`、`docs` | 闭源 | 服务端、管理台、迁移、部署、端到端测试与设计 |
+| `apps/api`、`apps/admin`、`packages/database`、`infra`、`scripts`、`e2e`、`docs` | 公开（未声明许可证） | 服务端、管理台、迁移、部署、端到端测试与设计 |
 
 pnpm workspace 同时包含两边，`workspace:*` 依赖不变；只在本仓库根目录执行 `pnpm install`，不要在 `open/` 里单独安装。修改客户端时在 `open/` 内提交并推送开源仓库，再回到本仓库提交子模块指针。Dependabot 每周检查子模块更新并开拉取请求，由本仓库的 CI 验证后再合并。开源仓库不得引用本仓库的代码、配置或密钥；安全与权益检查一律在服务端完成，不依赖代码不公开。
 
