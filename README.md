@@ -22,6 +22,8 @@ pnpm workspace 同时包含两边，`workspace:*` 依赖不变；只在本仓库
 
 `.gitmodules` 使用相对地址 `../island-open`，开源仓库推送到 `JoyhouseLabs/island-open` 后，新克隆即可解析。拆分前的完整状态保留在标签 `pre-split-2026-10-21`。
 
+跨场景随行伙伴（2026-12-03，待发布）：已收服的队伍会跟着化身进入自己的房间、外围探索和已安装的发布场所。在「伙伴 → 随行队伍」可让伙伴回主岛等候，或在当前场景召回；需要放生时可在同一档案确认。见 [跨场景随行伙伴](docs/78-companions-across-scenes.md)。
+
 ## 本地运行
 
 需要 Node.js 22.12+、pnpm 10、PostgreSQL 16 命令行工具（`initdb`、`pg_ctl`、`psql`、`createdb`）。首次克隆使用 `git clone --recurse-submodules`，已有克隆执行 `git submodule update --init`。在本目录运行：
