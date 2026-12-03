@@ -6,7 +6,7 @@
 
 ## 包与备份
 
-- 私有源码 `aee1adf30c9b25a564e7a0f8d9873bc35d4da7f2`（`main`，功能分支 `feat/catch-all`、`feat/study-continue` 已合并），开源源码 `b0966a57d15e28b0c790e9db6f6b4255f2ef4f55`（`main`，`feat/catch-all` 与 `feat/study-continue` 已合并），两个仓库均已推送。
+- 私有源码 `aee1adf30c9b25a564e7a0f8d9873bc35d4da7f2`（`main`，功能分支 `feat/catch-all`、`feat/study-continue` 已合并），开源源码 `b0966a57d15e28b0c790e9db6f6b4255f2ef4f55`（`main`，`feat/catch-all` 与 `feat/study-continue` 已合并），两个仓库均已推送。发布后开源仓库另有一笔只改文档的提交 `333d6a9`（README 补上精灵球、学习小题和动物社会的说明，一条注释不再指向本仓库的文件），不影响已发布的页面。
 - 发布包 `island-20261203-catch-all-v1.tgz`（19.4 MB），SHA-256 `3d7ec159d553d8924df9b9e05659389d277138109558e15cd800e1de98d2024a`。发布清单含 11065 个文件。包在上一版的包上只替换构建产物、共享包、迁移目录、核心素材、测试和脚本：10470 个第三方依赖文件与上一版逐项一致，没有新增或升级依赖；迁移和核心素材与运行中的版本相同。
 - 切换前备份 `/var/backups/island/pre-20261203-catch-all-v1-20261202T162533Z`（4.1 MB），包括 PostgreSQL 转储及目录清单、两个环境文件、管理 API 单元、Nginx 配置目录、核心素材及三个发布指针。
 - 数据库不变：48 条迁移，没有新表、新列。唯一的收服记录在切换后仍是 version 1（4 个球、已收服闪电鸟和格斗闪电鸟、当天已领球，最后一次写入在 00:00:01 的午夜发球），要等这位岛主下一次投球、领球或放生时才写成 version 2。
