@@ -2,15 +2,15 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产游戏前端为 **`20261204-navigation-v1`**（2026-12-04 16:38 上线）。主岛首屏可以继续上次活动，地图分开地点和活动，面板支持逐层返回。见 [本次发布记录](docs/86-navigation-production-release.md)。
+当前生产游戏前端为 **`20261204-bird-riding-v1`**（2026-12-04 17:30 上线）。在「伙伴 → 随行队伍」选择已收服的闪电鸟或格斗闪电鸟，点「骑上」即可低飞或疾跑。操作与场景范围见 [鸟伙伴骑乘](docs/87-bird-riding.md)，上线检查见 [生产发布记录](docs/88-bird-riding-production-release.md)。
 
-上一版游戏前端为 **`20261204-community-v3`**，API 与管理台为 **`20261204-community-v2`**（2026-12-04 上线）。本版包含课程文件导入、内容编辑角色、活动规则重构和三处池塘锦鲤。品审中修复了精灵球和成长提示遮挡菜单的问题。见 [发布与品审记录](docs/84-community-production-release.md)。
+游戏前端 **`20261204-navigation-v1`**（2026-12-04 16:38 上线）。主岛首屏可以继续上次活动，地图分开地点和活动，面板支持逐层返回。见 [本次发布记录](docs/86-navigation-production-release.md)。
+
+此前的游戏前端为 **`20261204-community-v3`**，API 与管理台为 **`20261204-community-v2`**（2026-12-04 上线）。本版包含课程文件导入、内容编辑角色、活动规则重构和三处池塘锦鲤。品审中修复了精灵球和成长提示遮挡菜单的问题。见 [发布与品审记录](docs/84-community-production-release.md)。
 
 前端 `20261204-pickup-v1`（2026-12-04）：地上的采集物双击（手机上双触）即可捡起，单击仍然打开知识小卡片。见 [实现](docs/80-pick-up-by-double-click.md) 和 [生产发布记录](docs/81-pickup-production-release.md)。上一版 `20261204-companions-v2`（2026-12-04）：收服的队伍可随行到自己的房间、外围探索和已安装的秘境，在「伙伴 → 随行队伍」可以异地召回或放生，见 [实现](docs/78-companions-across-scenes.md) 和 [生产发布记录](docs/79-companions-production-release.md)。
 
 2026-12-03 上线的 `20261203-catch-all-v1` 让主岛每位常住居民都能用精灵球收服、跟着岛主走、最多带 5 个、可在伙伴档案里放生，并带上题卡的「继续学习不用等」；邮箱注册登录的代码和迁移仍在，**开关尚未打开**。见 [发布记录](docs/77-catch-all-production-release.md)。上一版 `20261202-email-login-v1`（2026-12-02）带上邮箱注册登录的代码和迁移，开关未开，见 [发布记录](docs/75-email-login-production-release.md)。上一版 `20261201-experience-v1`（2026-12-01）：伙伴档案新增「学一学」，地图可标记阅读、实验、做灯和山顶探索等活动；书屋做好的灯可从「背包 → 我的作品」带回主岛摆放。见 [生产发布记录](docs/73-island-experience-production-release.md)。上一版上线了随行伙伴与学习小题，首发题库含《千字文》、加减乘和认图形共 18 道。见 [学习小题与随行伙伴发布](docs/71-study-and-companions-production-release.md)。野鸟与精灵球保持开放：山顶的闪电鸟和绕风眠草地奔跑的格斗闪电鸟，岛主走近后投球，是否收服由服务端决定；同版上线微信桌面快捷登录（岛内登录页内嵌微信官方控件）、断线重连后的位置补发修复，以及叶子伊布靠近时消失的修复。动物社会继续运行：主岛居民每隔几分钟聚到一处讨论话题，右侧讨论流逐句显示，岛主可暂停或继续。保留由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停。
-
-两只收服的鸟可以从伙伴档案骑乘，闪电鸟沿开阔地低飞，格斗闪电鸟沿地面疾跑。操作与场景范围见 [鸟伙伴骑乘](docs/87-bird-riding.md)。
 
 ## 仓库组成：服务端 + 开源客户端
 
