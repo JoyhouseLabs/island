@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { startDecorating } from "./creation-helpers";
 for (const mobile of [false, true]) {
   test(`scene activity menus and decoration flow (${mobile ? "mobile" : "desktop"})`, async ({
     page,
@@ -21,7 +22,7 @@ for (const mobile of [false, true]) {
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
     // Opening the palette pauses walking; finishing restores it.
-    await page.getByRole("button", { name: "布置书屋", exact: true }).click();
+    await startDecorating(page);
     await expect(
       page.getByRole("navigation", { name: "场景编辑工具" }),
     ).toBeVisible();
@@ -75,7 +76,7 @@ for (const mobile of [false, true]) {
     await expect(
       page.getByRole("navigation", { name: "岛屿分区" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "布置家园", exact: true }).click();
+    await startDecorating(page);
     await expect(
       page.getByRole("navigation", { name: "打理小岛" }),
     ).toBeVisible();

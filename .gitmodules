@@ -1,3 +1,5 @@
 [submodule "open"]
 	path = open
-	url = ../island-open
+	# Absolute on purpose: a fork of this repository still fetches the client
+	# from its home, so a contributor does not have to fork both repositories.
+	url = https://github.com/JoyhouseLabs/island-open

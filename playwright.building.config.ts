@@ -4,7 +4,12 @@ export default defineConfig({
   testMatch: /building.*\.spec\.js$/,
   timeout: 120000,
   workers: 1,
-  use: { channel: "chrome", baseURL: "http://127.0.0.1:5193" },
+  use: {
+    channel: "chrome",
+    baseURL: "http://127.0.0.1:5193",
+    // A failing test keeps its trace: what the page showed, step by step.
+    trace: "retain-on-failure",
+  },
   webServer: [
     {
       command:

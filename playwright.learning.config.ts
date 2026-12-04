@@ -6,6 +6,8 @@ export default defineConfig({
   workers: 1,
   use: {
     channel: "chrome",
+    // A failing test keeps its trace: what the page showed, step by step.
+    trace: "retain-on-failure",
     baseURL: "http://127.0.0.1:5196",
     viewport: { width: 1440, height: 1000 },
   },

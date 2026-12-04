@@ -5,6 +5,10 @@ for (const mobile of [false, true]) {
   test(`bookshop learning round trip, cloud resume and artwork (${mobile ? "mobile" : "desktop"})`, async ({
     page,
   }) => {
+    // This test opens the three-dimensional bookshop twice. On a machine
+    // without a graphics card that takes minutes, so it gets three times the
+    // suite's timeout.
+    test.slow();
     await page.setViewportSize(
       mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 },
     );
@@ -33,7 +37,10 @@ for (const mobile of [false, true]) {
     await page
       .getByRole("button", { name: "开始：小猫造型实验室", exact: true })
       .click();
-    await expect(page).toHaveURL(/\/learn\?active=/);
+    // Starting a lesson saves the room and the island before it leaves the
+    // scene. On a slow machine that takes longer than the usual 5 seconds,
+    // so this waits for the move itself instead of guessing at its speed.
+    await page.waitForURL(/\/learn\?active=/, { timeout: 60_000 });
     await expect(page.locator("canvas")).toHaveCount(0);
     await page.getByRole("link", { name: "继续学习 →", exact: true }).click();
     await expect(
@@ -81,7 +88,10 @@ for (const mobile of [false, true]) {
     await page
       .getByRole("button", { name: "带着发现，返回小岛 →", exact: true })
       .click();
-    await expect(page).toHaveURL(new RegExp(`/library\\?world=${world.id}$`));
+    // Coming back opens the bookshop again: the same slow step as above.
+    await page.waitForURL(new RegExp(`/library\\?world=${world.id}$`), {
+      timeout: 60_000,
+    });
     await expect(page.locator("canvas")).toBeVisible();
     await page.goto("/learn");
     await expect(page.locator("canvas")).toHaveCount(0);
