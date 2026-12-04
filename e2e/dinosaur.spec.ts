@@ -57,10 +57,10 @@ for (const mobile of [false, true]) {
     await expect(page.locator("canvas")).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(/\/island$/);
-    await page.getByRole("button", { name: "去哪里 · 岛上的小地方" }).click();
+    await page.getByRole("button", { name: "地图", exact: true }).click();
     await page
-      .getByRole("navigation", { name: "岛屿分区" })
-      .getByRole("link", { name: "恐龙公园" })
+      .getByRole("dialog", { name: "地图", exact: true })
+      .getByRole("button", { name: /^恐龙公园/ })
       .click();
     await expect(page).toHaveURL(/\/dinosaur$/);
     await expect(page.locator("canvas")).toBeVisible();
