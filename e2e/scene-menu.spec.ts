@@ -49,6 +49,9 @@ for (const mobile of [false, true]) {
     ).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "完成布置", exact: true }).click();
     await page.goto("/dinosaur");
+    const growthNotice = page.getByRole("status").filter({ hasText: "小旅人" });
+    await expect(growthNotice).toBeVisible();
+    await expect(growthNotice).toHaveCSS("pointer-events", "none");
     await page
       .getByRole("button", { name: "公园导览 · 四处发现", exact: true })
       .click();
@@ -63,6 +66,7 @@ for (const mobile of [false, true]) {
       page.getByRole("heading", { name: "迅猛龙 · 有羽毛的恐龙" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "收起导览" }).click();
+    await expect(growthNotice).toHaveCount(0, { timeout: 10000 });
     await page.getByRole("button", { name: "探索外围", exact: true }).click();
     await expect(page).toHaveURL(/dinosaur\/explore/);
     await expect(
@@ -72,19 +76,20 @@ for (const mobile of [false, true]) {
     await expect(page.locator(".wild-journal")).toBeVisible();
     await page.screenshot({ path: `.local/menu-wilderness-${mobile}.png` });
     await page.goto("/island");
-    await page.getByRole("button", { name: "去哪里 · 岛上的小地方" }).click();
+    await page.getByRole("button", { name: "地图", exact: true }).click();
+    const map = page.getByRole("dialog", { name: "地图", exact: true });
     await expect(
-      page.getByRole("navigation", { name: "岛屿分区" }),
+      map.getByRole("button", { name: /^静水池塘/ }),
     ).toBeVisible();
+    await map.getByRole("button", { name: "关闭菜单", exact: true }).click();
     await startDecorating(page);
     await expect(
-      page.getByRole("navigation", { name: "打理小岛" }),
+      page.getByRole("region", { name: "布置家园" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "完成布置", exact: true }).click();
-    await page.getByRole("button", { name: "我的发现", exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: "我的发现", exact: true }),
-    ).toHaveAttribute("aria-expanded", "true");
+    await page.getByRole("button", { name: "更多", exact: true }).click();
+    await page.getByRole("button", { name: "成长与小目标", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "成长", exact: true })).toBeVisible();
     await page.screenshot({ path: `.local/menu-island-${mobile}.png` });
     expect(
       await page.evaluate(
