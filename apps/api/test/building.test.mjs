@@ -924,3 +924,48 @@ test("one invalid cell rolls back the complete wall and a confirmed wall replays
     else process.env.ISLAND_BUILDING_ENABLED = prior;
   }
 });
+
+test("slabs and rotated stairs keep separate values and older editors cannot erase them", async () => {
+  const { w, lease } = await setup();
+  const url = "/worlds/" + w.id;
+  const save = (revision, operations, forms) =>
+    req("PUT", url, {
+      baseRevision: revision,
+      deviceId: device,
+      idempotencyKey: randomUUID(),
+      leaseToken: lease.token,
+      capabilities: forms
+        ? [...BUILDING_CAPABILITIES, "blockFormsV1"]
+        : BUILDING_CAPABILITIES,
+      operations,
+    });
+  const slab = { ...stone, form: "slab" },
+    stairs = { ...stone, form: "stairs", rotation: 3 };
+  const edits = [block(4, 0, 4, slab), block(5, 0, 4, stairs)];
+  assert.equal((await save(w.revision, edits, false)).statusCode, 409);
+  const saved = ok(await save(w.revision, edits, true));
+  assert.deepEqual(readCells(saved.snapshot.construction).get("5,0,4"), stairs);
+  assert.equal(
+    (
+      await save(
+        saved.revision,
+        [{ op: "replace", snapshot: w.snapshot }],
+        false,
+      )
+    ).statusCode,
+    409,
+  );
+  assert.equal(
+    (await save(saved.revision, [block(4, 0, 4, null, stone)], true))
+      .statusCode,
+    409,
+  );
+  assert.equal(ok(await req("GET", url)).revision, saved.revision);
+  assert.equal(
+    readCells(
+      ok(await save(saved.revision, [block(4, 0, 4, stone, slab)], true))
+        .snapshot.construction,
+    ).get("4,0,4").form,
+    undefined,
+  );
+});

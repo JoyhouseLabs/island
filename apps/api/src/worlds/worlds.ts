@@ -17,7 +17,7 @@ import {
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { randomUUID, randomInt, createHash, randomBytes } from "node:crypto";
 import {
-  buildingBudgets,
+  buildingBudgets, hasBlockForms,
   islandGrid,
   worldSchema,
   createWorldSchema,
@@ -536,6 +536,8 @@ export class WorldsService {
               "INVALID_PLACEMENT",
               "对象数量或数值超出了限制。",
             );
+      if (hasBlockForms(applied.snapshot.construction) && !p.capabilities?.includes("blockFormsV1"))
+        throw new ApiError(409, "CLIENT_UPGRADE_REQUIRED", "请更新客户端后再保存半砖或楼梯。");
       const effectiveOps = diffWorld(target, applied.snapshot);
       if (target.construction?.gridId === islandGrid.id || applied.snapshot.construction?.gridId === islandGrid.id) {
         if (!p.capabilities?.includes("islandBuildingV1"))

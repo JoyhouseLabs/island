@@ -3,7 +3,7 @@ import {
   BUILDING_CAPABILITIES,
   buildingBudgets,
   deviceDefinitions,
-  islandGrid, libraryGrid,
+  islandGrid, libraryGrid, hasBlockForms,
   playerBody,
   type WorldSnapshot,
 } from "@island/contracts";
@@ -24,6 +24,8 @@ export function checkBuildingClient(body: unknown, current: WorldSnapshot) {
       : null;
   const enabled =
     Array.isArray(caps) && BUILDING_CAPABILITIES.every((v) => caps.includes(v));
+  if (hasBlockForms(current.construction) && !(Array.isArray(caps) && caps.includes("blockFormsV1")))
+    throw new ApiError(409, "CLIENT_UPGRADE_REQUIRED", "这座建筑使用了半砖或楼梯，请更新客户端后再保存。");
   if (hasBuilding(current) && !enabled)
     throw new ApiError(
       409,
@@ -106,7 +108,7 @@ export class CapabilitiesController {
       building: buildingEnabled(),
       islandBuilding: islandBuildingEnabled(),
       grids: [libraryGrid, islandGrid],
-      protocols: BUILDING_CAPABILITIES,
+      protocols: [...BUILDING_CAPABILITIES, "blockFormsV1"],
       definitions: deviceDefinitions,
       grid: libraryGrid,
       player: playerBody,

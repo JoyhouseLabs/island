@@ -190,6 +190,33 @@ for (const touch of [false, true]) {
         await panel.getByRole("button", { name: /撤销/ }).click();
         await expect.poll(count).toBe(1);
       }
+      await panel.getByLabel("搭法").selectOption(touch ? "slab" : "stairs");
+      if (!touch) await panel.getByRole("button", { name: /旋转楼梯/ }).click();
+      const point = await project(8.5, 0.215, 12.5);
+      if (touch) {
+        await page.touchscreen.tap(point.x, point.y);
+        await panel.getByRole("button", { name: "放置", exact: true }).tap();
+      } else await page.mouse.click(point.x, point.y);
+      const blockAt = async () =>
+        readCells(
+          (await api(context, "GET", "/worlds/" + home.id)).snapshot
+            .construction,
+        ).get("8,0,12");
+      await expect
+        .poll(blockAt)
+        .toMatchObject({
+          form: touch ? "slab" : "stairs",
+          rotation: touch ? 0 : 1,
+        });
+      if (touch) {
+        const { form, ...wholeBlock } = await blockAt();
+        const top = await project(8.5, 0.5, 12.5);
+        await page.touchscreen.tap(top.x, top.y);
+        await panel.getByRole("button", { name: "放置", exact: true }).tap();
+        await expect.poll(blockAt).toEqual(wholeBlock);
+        await panel.getByRole("button", { name: /撤销/ }).click();
+        await expect.poll(blockAt).toMatchObject({ form: "slab" });
+      }
       expect(errors).toEqual([]);
     } finally {
       await viewer.close();
@@ -198,7 +225,7 @@ for (const touch of [false, true]) {
   });
 }
 
-test("a walking islander enters a 7×7 house; glass and exterior walls stop the player and mount", async ({
+test("a walking islander climbs the steps into a 7×7 house; glass and exterior walls stop the player and mount", async ({
   page,
   baseURL,
 }) => {
@@ -223,7 +250,15 @@ test("a walking islander enters a 7×7 house; glass and exterior walls stop the 
   const lease = await api("POST", "/worlds/" + home.id + "/lease", {
     deviceId,
   });
-  const house = packCells(readCells(houseFixture()), islandGrid);
+  const houseCells = readCells(houseFixture());
+  for (const x of [5, 6])
+    houseCells.set(`${x},0,2`, {
+      definitionId: "island:wood",
+      definitionVersion: 1,
+      rotation: 0,
+      form: "stairs",
+    });
+  const house = packCells(houseCells, islandGrid);
   await api("PUT", "/worlds/" + home.id, {
     baseRevision: home.revision,
     deviceId,
@@ -234,6 +269,7 @@ test("a walking islander enters a 7×7 house; glass and exterior walls stop the 
       "devicesV1",
       "sceneContentV1",
       "islandBuildingV1",
+      "blockFormsV1",
     ],
     operations: diffWorld(home.snapshot, {
       ...home.snapshot,
@@ -264,16 +300,23 @@ test("a walking islander enters a 7×7 house; glass and exterior walls stop the 
       window.dispatchEvent(
         new CustomEvent("island-society-visit", { detail: at }),
       ),
-    { x: x + 5.5, z: z + 1.6 },
+    { x: x + 5.5, z: z + 1 },
   );
   await expect
     .poll(async () => Math.abs((await pose()).x - x - 5.5))
     .toBeLessThan(0.2);
   await page.evaluate(
     async (at) => {
-      (await import("/src/player/actions.ts")).playerAction.trigger("jump");
       (await import("/src/player/avatar.ts")).moveBus.send(at.x, at.z);
     },
+    { x: x + 5.5, z: z + 2.05 },
+  );
+  await expect
+    .poll(async () => Math.abs((await pose()).y - y - 0.5))
+    .toBeLessThan(0.03);
+  await page.evaluate(
+    async (at) =>
+      (await import("/src/player/avatar.ts")).moveBus.send(at.x, at.z),
     { x: x + 5.5, z: z + 6 },
   );
   await expect
