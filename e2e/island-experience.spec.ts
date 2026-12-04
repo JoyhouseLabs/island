@@ -16,7 +16,9 @@ async function openMap(page: Page) {
   await mainMenu(page)
     .getByRole("button", { name: "地图", exact: true })
     .click();
-  return page.getByRole("dialog", { name: "地图", exact: true });
+  const map = page.getByRole("dialog", { name: "地图", exact: true });
+  await map.getByRole("button", { name: "做什么", exact: true }).click();
+  return map;
 }
 
 async function openGiraffe(page: Page) {
@@ -131,9 +133,11 @@ test("the map marks an activity, opens the actual book and lets the player clear
   await expect(map.getByRole("status")).toContainText(
     "已标记「读一段《千字文》」",
   );
+  await map.getByRole("button", { name: "去哪里" }).click();
   await expect(map.getByRole("button", { name: /^林间书屋/ })).toContainText(
     "已标记",
   );
+  await map.getByRole("button", { name: "做什么", exact: true }).click();
   await map.getByRole("button", { name: "出发", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/qianziwen$/);
   await page.goBack();
@@ -142,9 +146,11 @@ test("the map marks an activity, opens the actual book and lets the player clear
     "已标记「读一段《千字文》」",
   );
   await map.getByRole("button", { name: "清除标记" }).click();
+  await map.getByRole("button", { name: "去哪里" }).click();
   await expect(
     map.getByRole("button", { name: /^林间书屋/ }),
   ).not.toContainText("已标记");
+  await map.getByRole("button", { name: "做什么" }).click();
   await map.getByRole("button", { name: /^做个形状实验/ }).click();
   await map.getByRole("button", { name: "出发", exact: true }).click();
   await expect(page).toHaveURL(/\/learn\/lessons\/geometry-01-solids$/);

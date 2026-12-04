@@ -98,3 +98,57 @@ for (const mobile of [false, true]) {
     ).toBe(true);
   });
 }
+
+test("map travel waits for the new scene and resumes exploration after a reload", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 718 });
+  const dock = page.getByRole("navigation", { name: "全场景主菜单" });
+  const menu = (name: string) => page.getByRole("dialog", { name, exact: true });
+  await page.goto("/island");
+  await expect(page.getByRole("button", { name: /下一项小目标/ })).toBeInViewport();
+  const controls = await page.locator(".resident-controls").boundingBox();
+  const header = await page.locator(".topbar").boundingBox();
+  expect(controls!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
+  await expect(page.getByRole("button", { name: "停下脚步", exact: true })).toHaveCSS("height", "44px");
+  await dock.getByRole("button", { name: "更多" }).click();
+  await expect(menu("更多").getByRole("button", { name: /下一项小目标/ })).toBeInViewport();
+  await menu("更多").getByRole("button", { name: "岛屿小铺 · Credit" }).click();
+  await expect(menu("岛屿小铺")).toBeVisible();
+  await page.keyboard.press("b");
+  await expect(menu("背包")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(menu("岛屿小铺")).toBeHidden();
+  await dock.getByRole("button", { name: "地图" }).click();
+  await expect(menu("地图").getByRole("button", { name: "去哪里" })).toHaveAttribute("aria-pressed", "true");
+  await expect(menu("地图").getByRole("button", { name: /^外围探索/ })).toBeInViewport();
+  let release!: () => void;
+  const slowChunk = new Promise<void>(resolve => { release = resolve; });
+  // A production build lazy-loads the destination. Hold its chunk until we
+  // have tried to reopen the old menu with the URL already pointing ahead.
+  await page.route(/\/(?:assets\/WildernessPage-[^/]+\.js|src\/pages\/WildernessPage\.tsx)(?:\?.*)?$/, async route => {
+    await slowChunk;
+    await route.continue();
+  });
+  try {
+    await menu("地图").getByRole("button", { name: /^外围探索/ }).click();
+    await expect(page).toHaveURL(/dinosaur\/explore$/);
+    await expect(page.getByText("正在打开这处小天地…")).toBeVisible();
+    await page.keyboard.press("b");
+    await expect(menu("背包")).toBeHidden();
+  } finally { release(); }
+  await page.getByRole("button", { name: /探索手记 ·/ }).click();
+  await dock.getByRole("button", { name: "地图" }).click();
+  await page.keyboard.press("Escape");
+  await expect(menu("地图")).toBeHidden();
+  await expect(menu("探索手记")).toBeVisible();
+  await page.keyboard.press("b");
+  await expect(menu("背包")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(menu("探索手记")).toBeHidden();
+  await page.goto("/island");
+  await dock.getByRole("button", { name: "更多" }).click();
+  const resume = menu("更多").getByRole("button", { name: /继续上次活动.*寻找恐龙足迹/ });
+  await expect(resume).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /继续上次活动.*寻找恐龙足迹/ }).click();
+  await expect(page.getByRole("navigation", { name: "探索活动" })).toBeVisible();
+});
