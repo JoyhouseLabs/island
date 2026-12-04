@@ -17,6 +17,7 @@ import {
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { randomUUID, randomInt, createHash, randomBytes } from "node:crypto";
 import {
+  buildingBudgets,
   islandGrid,
   worldSchema,
   createWorldSchema,
@@ -434,7 +435,7 @@ export class WorldsService {
             "请使用支持建造的客户端。",
           );
       }
-      if (modern && operationTargets(p.operations).size > 256)
+      if (modern && operationTargets(p.operations).size > buildingBudgets.layoutTargets)
         throw new ApiError(
           413,
           "QUOTA_EXCEEDED",

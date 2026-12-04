@@ -128,6 +128,68 @@ for (const touch of [false, true]) {
       await expect.poll(count).toBe(0);
       await panel.getByRole("button", { name: /撤销/ }).click();
       await expect.poll(count).toBe(1);
+      await panel.getByRole("button", { name: "搭方块", exact: true }).click();
+      await panel.getByLabel("搭法").selectOption(touch ? "floor" : "wall");
+      if (!touch) await panel.getByLabel("墙高").selectOption("2");
+      const start = await project(5.5, 0.215, 11.5);
+      const end = await project(9.5, 0.01, 13.5);
+      if (touch) {
+        await page.touchscreen.tap(start.x, start.y);
+        await page.touchscreen.tap(end.x, end.y);
+        const blocked = await project(9.5, 0.01, 9.5);
+        await page.touchscreen.tap(blocked.x, blocked.y);
+        await expect(panel.getByRole("status")).toContainText("已有方块");
+        await expect(
+          panel.getByRole("button", { name: "确认搭建" }),
+        ).toBeDisabled();
+        await page.touchscreen.tap(end.x, end.y);
+      } else {
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(end.x, end.y, { steps: 6 });
+        await page.mouse.up();
+      }
+      const added = touch ? 15 : 10;
+      await expect(panel.getByRole("status")).toContainText(`已选 ${added} 格`);
+      expect(await count()).toBe(1);
+      await panel.getByRole("button", { name: "确认搭建" }).click();
+      await expect.poll(count).toBe(1 + added);
+      await panel.getByRole("button", { name: /撤销/ }).click();
+      await expect.poll(count).toBe(1);
+      if (!touch) {
+        // Two independent gestures can share one autosave. Together they exceed 256 targets.
+        const saves = [];
+        page.on("request", (request) => {
+          if (
+            request.method() === "PUT" &&
+            new URL(request.url()).pathname === "/api/worlds/" + home.id
+          )
+            saves.push(request.postDataJSON());
+        });
+        const wall = async (z, height, count) => {
+          await panel.getByLabel("墙高").selectOption(String(height));
+          const from = await project(1.5, 0.215, z);
+          const to = await project(16.5, 0.01, z);
+          await page.mouse.click(from.x, from.y);
+          await page.mouse.click(to.x, to.y);
+          await expect(panel.getByRole("status")).toContainText(
+            `已选 ${count} 格`,
+          );
+          await panel.getByRole("button", { name: "确认搭建" }).click();
+        };
+        await wall(3.5, 9, 144);
+        await wall(6.5, 8, 128);
+        await expect.poll(count).toBe(273);
+        expect(
+          saves.some(
+            (save) => save.leaseToken && save.operations[0]?.op === "replace",
+          ),
+        ).toBe(true);
+        await panel.getByRole("button", { name: /撤销/ }).click();
+        await expect.poll(count).toBe(145);
+        await panel.getByRole("button", { name: /撤销/ }).click();
+        await expect.poll(count).toBe(1);
+      }
       expect(errors).toEqual([]);
     } finally {
       await viewer.close();

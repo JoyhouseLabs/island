@@ -890,3 +890,37 @@ test("an older editor can rename an island with a legacy empty grid when the new
     else process.env.ISLAND_BUILDING_ENABLED = prior;
   }
 });
+
+test("one invalid cell rolls back the complete wall and a confirmed wall replays once", async () => {
+  const w = ok(
+    await req("POST", "/worlds", { name: "搭墙测试", seed: 20261017 }),
+    201,
+  );
+  const url = "/worlds/" + w.id;
+  const lease = ok(
+    await req("POST", url + "/lease", { deviceId: device }),
+    201,
+  );
+  const prior = process.env.ISLAND_BUILDING_ENABLED;
+  try {
+    process.env.ISLAND_BUILDING_ENABLED = "true";
+    const ops = Array.from({ length: 12 }, (_, x) => block(x, 0, 0));
+    const request = {
+      baseRevision: w.revision,
+      deviceId: device,
+      leaseToken: lease.token,
+      capabilities: [...BUILDING_CAPABILITIES, "islandBuildingV1"],
+      idempotencyKey: randomUUID(),
+      operations: ops,
+    };
+    const invalid = { ...request, operations: [...ops, block(18, 0, 0)] };
+    assert.equal((await req("PUT", url, invalid)).statusCode, 422);
+    assert.equal(ok(await req("GET", url)).revision, w.revision);
+    const saved = ok(await req("PUT", url, request));
+    assert.equal(readCells(saved.snapshot.construction).size, 12);
+    assert.equal(ok(await req("PUT", url, request)).revision, saved.revision);
+  } finally {
+    if (prior === undefined) delete process.env.ISLAND_BUILDING_ENABLED;
+    else process.env.ISLAND_BUILDING_ENABLED = prior;
+  }
+});
