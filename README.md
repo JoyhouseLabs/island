@@ -2,7 +2,9 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产游戏前端为 **`20261204-community-v3`**，API 与管理台为 **`20261204-community-v2`**（2026-12-04 上线）。本版包含课程文件导入、内容编辑角色、活动规则重构和三处池塘锦鲤。品审中修复了精灵球和成长提示遮挡菜单的问题。见 [发布与品审记录](docs/84-community-production-release.md)。
+当前生产游戏前端为 **`20261204-navigation-v1`**（2026-12-04 16:38 上线）。主岛首屏可以继续上次活动，地图分开地点和活动，面板支持逐层返回。见 [本次发布记录](docs/86-navigation-production-release.md)。
+
+上一版游戏前端为 **`20261204-community-v3`**，API 与管理台为 **`20261204-community-v2`**（2026-12-04 上线）。本版包含课程文件导入、内容编辑角色、活动规则重构和三处池塘锦鲤。品审中修复了精灵球和成长提示遮挡菜单的问题。见 [发布与品审记录](docs/84-community-production-release.md)。
 
 前端 `20261204-pickup-v1`（2026-12-04）：地上的采集物双击（手机上双触）即可捡起，单击仍然打开知识小卡片。见 [实现](docs/80-pick-up-by-double-click.md) 和 [生产发布记录](docs/81-pickup-production-release.md)。上一版 `20261204-companions-v2`（2026-12-04）：收服的队伍可随行到自己的房间、外围探索和已安装的秘境，在「伙伴 → 随行队伍」可以异地召回或放生，见 [实现](docs/78-companions-across-scenes.md) 和 [生产发布记录](docs/79-companions-production-release.md)。
 
