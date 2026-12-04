@@ -100,7 +100,7 @@ try {
  assert.equal(await page.evaluate(async()=>(await fetch('/api/admin/agents')).status),403);
  await nav.getByRole('link',{name:'学习课程',exact:true}).click();
  const sourceLesson=JSON.parse(await readFile(new URL('../content/lessons/cat-shape-lab.json',import.meta.url)));
- await page.getByRole('link',{name:sourceLesson.title,exact:true}).click();
+ await page.locator(`a[href="/lessons/${sourceLesson.id}"]`).click();
  await expect(page.getByRole('heading',{name:sourceLesson.title,exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'下架',exact:true})).toHaveCount(0);
  await page.getByRole('link',{name:'返回列表',exact:true}).click();
