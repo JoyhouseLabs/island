@@ -2,7 +2,7 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产游戏前端为 **`20261204-companions-v2`**（2026-12-04 上线）。API 与管理台运行 `20261203-catch-all-v1`。新版队伍可随行到自己的房间、外围探索和已安装的秘境。在「伙伴 → 随行队伍」可以异地召回或放生。见 [实现](docs/78-companions-across-scenes.md) 和 [生产发布记录](docs/79-companions-production-release.md)。
+当前生产游戏前端为 **`20261204-pickup-v1`**（2026-12-04 上线）：地上的采集物双击（手机上双触）即可捡起，单击仍然打开知识小卡片。见 [实现](docs/80-pick-up-by-double-click.md) 和 [生产发布记录](docs/81-pickup-production-release.md)。上一版 `20261204-companions-v2`（2026-12-04）：收服的队伍可随行到自己的房间、外围探索和已安装的秘境，在「伙伴 → 随行队伍」可以异地召回或放生，见 [实现](docs/78-companions-across-scenes.md) 和 [生产发布记录](docs/79-companions-production-release.md)。API 与管理台运行 `20261203-catch-all-v1`。
 
 2026-12-03 上线的 `20261203-catch-all-v1` 让主岛每位常住居民都能用精灵球收服、跟着岛主走、最多带 5 个、可在伙伴档案里放生，并带上题卡的「继续学习不用等」；邮箱注册登录的代码和迁移仍在，**开关尚未打开**。见 [发布记录](docs/77-catch-all-production-release.md)。上一版 `20261202-email-login-v1`（2026-12-02）带上邮箱注册登录的代码和迁移，开关未开，见 [发布记录](docs/75-email-login-production-release.md)。上一版 `20261201-experience-v1`（2026-12-01）：伙伴档案新增「学一学」，地图可标记阅读、实验、做灯和山顶探索等活动；书屋做好的灯可从「背包 → 我的作品」带回主岛摆放。见 [生产发布记录](docs/73-island-experience-production-release.md)。上一版上线了随行伙伴与学习小题，首发题库含《千字文》、加减乘和认图形共 18 道。见 [学习小题与随行伙伴发布](docs/71-study-and-companions-production-release.md)。野鸟与精灵球保持开放：山顶的闪电鸟和绕风眠草地奔跑的格斗闪电鸟，岛主走近后投球，是否收服由服务端决定；同版上线微信桌面快捷登录（岛内登录页内嵌微信官方控件）、断线重连后的位置补发修复，以及叶子伊布靠近时消失的修复。动物社会继续运行：主岛居民每隔几分钟聚到一处讨论话题，右侧讨论流逐句显示，岛主可暂停或继续。保留由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停。
 
@@ -48,7 +48,7 @@ pnpm dev
 
 ## 可以体验的内容
 
-双击捡起采集物（2026-12-04，已合并到 `main`，**尚未上线**）：地上的花瓣、松果、贝壳等采集物，除了走近自动捡，现在双击它（手机上双击屏幕）就能直接捡起来，不限距离；计次、第一次捡到的星星、音效和星屑都与走近捡相同。单击仍然打开知识小卡片，只是先等 350 毫秒确认不是双击。纯前端改动，没有接口、迁移或开关变化。见 [实现与验证](docs/80-pick-up-by-double-click.md)。
+双击捡起采集物（2026-12-04，已上线）：地上的花瓣、松果、贝壳等采集物，除了走近自动捡，现在双击它（手机上双击屏幕）就能直接捡起来，不限距离；计次、第一次捡到的星星、音效和星屑都与走近捡相同。单击仍然打开知识小卡片，只是先等 350 毫秒确认不是双击。纯前端改动，没有接口、迁移或开关变化。见 [实现与验证](docs/80-pick-up-by-double-click.md) 和 [生产发布记录](docs/81-pickup-production-release.md)。
 
 岛屿体验改进（2026-12-01，已上线）：已登录岛主可从动物档案点「学一学」，答完看到解释和完成的小目标。2026-12-02 起答完点「继续学习」同一只伙伴立刻出下一题，点「先去玩」回到场景；主动要的题不再受 90 秒冷却等待（2026-12-03 随 `20261203-catch-all-v1` 上线，见 [发布记录](docs/77-catch-all-production-release.md)）。地图可标记阅读《千字文》、形状实验、做灯或山顶探索等活动。林间书屋可用模板做一盏灯，保存后的作品可在全场景背包查看并带回主岛摆放。使用现有作品版本、存档和服务端判题规则。见 [小岛活动、学习与作品](docs/72-island-experience.md) 和 [生产检查](docs/73-island-experience-production-release.md)。
 
@@ -255,7 +255,7 @@ pnpm build
 
 ## 设计文档
 
-- [双击捡起采集物](docs/80-pick-up-by-double-click.md)：双击地上的采集物直接捡起，单击仍开知识卡片但先等 350 毫秒；规则、验证范围与未做部分（2026-12-04 已合并，**尚未上线**）。
+- [双击捡起采集物](docs/80-pick-up-by-double-click.md)：双击地上的采集物直接捡起，单击仍开知识卡片但先等 350 毫秒；规则、验证范围与未做部分；[生产发布记录](docs/81-pickup-production-release.md)（2026-12-04 已上线，只发前端）。
 - [邮箱注册与登录](docs/74-email-login.md)：不依赖微信的邮箱 + 密码登录、可选的发信服务（邮箱确认、找回密码）、限流与会话规则、管理台与命令行脚本；[生产发布记录](docs/75-email-login-production-release.md)（2026-12-02 代码已上线，**开关未开**）。
 - [小岛活动、学习与作品](docs/72-island-experience.md) · 主动出题、地图活动标记、书屋做灯及背包摆放，见 [生产发布记录](docs/73-island-experience-production-release.md)。
 - [学习小题](docs/69-study-questions.md)：摸摸动物时偶尔出现的学习题（千字文、加减乘、认图形）、服务端判题与成长任务、管理台题库与 AI 生成；[生产发布记录](docs/71-study-and-companions-production-release.md)（2026-11-30）。
