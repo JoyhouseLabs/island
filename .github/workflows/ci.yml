@@ -200,6 +200,12 @@ jobs:
           node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm db:migrate
       - run: pnpm exec playwright install --with-deps chrome
+      # Some of these suites read the database address from a .env file in
+      # the working directory, as a developer has one; the job has the
+      # address in its environment.
+      - name: 写出 .env
+        run: |
+          printf 'DATABASE_URL=%s\nTEST_DATABASE_URL=%s\n' "$DATABASE_URL" "$TEST_DATABASE_URL" > .env
       - run: pnpm test:e2e
       # What the browser was doing when a test failed: its trace and
       # screenshots, and each suite's JSON report.
