@@ -22,7 +22,9 @@ pnpm workspace 同时包含两边，`workspace:*` 依赖不变；只在本仓库
 
 服务端不读取子模块目录。`pnpm assets:prepare` 在开源仓库生成素材后，复制到 `data/core-assets`（可用 `CORE_ASSETS_DIR` 改位置），API 只从这里提供狐狸模型和声音。
 
-`.gitmodules` 使用相对地址 `../island-open`，开源仓库推送到 `JoyhouseLabs/island-open` 后，新克隆即可解析。拆分前的完整状态保留在标签 `pre-split-2026-10-21`。
+`.gitmodules` 用绝对地址指向 `JoyhouseLabs/island-open`：fork 本仓库后 `open/` 仍从客户端仓库获取，不必同时 fork 两边（两边都要改时再 fork 客户端）。拆分前的完整状态保留在标签 `pre-split-2026-10-21`。
+
+怎么贡献（加课程、加动物、加场景、加互动、加接口）见 [CONTRIBUTING](CONTRIBUTING.md) 与 [open/CONTRIBUTING](open/CONTRIBUTING.md)。课程放在仓库里：`content/lessons/` 一门课一个 JSON 文件，`node scripts/content.mjs check` 用服务端同一套规则校验（持续集成会跑），管理台「学习课程」里的「导入课程文件」把它读进编辑器当草稿，读过文件不会改动线上，保存和发布才会。本仓库尚未声明许可证；贡献者许可协议、安全说明和议题表单已就位（2026-12-04）。
 
 ## 本地运行
 
@@ -131,6 +133,8 @@ node --env-file=.env scripts/grant-admin.mjs <用户名或用户 id>
 
 同时把管理台的来源写入 `ADMIN_ORIGINS`。管理接口拒绝来自游戏页面的请求。访客账号会被这个脚本拒绝。
 
+只负责内容的账号用 `scripts/grant-editor.mjs` 授予「内容编辑」（`--revoke` 取消）：可以进管理台编辑课程、书籍、动物、场景、卡片和题库的草稿；不能发布、下架、上传素材、让 AI 写题，也看不到用户、智能体和运营页面（2026-12-04）。
+
 开发时可打开 `http://localhost:5178/vegetation.html` 检查植被近景、四季和轻量档。这是独立的 Vite 开发预览，不读取账号或存档，不包含在正式构建入口中。树形算法位于 `open/packages/world-core/src/trees.ts`，渲染仍通过实例化合批，避免每片叶子产生一个 draw call。
 
 ## 独立场景：私家花园
@@ -219,9 +223,12 @@ pnpm typecheck
 pnpm test
 pnpm test:integration
 pnpm build
+node scripts/content.mjs check
 ```
 
-集成测试使用真实 `TEST_DATABASE_URL`，要求数据库名以 `_test` 结尾。覆盖身份隔离、来源校验、保存/重放、版本冲突、并发写入、租约接管/过期、无效摆放、资源哈希和生产禁用开发登录。不会清空开发存档。
+集成测试使用真实 `TEST_DATABASE_URL`，要求数据库名以 `_test` 结尾。覆盖身份隔离、来源校验、保存/重放、版本冲突、并发写入、租约接管/过期、无效摆放、资源哈希、生产禁用开发登录和管理台的内容编辑角色。不会清空开发存档。
+
+浏览器测试：`pnpm test:e2e:learning`（学习中心，含管理台编辑与发布）是持续集成里拦截合并的那一套。其余 `test:e2e:*` 写于 2026-12-01 全场景菜单改版之前，部分仍在找已经搬走的入口，一条依赖不总在屏幕上的标签；持续集成每次都跑并保留记录，但暂不拦截，修好后去掉工作流里的豁免。
 
 | 目录 | 职责 |
 |---|---|
@@ -231,7 +238,8 @@ pnpm build
 | `open/packages/contracts`（开源） | Zod 运行时校验、世界与 API 类型 |
 | `open/packages/world-core`（开源） | 确定性生成、地形采样、保护区、生长、巡游路径、物体通行注册表（`surfaces.ts`）与场景静态物数据表（`statics.ts`） |
 | `packages/database` | Drizzle 表定义与 SQL 迁移 |
-| `scripts` | 专用数据库启动与迁移；资源准备在 `open/scripts` |
+| `scripts` | 专用数据库启动与迁移、授予管理台角色、发布与检查脚本；资源准备在 `open/scripts` |
+| `content/lessons` | 仓库里的课程文件，一门课一个 JSON；`scripts/content.mjs` 校验、与数据库比对 |
 
 ### 服务端源码布局（`apps/api/src`）
 

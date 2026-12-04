@@ -71,10 +71,23 @@ fork 了本仓库的话，`open/` 会自动从 `JoyhouseLabs/island-open` 获取
 | 加一门课程 | [课程文件](content/lessons/README.md)：在 `content/lessons/` 放一个文件，跑校验，提拉取请求 |
 | 加一种新的活动类型 | [学习模块](apps/api/src/learning/README.md)：活动类型登记表，四处各加一条，漏一处编译不过 |
 | 加一种动物、一个场景道具、一种点击交互 | [open/CONTRIBUTING.md](open/CONTRIBUTING.md) 里的对应章节 |
-| 加一种由服务端裁决的玩法（类似精灵球） | [共享的玩法请求格式](docs/83-community-contributions.md) |
+| 加一种由服务端裁决的玩法（类似精灵球） | 下文「加一种玩法」：照精灵球和星光秘境的样子，六件东西各就各位 |
 | 加一个接口 | 新模块放进对应的领域目录；每个接口必须鉴权、转发请求，或按源码相对路径登记进 `scripts/check-auth.mjs` 的公开路由清单 |
 | 改数据库 | `packages/database/migrations/` 里新增一个迁移，文件名 `NNNN_说明.sql`；只升不降，不修改已经上线过的迁移 |
 | 管理台加页面 | 入口、分组和路由只在 `apps/admin/src/navigation.tsx` 登记；页面用 `src/ui/` 和 `src/lib/` 里现成的部件 |
+
+### 加一种玩法（由服务端裁决）
+
+精灵球和星光秘境是同一种做法，各写了一遍；目前没有抽出共用代码，新玩法照着写，六件东西各就各位：
+
+1. **协议**（`open/packages/contracts/src/birds.ts` 是样子）：状态的 schema、动作的联合类型、请求格式 `{ actionId, expectedRevision, action }`、给玩家看的数值（如 `BIRD_RULES`）。
+2. **规则**（`open/packages/world-core/src/birds.ts`）：纯函数 `applyBirdPlay(state, request, now, { roll })`，随机数可注入，拒绝时抛出带代码的错误，并配单元测试。对错只在这里和服务端算，正解不下发到浏览器。
+3. **存储**：一个迁移，建状态表和操作回执表（`world_id`、`action_id`、`actor_id`、`request_hash`、`revision`、`message`）。
+4. **接口**（`apps/api/src/residents/bird-play.ts`）：限流 → 校验请求 → 事务里先锁住房、再锁玩法的记录 → 查回执（同一操作编号重试返回原结果；同编号不同内容拒绝）→ 核对化名真的在那里 → 跑规则 → 写状态和回执。开关加在 `core/features.ts`，默认关。
+5. **客户端**：一个钩子管轮次、锁、待重试和本机兜底（`open/apps/web/src/birds/useBirdPlay.ts`）。
+6. **测试**：规则的单元测试、接口的集成测试（`apps/api/test/birds.test.mjs`）、浏览器里的来回。
+
+记录只升不降：读取时认旧版本，下一次写入才落盘成新版本；切换后不要把接口单独退回不认识新版本的旧版，回退用开关整体关闭或向前修复。
 
 ### 第三方名称
 
