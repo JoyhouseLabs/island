@@ -7,6 +7,7 @@ import {
   readCells,
   packCells,
 } from "../open/packages/world-core/dist/index.js";
+import { decoratingReady } from "./creation-helpers.ts";
 test("actual avatar enters house, collides with glass/roof, sits on and leaves a raised bench", async () => {
   const origin = "http://127.0.0.1:5193",
     b = await chromium.launch({ channel: "chrome", headless: true }),
@@ -75,9 +76,7 @@ test("actual avatar enters house, collides with glass/roof, sits on and leaves a
       deviceId,
     );
     await p.goto(origin + "/library?buildingCheck=1&world=" + parent.id);
-    await expect(
-      p.getByRole("button", { name: "布置书屋", exact: true }),
-    ).toBeEnabled();
+    await decoratingReady(p);
     const pos = () =>
       p.evaluate(
         async () =>
@@ -140,9 +139,7 @@ test("actual avatar enters house, collides with glass/roof, sits on and leaves a
     console.log("ceiling peak", peak);
     console.log("PASS actual player doorway/floor/glass/ceiling");
     await p.reload();
-    await expect(
-      p.getByRole("button", { name: "布置书屋", exact: true }),
-    ).toBeEnabled();
+    await decoratingReady(p);
     await move(6, 8);
     await move(26, 4);
     await move(26, -5);

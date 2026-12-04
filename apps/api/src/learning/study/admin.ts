@@ -71,7 +71,7 @@ export class StudyAdminService {
 
   /** Every theme with its draft, and how many versions it has. */
   async list(req: FastifyRequest) {
-    await this.admin.requireAdmin(req);
+    await this.admin.requireEditor(req);
     const { rows } = await this.db.pool.query(
       `SELECT t.id, t.status, t.latest_version, t.updated_at, t.draft,
               (SELECT count(*)::int FROM study_versions v WHERE v.theme_id=t.id) AS versions
@@ -93,8 +93,7 @@ export class StudyAdminService {
 
   /** Saves the draft. A draft may hold questions that are not ready. */
   async save(req: FastifyRequest, id: string, body: unknown) {
-    await this.admin.requireAdmin(req);
-    await this.allow(req);
+    await this.allow(req, true);
     themeId(id);
     const parsed = studyDraftSchema.safeParse(
       typeof body === "object" && body !== null && "draft" in body
@@ -179,7 +178,7 @@ export class StudyAdminService {
 
   /** One stored version of a theme, for looking back at what was asked. */
   async version(req: FastifyRequest, id: string, version: string) {
-    await this.admin.requireAdmin(req);
+    await this.admin.requireEditor(req);
     const n = Number(version);
     if (!Number.isInteger(n) || n < 1)
       throw new ApiError(400, "INVALID_VERSION", "版本号无效。");
@@ -198,8 +197,10 @@ export class StudyAdminService {
   }
 
   /** Console writes are few; a flood of them is not the console. */
-  private async allow(req: FastifyRequest) {
-    const user = await this.admin.requireAdmin(req);
+  private async allow(req: FastifyRequest, editing = false) {
+    const user = editing
+      ? await this.admin.requireEditor(req)
+      : await this.admin.requireAdmin(req);
     requireFeature("study");
     if (!this.hits.allow(`study-admin:${user.id}`, 60, 60_000))
       throw new ApiError(429, "TOO_MANY_ACTIONS", "改得太快了，歇一会儿再试。");

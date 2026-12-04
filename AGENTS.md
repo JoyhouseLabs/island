@@ -5,12 +5,13 @@
 ## 状态与文档
 
 - 当前版本、功能边界、验证命令以 `README.md` 为权威入口，动手前先读。
-- 设计与发布记录在 `docs/00`–`docs/12`。功能改动同步 README；生产发布、域名或运维操作追加新的 `docs/NN` 并在 README 挂链接。
+- 设计与发布记录在 `docs/`，从 `docs/00` 起按编号递增（2026-12-04 已到 `docs/83`）。功能改动同步 README；生产发布、域名或运维操作追加新的 `docs/NN` 并在 README 挂链接。
 - 未实际验证的内容不得写成“已验收”；区分本地测试、隔离测试环境与线上检查，如实记录。
+- 面向贡献者的规则在两个仓库的 `CONTRIBUTING.md`（本仓库根目录、`open/CONTRIBUTING.md`），加课程、加动物、加场景、加互动的步骤写在那里；本文件保留给在本机工作的协作者。两边不一致时以 CONTRIBUTING 为准，并回头修正本文件。
 
 ## 仓库结构：服务端仓库 + 开源客户端子模块
 
-- **两个仓库都是公开的**（2026-12-03 用户决定，连同 `deepseek-harness-joyhouse` 一起公开；三者都还没有声明许可证）。公开前核对过全部历史：没有密钥、令牌、私钥或个人数据进入 Git，密钥只放服务器的环境文件。`docs/`、`scripts/`、`infra/` 里的服务器地址、备份路径和发布步骤随之公开，这是用户的决定；仍然不要把密钥、会话或生产存档写进仓库。
+- **两个仓库都是公开的**（2026-12-03 用户决定，连同 `deepseek-harness-joyhouse` 一起公开；客户端仓库 `island-open` 已声明许可——应用 AGPL-3.0-only、协议与世界规则 Apache-2.0、另有贡献者许可协议与商标说明，本仓库与 `deepseek-harness-joyhouse` 还没有声明许可证；2026-12-04 给本仓库补了贡献指南、贡献者许可协议与安全说明，许可证待用户决定，不得替用户选）。公开前核对过全部历史：没有密钥、令牌、私钥或个人数据进入 Git，密钥只放服务器的环境文件。`docs/`、`scripts/`、`infra/` 里的服务器地址、备份路径和发布步骤随之公开，这是用户的决定；仍然不要把密钥、会话或生产存档写进仓库。
 - 服务端、管理台、数据库、部署配置和文档在本仓库；客户端 `open/apps/web` 与共享包 `open/packages/contracts`、`open/packages/world-core` 在开源仓库 `JoyhouseLabs/island-open`，以 git 子模块挂在 `open/`。
 - 只在本仓库根目录执行 `pnpm install`，不要在 `open/` 里单独安装。
 - 修改客户端：先在 `open/` 内提交并推送开源仓库，再回本仓库提交子模块指针。
@@ -31,13 +32,13 @@
 
 ## 已确认的技术与美术方案（2026-10-26）
 
-- 技术栈维持：客户端 React + R3F + Three.js，服务端 NestJS + Fastify + PostgreSQL；不更换引擎，不引入 Babylon.js、Unity WebGL、Godot 等替代方案。玩法与交互增强在现有栈上扩展；物理需求用已封装的 Rapier（physics-core）。
+- 技术栈维持：客户端 React + R3F + Three.js，服务端 NestJS + Fastify + PostgreSQL；不更换引擎，不引入 Babylon.js、Unity WebGL、Godot 等替代方案。玩法与交互增强在现有栈上扩展；物理需求用已封装的 Rapier（physics-core；2026-12-04 核对：`open/packages/physics-core` 在 `main` 上没有跟踪的文件，用到时先核实它在哪个分支）。
 - 美术路线维持：低多边形几何 + 纯色（可加轻纹理）材质 + 平滑渐变光影与实时软影。对标商业卡通农场类产品，属同族主流方案。toon 卡通色阶/描边渲染已于 2026-10-26 评估后决定不采用；结论：只换材质不调光收益很小，且调光是全场景改动。
 - 观感升级走资产丰富度，不走材质或引擎替换：更细的模型部件、骨骼动画模型（GLB，复用狐狸管线与管理台上传入口）、场景密度与构图。引入 AI 生成模型（Tripo 等）时须先做风格统一（去 PBR 贴图转纯色/顶点色），CC0/CC-BY 资产记入 CREDITS。
-- style-preview.html 对比页仅为本地开发预览，未提交，可随时删除；不影响正式构建与线上。
+- `open/apps/web/style-preview.html` 对比页是本地开发预览，已提交，不在正式构建入口里；不影响线上。
 - 几何搭建约定（源自 2026-10-26 小屋门口台阶 z-fighting 修复，见 `Island.tsx` 的 Building 组件）：相邻或叠放的几何体不得共面——同高度顶面贴合、同平面贴面会在相机移动时深度冲突闪烁。需要贴合或叠放时，留出约 0.02 的偏移（台阶顶面高于台基、背面与墙面脱开各 2cm）。新建房屋、台阶、平台、装饰叠加几何时按此自查。
 - 通行/碰撞属性统一（2026-10-26）：新增物体类型必须登记 `world-core/src/surfaces.ts` 的对应注册表（实体 / 场所道具 / 家具形状，Record 类型在编译期强制登记）；场景静态物一律写进 `world-core/src/statics.ts` 数据表，渲染与碰撞共用同一份数据，禁止再把坐标或半径手工抄写到碰撞表或渲染组件里。
-- 物种注册表（2026-10-27）：动物物种的唯一登记处是 `open/packages/contracts/src/species.ts`（SPECIES + SpeciesProfile：中文名、LLM 人设、空格对话台词、叫声素材 id、行为参数、生态名字库与偏好、可选解锁）。新增物种固定只改三处：species.ts 一条登记、`web/src/animals/AnimalMesh.tsx` 一个造型函数加分发表一行（`Record<Species,…>` 漏写会编译报错）、`open/scripts/prepare-assets.mjs` 的 voiceRecipes 一条叫声配方。其余消费方（subject 正则、管理台物种枚举、api 物种名、叫声映射、Animal 行为参数、ecology、走近台词、解锁过滤）一律从注册表派生，不得再新增散落的物种枚举。
+- 物种注册表（2026-10-27，2026-12-04 更正）：动物物种的唯一登记处是 `open/packages/contracts/src/species.ts`（SPECIES + SpeciesProfile：中文名、LLM 人设、走近台词、叫声素材 id、行为参数含可选的 `greeting`、生态选项 `naturalBirth` 与 `encounters`——每项必填，作为固定伙伴加进来的写 false，否则会改变老玩家已有的生态朋友）。新增一种内置动物要改五处，步骤见 `open/CONTRIBUTING.md`「加一种动物」：species.ts 一条登记、`web/src/animals/meshes/<物种>.tsx` 一个造型加 `AnimalMesh.tsx` 分发表一行、`prepare-assets.mjs` 一条叫声配方并提交生成的素材、要住上岛的在 `world-core/src/residents.ts` 加一行（住处、名字、偏好、`catchId`、`hint`）并同步 `ecology.test.ts` 与 `birds.test.ts` 里写死的名单、`CREDITS.md` 署名。其余消费方一律从注册表派生，不得再新增散落的物种枚举，也不得按物种编号写特判。
 - 源码布局（2026-12-02）：服务端 `apps/api/src` 按领域分目录——`core`、`auth`、`payments`、`worlds`、`content`、`learning`（含 `study/`）、`reading`、`studio`、`residents`（含 `agents/`），只有入口 `main.ts` 与装配 `app.ts` 留在根目录。新模块进对应目录，文件名用连字符；同一功能族的多个角色用子目录加角色名，不再新增 `x.y.ts` 或与文件夹混排的平铺写法。`data/` 目录位置只在 `core/paths.ts` 计算；构建前清空 `dist`，测试与脚本按 `dist/<目录>/<文件>.js` 引用；`scripts/check-auth.mjs` 的公开路由按源码相对路径登记，移动文件要同步改。管理台 `apps/admin` 的入口、分组与路由只在 `src/navigation.tsx` 定义，页面统一用 `src/ui/`（页头、状态标签、提示、编辑器操作区）和 `src/lib/`（内容编辑器与列表逻辑）；加页面先在导航表登记，不在页面里另写一套。管理台叫法统一为：下架、保存并发布新版、返回列表、查找用户。
 
 ## 后续明确要求优先

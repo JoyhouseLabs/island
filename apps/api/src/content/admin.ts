@@ -64,13 +64,31 @@ export class AdminService {
     @Inject(Database) private db: Database,
     @Inject(AuthService) private auth: AuthService,
   ) {}
-  async requireAdmin(req: FastifyRequest) {
+  /** The signed-in account behind a console request. Console requests only
+   *  count from a console origin; a game page cannot act as the console. */
+  private async consoleUser(req: FastifyRequest) {
     const origin = req.headers.origin;
     if (!origin || !this.auth.config.adminOrigins.includes(origin))
       throw new ApiError(403, "ADMIN_ORIGIN", "请从管理台打开。");
     const user = await this.auth.current(req);
-    if (user.role !== "admin" || user.provider === "guest")
+    if (user.provider === "guest")
+      throw new ApiError(403, "FORBIDDEN", "访客不能使用管理台。");
+    return user;
+  }
+  /** Who may do everything: an admin. Publishing, assets, users, agents
+   *  and operations ask for this. */
+  async requireAdmin(req: FastifyRequest) {
+    const user = await this.consoleUser(req);
+    if (user.role !== "admin")
       throw new ApiError(403, "FORBIDDEN", "需要管理员权限。");
+    return user;
+  }
+  /** Who may edit content and its drafts: a content editor or an admin.
+   *  An editor reads the content lists, saves drafts, and nothing else. */
+  async requireEditor(req: FastifyRequest) {
+    const user = await this.consoleUser(req);
+    if (user.role !== "admin" && user.role !== "editor")
+      throw new ApiError(403, "FORBIDDEN", "需要内容编辑或管理员权限。");
     return user;
   }
   async searchUsers(query: string) {
@@ -157,7 +175,7 @@ export class AdminService {
     id: string,
     body: unknown,
   ) {
-    await this.requireAdmin(req);
+    await this.requireEditor(req);
     const parsed = schemas[kind].safeParse(
       typeof body === "object" && body !== null && "definition" in body
         ? (body as { definition: unknown }).definition
@@ -332,7 +350,7 @@ async function checkAsset(
 export class AdminController {
   constructor(@Inject(AdminService) private admin: AdminService) {}
   @Get("overview") async overview(@Req() req: FastifyRequest) {
-    await this.admin.requireAdmin(req);
+    await this.admin.requireEditor(req);
     const counts = await Promise.all(
       (["book", "animal", "place", "card"] as const).map(async (kind) => {
         const items = await this.admin.list(kind);
@@ -349,7 +367,7 @@ export class AdminController {
     return Object.assign({}, ...counts);
   }
   @Get("lessons") async lessons(@Req() req: FastifyRequest) {
-    await this.admin.requireAdmin(req);
+    await this.admin.requireEditor(req);
     return this.admin.list("lesson");
   }
   @Put("lessons/:id") saveLesson(@Req() req: FastifyRequest, @Param("id") id: string, @Body() body: unknown) {
@@ -362,19 +380,19 @@ export class AdminController {
     return this.admin.retire(req, "lesson", id);
   }
   @Get("books") async books(@Req() req: FastifyRequest) {
-    await this.admin.requireAdmin(req);
+    await this.admin.requireEditor(req);
     return this.admin.list("book");
   }
   @Get("animals") async animals(@Req() req: FastifyRequest) {
-    await this.admin.requireAdmin(req);
+    await this.admin.requireEditor(req);
     return this.admin.list("animal");
   }
   @Get("places") async places(@Req() req: FastifyRequest) {
-    await this.admin.requireAdmin(req);
+    await this.admin.requireEditor(req);
     return this.admin.list("place");
   }
   @Get("cards") async cards(@Req() req: FastifyRequest) {
-    await this.admin.requireAdmin(req);
+    await this.admin.requireEditor(req);
     return this.admin.list("card");
   }
   @Put("books/:id") saveBook(
@@ -489,7 +507,7 @@ export class AdminController {
     return this.admin.uninstall(id, itemId);
   }
   @Get("assets") async assets(@Req() req: FastifyRequest) {
-    await this.admin.requireAdmin(req);
+    await this.admin.requireEditor(req);
     return this.admin.listAssets();
   }
   @Delete("assets/:id") deleteAsset(

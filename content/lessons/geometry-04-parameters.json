@@ -1,0 +1,47 @@
+{
+  "id": "geometry-04-parameters",
+  "title": "参数实验室",
+  "description": "用形体种类、高和底面大小描述模型，尝试复现一个目标。",
+  "minutes": 12,
+  "trigger": "library",
+  "prerequisite": "geometry-03-features",
+  "series": {
+    "id": "geometry-ai",
+    "title": "几何与模型 · AI 基础",
+    "order": 4,
+    "description": "先观察与描述，再调整参数，最后用样例训练和检验。前三课自由探索，后两课按前置任务解锁；可以和家长一起完成。"
+  },
+  "goals": [
+    "知道参数如何控制模型",
+    "一次只改一个参数并观察结果",
+    "区分几何参数调整和机器学习训练"
+  ],
+  "steps": [
+    {
+      "id": "explore",
+      "kind": "geometry-lab",
+      "title": "用参数复现一个模型",
+      "text": "目标是一个圆锥：高 2.6，底面半径 0.9。先选择正确的形体，一次改变一个参数，比较左侧你的模型与右侧目标。记录哪些特征保持不变。",
+      "geometry": {
+        "mode": "parameters",
+        "target": {
+          "solid": "cone",
+          "height": 2.6,
+          "size": 0.9
+        }
+      }
+    },
+    {
+      "id": "think",
+      "kind": "choice",
+      "title": "拖动滑块就是 AI 训练吗？",
+      "text": "我们刚才直接修改了圆锥高度。下面哪句话更准确？",
+      "options": [
+        "这是人手动修改几何模型参数",
+        "只要动了滑块，就训练了大模型",
+        "圆锥自己学会了变高"
+      ],
+      "correctIndex": 0
+    }
+  ]
+}

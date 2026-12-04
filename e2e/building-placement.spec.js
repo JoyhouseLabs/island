@@ -1,5 +1,6 @@
 import { test, chromium, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { startDecorating } from "./creation-helpers.ts";
 
 test("three-dimensional previews, named materials and actual ground/platform placement", async ({
   baseURL,
@@ -59,7 +60,7 @@ test("three-dimensional previews, named materials and actual ground/platform pla
     await page.goto(origin + "/library?buildingCheck=1&world=" + parent.id);
     const panel = page.getByLabel("建造与整理"),
       confirm = panel.getByRole("button", { name: "放置", exact: true });
-    await page.getByRole("button", { name: "布置书屋", exact: true }).click();
+    await startDecorating(page);
     await page.getByRole("button", { name: "装置", exact: true }).click();
     await panel.getByRole("button", { name: "展开物件与说明" }).click();
     await expect(panel.locator(".item-preview canvas")).toBeVisible();
@@ -153,7 +154,7 @@ test("three-dimensional previews, named materials and actual ground/platform pla
     expect(saved.placement.y).toBe(1);
     expect(saved.placement.support.type).toBe("blockTop");
     await page.reload();
-    await page.getByRole("button", { name: "布置书屋", exact: true }).click();
+    await startDecorating(page);
     await page.getByRole("button", { name: "建造", exact: true }).click();
     await panel.getByRole("button", { name: "展开物件与说明" }).click();
     for (const [name, description] of [

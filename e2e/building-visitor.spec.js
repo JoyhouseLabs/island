@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { startDecorating } from "./creation-helpers.ts";
 test("four device labels open; visitors see published text only; revoked links stop content reads", async ({
   browser,
   baseURL,
@@ -112,7 +113,7 @@ test("four device labels open; visitors see published text only; revoked links s
       deviceId,
     );
     await page.goto("/library?world=" + parent.id);
-    await page.getByRole("button", { name: "布置书屋", exact: true }).click();
+    await startDecorating(page);
     await page.getByRole("button", { name: "建造", exact: true }).click();
     await expect(page.locator(".device-label-layer button")).toHaveCount(4);
     await page.getByRole("button", { name: "告示牌", exact: true }).click();

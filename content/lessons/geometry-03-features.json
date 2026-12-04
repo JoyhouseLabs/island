@@ -1,0 +1,42 @@
+{
+  "id": "geometry-03-features",
+  "title": "特征侦探",
+  "description": "不只看外观：用底面、顶点、平面与曲面描述一个对象。",
+  "minutes": 12,
+  "trigger": "library",
+  "prerequisite": null,
+  "series": {
+    "id": "geometry-ai",
+    "title": "几何与模型 · AI 基础",
+    "order": 3,
+    "description": "先观察与描述，再调整参数，最后用样例训练和检验。前三课自由探索，后两课按前置任务解锁；可以和家长一起完成。"
+  },
+  "goals": [
+    "用多个特征辨认形体",
+    "发现大小和朝向改变时保持不变的特征",
+    "区分人为规则与从数据学到的规则"
+  ],
+  "steps": [
+    {
+      "id": "explore",
+      "kind": "geometry-lab",
+      "title": "寻找不变的特征",
+      "text": "观察并记录四种形体。先猜改变高度后顶点数会不会变，再拖动高度验证。试着用一句规则描述它：例如一个圆形底面、一个顶点、一个曲面。这样的分类规则是人写出来的，还不是机器训练得到的。",
+      "geometry": {
+        "mode": "features"
+      }
+    },
+    {
+      "id": "think",
+      "kind": "choice",
+      "title": "哪个特征保持不变？",
+      "text": "把本例四棱锥调高，再旋转观察，什么保持不变？",
+      "options": [
+        "屏幕上的轮廓",
+        "它的高度",
+        "它仍然有 5 个顶点"
+      ],
+      "correctIndex": 2
+    }
+  ]
+}

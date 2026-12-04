@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import {chromium,expect} from '@playwright/test';
 import {createRequire} from 'node:module';
+import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 const {createServer}=await import(createRequire(new URL('../apps/admin/package.json',import.meta.url)).resolve('vite'));
 const pg=createRequire(new URL('../packages/database/package.json',import.meta.url))('pg');
 import {createApplication} from '../apps/api/dist/app.js';
@@ -73,6 +75,61 @@ try {
  await page.getByRole('button',{name:'退出',exact:true}).click();
  await expect(page.getByRole('heading',{name:'心灵家园 · 管理台'})).toBeVisible();
  assert.equal((await page.request.get(origin+'/api/auth/me')).status(),401);
+ // A content editor: every content page opens, the pages for administrators
+ // are gone from the sidebar and send it home, and the lesson editor offers
+ // drafts only. The role is the script's to give, as with the administrator.
+ const editorName=`editor_${randomUUID().slice(0,8)}`;
+ const editorDb=new pg.Pool({connectionString:databaseUrl});
+ try {
+  const editor=await page.request.post(origin+'/api/auth/development',{headers:{origin},data:{name:editorName}});
+  assert.equal(editor.status(),201);
+  await editorDb.query("UPDATE users SET role='editor' WHERE id=$1",[(await editor.json()).id]);
+ } finally {await editorDb.end();}
+ await page.getByLabel('开发账号').fill(editorName);
+ await page.getByRole('button',{name:'登录',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'总览',exact:true})).toBeVisible();
+ const nav=page.getByRole('navigation');
+ for(const label of ['书籍','动物','场景','图鉴卡片','学习课程','学习题库']) {
+  await nav.getByRole('link',{name:label,exact:true}).click();
+  await expect(page.locator('.page-head h2')).toBeVisible();
+ }
+ for(const label of ['素材库','AI 居民','动物社会','积分与交易','岛屿配置']) await expect(nav.getByRole('link',{name:label,exact:true})).toHaveCount(0);
+ await page.goto(origin+'/assets');
+ await expect(page).toHaveURL(origin+'/');
+ await expect(page.getByRole('heading',{name:'总览',exact:true})).toBeVisible();
+ assert.equal(await page.evaluate(async()=>(await fetch('/api/admin/agents')).status),403);
+ await nav.getByRole('link',{name:'学习课程',exact:true}).click();
+ const sourceLesson=JSON.parse(await readFile(new URL('../content/lessons/cat-shape-lab.json',import.meta.url)));
+ await page.getByRole('link',{name:sourceLesson.title,exact:true}).click();
+ await expect(page.getByRole('heading',{name:sourceLesson.title,exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'下架',exact:true})).toHaveCount(0);
+ await page.getByRole('link',{name:'返回列表',exact:true}).click();
+ await page.getByRole('link',{name:'新课程'}).click();
+ await expect(page.getByRole('heading',{name:'新课程',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'保存草稿'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'保存并发布新版'})).toHaveCount(0);
+ await expect(page.getByText('内容编辑只能保存草稿；发布和下架由管理员操作。')).toBeVisible();
+ await page.getByRole('link',{name:'返回列表',exact:true}).click();
+ const draft={...sourceLesson,id:`editor-check-${randomUUID().slice(0,8)}`,title:'内容编辑浏览器草稿'};
+ await page.getByLabel('导入课程文件').setInputFiles({
+  name:`${draft.id}.json`, mimeType:'application/json', buffer:Buffer.from(JSON.stringify(draft)),
+ });
+ await expect(page.getByLabel('标题',{exact:true})).toHaveValue(draft.title);
+ const editorLessons=async()=>page.evaluate(async()=>{
+  const response=await fetch('/api/admin/lessons');
+  if(!response.ok)throw Error(`读取课程失败 (${response.status})`);
+  return response.json();
+ });
+ assert.ok(!(await editorLessons()).some(item=>item.id===draft.id));
+ await page.getByRole('button',{name:'保存草稿',exact:true}).click();
+ await expect(page.getByText('草稿已保存，学习者仍使用已发布的版本。')).toBeVisible();
+ assert.equal((await editorLessons()).find(item=>item.id===draft.id)?.status,'draft');
+ await page.reload();
+ await expect(page.getByLabel('标题',{exact:true})).toHaveValue(draft.title);
+ await page.screenshot({path:'.local/editor-lessons-desktop.png'});
+ await page.getByRole('button',{name:'退出',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'心灵家园 · 管理台'})).toBeVisible();
  assert.deepEqual(errors,[]);
  console.log('PASS administrator routes, same-origin GET permissions, callback landing, normal-user denial, production login buttons, mobile login and email sign-in.');
+ console.log('PASS content editor: content pages open, administrator pages hidden and refused, imported lessons persist as drafts.');
 }finally{await browser.close();await vite.close();await app.close();}

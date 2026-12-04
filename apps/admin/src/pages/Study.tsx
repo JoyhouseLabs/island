@@ -21,6 +21,7 @@ import {
 } from "../api";
 import { errorText, formatTime } from "../lib/format";
 import { EditorActions } from "../ui/EditorActions";
+import { useConsoleRole } from "../session";
 import { EmptyState, ErrorNotice, Loading, OkNotice } from "../ui/Notices";
 import { PageHead } from "../ui/PageHead";
 import { StatusBadge } from "../ui/StatusBadge";
@@ -192,6 +193,7 @@ function StudyEditor({ id }: { id: string }) {
     [count, setCount] = useState(4),
     [last, setLast] = useState<Awaited<ReturnType<typeof generateStudy>> | null>(null),
     [attempts, setAttempts] = useState<StudyAttempt[] | null>(null);
+  const role = useConsoleRole();
 
   useEffect(() => {
     if (id === "new") return;
@@ -387,6 +389,9 @@ function StudyEditor({ id }: { id: string }) {
           <p className="muted">动物的物种编号，用逗号分开，例如 fox, cat。</p>
         </section>
 
+        {/* Asking the model for a batch spends money on every call; that stays
+            with an admin, as publishing does. An editor works on what is there. */}
+        {role === "admin" && (
         <section className="card">
           <h3>用 AI 写一批</h3>
           <p className="muted">
@@ -443,6 +448,7 @@ function StudyEditor({ id }: { id: string }) {
             </div>
           )}
         </section>
+        )}
       </div>
 
       <section className="card">
