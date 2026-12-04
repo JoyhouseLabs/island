@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: /(?:creations|island-experience)\.spec\.ts$/,
+  testMatch: /(?:creations|island-experience|bird-riding)\.spec\.ts$/,
   timeout: 120000,
   workers: 1,
   use: {
