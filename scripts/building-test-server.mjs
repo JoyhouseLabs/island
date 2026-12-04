@@ -10,6 +10,7 @@ const pool = new pg.Pool({ connectionString: databaseUrl });
 await migrateTestDatabase(pool);
 await pool.end();
 process.env.BUILDING_ENABLED = "true";
+process.env.ISLAND_BUILDING_ENABLED = "true";
 const app = await createApplication({
   databaseUrl,
   origin,

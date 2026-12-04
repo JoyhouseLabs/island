@@ -4,6 +4,7 @@ export default {
     .pathname,
   optimizeDeps: {
     include: [
+      "three/examples/jsm/loaders/GLTFLoader.js",
       "react-dom/client",
       "react-router",
       "@react-three/fiber",

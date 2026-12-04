@@ -155,7 +155,7 @@ test("three-dimensional previews, named materials and actual ground/platform pla
     expect(saved.placement.support.type).toBe("blockTop");
     await page.reload();
     await startDecorating(page);
-    await page.getByRole("button", { name: "建造", exact: true }).click();
+    await page.getByRole("navigation", { name: "场景编辑工具" }).getByRole("button", { name: "建造", exact: true }).click();
     await panel.getByRole("button", { name: "展开物件与说明" }).click();
     for (const [name, description] of [
       ["石块", "不透明的实心石块"],

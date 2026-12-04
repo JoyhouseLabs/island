@@ -310,6 +310,8 @@ node scripts/content.mjs check
 - [微信登录与账号关联](docs/07-wechat-identity.md)：PC 扫码、微信内 H5 授权、统一内部账号、会话与接入条件。
 - [自由建造与内容装置实施方案](docs/09-building-devices-implementation-plan.md)：2026-10-21 的实施方案，覆盖石木玻璃建房、铲子整理、书架与文字装置、内容分页、保存恢复、agent 分工及验收。
 - [自由建造开发交付与验收记录](docs/10-building-devices-delivery.md)：实现范围、协议预算、测试结果、性能测量、本地启动与仍待实机验收的项目。
+- [主岛宅地首版](docs/90-main-island-building.md)：开发分支支持岛主搭房、拆改和访客参观，生产开关尚未开启。
+- [主岛方块建房改进方案](docs/89-block-building-roadmap.md)：规划主岛宅地、批量建造工具、私人建筑图纸与可挖掘探索区，含旧存档兼容策略与分阶段验收。
 - [自由建造上线记录](docs/11-building-production-release.md)：2026-10-21 生产版本、迁移、备份位置、线上检查与兼容回滚要求。
 - [管理后台切换记录](docs/12-admin-production-release.md)：2026-10-22 后台域名、独立登录、权限验证与回退。
 - [学习中心首版](docs/15-learning-center.md)：书屋任务、独立学习页面、课程发布、进度与返回上下文。

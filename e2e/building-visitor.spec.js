@@ -114,7 +114,7 @@ test("four device labels open; visitors see published text only; revoked links s
     );
     await page.goto("/library?world=" + parent.id);
     await startDecorating(page);
-    await page.getByRole("button", { name: "建造", exact: true }).click();
+    await page.getByRole("navigation", { name: "场景编辑工具" }).getByRole("button", { name: "建造", exact: true }).click();
     await expect(page.locator(".device-label-layer button")).toHaveCount(4);
     await page.getByRole("button", { name: "告示牌", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "告示牌" })).toBeVisible();
@@ -170,7 +170,8 @@ test("four device labels open; visitors see published text only; revoked links s
     await expect(
       visitor.getByText("可以阅读的正文", { exact: true }),
     ).toHaveCount(0, { timeout: 15000 });
-    // Exercise a client-side scene teardown while a remote name is mounted.
+    // Close the bookcase before using the scene navigation behind its modal.
+    await visitor.getByLabel("关闭装置面板").click();
     await visitor.getByRole("link", { name: "回到岛上", exact: true }).click();
     await expect(page.locator(".name-tag")).toHaveCount(0);
     await expect(visitor.locator(".name-tag")).toHaveCount(0);

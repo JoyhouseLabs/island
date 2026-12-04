@@ -3,7 +3,7 @@ import {
   BUILDING_CAPABILITIES,
   buildingBudgets,
   deviceDefinitions,
-  libraryGrid,
+  islandGrid, libraryGrid,
   playerBody,
   type WorldSnapshot,
 } from "@island/contracts";
@@ -12,6 +12,7 @@ import type { PoolClient } from "@island/database";
 import { ApiError } from "../core/errors.js";
 import { featuresEnabled } from "../core/features.js";
 export const buildingEnabled = () => process.env.BUILDING_ENABLED === "true";
+export const islandBuildingEnabled = () => buildingEnabled() && process.env.ISLAND_BUILDING_ENABLED === "true";
 export function requireBuilding() {
   if (!buildingEnabled())
     throw new ApiError(403, "FEATURE_DISABLED", "建造功能尚未开放。");
@@ -103,6 +104,8 @@ export class CapabilitiesController {
   @Get() read() {
     return {
       building: buildingEnabled(),
+      islandBuilding: islandBuildingEnabled(),
+      grids: [libraryGrid, islandGrid],
       protocols: BUILDING_CAPABILITIES,
       definitions: deviceDefinitions,
       grid: libraryGrid,

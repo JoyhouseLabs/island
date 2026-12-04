@@ -73,9 +73,9 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
     await page.goto(origin + "/library?buildingCheck=1&world=" + parent.id);
     await startDecorating(page);
     await expect(
-      page.getByRole("button", { name: "建造", exact: true }),
+      page.getByRole("navigation", { name: "场景编辑工具" }).getByRole("button", { name: "建造", exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "建造", exact: true }).click();
+    await page.getByRole("navigation", { name: "场景编辑工具" }).getByRole("button", { name: "建造", exact: true }).click();
     await expect(page.getByLabel("建造与整理")).toBeVisible();
     await expect
       .poll(() =>
@@ -106,7 +106,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
         { timeout: 10000 },
       )
       .toBe(1);
-    await page.getByLabel("撤销修改").click();
+    await page.getByLabel("建造与整理").getByRole("button", { name: /撤销/ }).click();
     await expect
       .poll(
         async () => {
@@ -194,13 +194,13 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
       ],
     });
     await expect(page.getByText(/已读取云端布局变化/)).toBeVisible();
-    await page.getByLabel("撤销修改").click();
+    await page.getByLabel("建造与整理").getByRole("button", { name: /撤销/ }).click();
     await expect(page.getByText(/不能直接撤销/)).toBeVisible();
     expect((await api("GET", `/worlds/${room.id}`)).revision).toBe(
       remote.revision,
     );
     await page.screenshot({ path: ".local/building-overview.png" });
-    await page.getByRole("button", { name: "完成布置", exact: true }).click();
+    await page.getByRole("button", { name: "完成搭建", exact: true }).click();
     await page.getByRole("button", { name: "我的作品", exact: true }).click();
     await expect(page.getByLabel("新作品标题")).toBeVisible();
     await page.getByLabel("新作品标题").fill("我的小屋笔记本");

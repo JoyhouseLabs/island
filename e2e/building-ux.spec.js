@@ -57,7 +57,7 @@ for (const mobile of [false, true]) {
       );
       await page.goto(`/library?buildingCheck=1&world=${home.id}`);
       await startDecorating(page);
-      await page.getByRole("button", { name: "建造", exact: true }).click();
+      await page.getByRole("navigation", { name: "场景编辑工具" }).getByRole("button", { name: "建造", exact: true }).click();
       const panel = page.getByLabel("建造与整理");
       await panel.getByRole("button", { name: "定位绿色建造区" }).click();
       await expect
@@ -118,7 +118,7 @@ for (const mobile of [false, true]) {
       await expect
         .poll(async () => (await high()).some((m) => m.opacity === 0.14))
         .toBe(true);
-      await page.getByRole("button", { name: "完成布置", exact: true }).click();
+      await page.getByRole("button", { name: "完成搭建", exact: true }).click();
       await expect
         .poll(async () =>
           (await high()).every((m) => m.opacity === 1 && !m.transparent),
@@ -129,7 +129,7 @@ for (const mobile of [false, true]) {
       await expect.poll(async () => (await high()).length).toBeGreaterThan(0);
       expect((await high()).every((m) => m.opacity === 1)).toBe(true);
       await startDecorating(page);
-      await page.getByRole("button", { name: "建造", exact: true }).click();
+      await page.getByRole("navigation", { name: "场景编辑工具" }).getByRole("button", { name: "建造", exact: true }).click();
       await panel.getByRole("button", { name: "定位绿色建造区" }).click();
       // An orbit drag must never place a block.
       const drag = await project(16.5, 0.08, -8.5);

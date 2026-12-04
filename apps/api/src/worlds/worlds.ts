@@ -17,6 +17,7 @@ import {
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { randomUUID, randomInt, createHash, randomBytes } from "node:crypto";
 import {
+  islandGrid,
   worldSchema,
   createWorldSchema,
   saveWorldSchema,
@@ -46,7 +47,7 @@ import {
 } from "@island/world-core";
 import type { PoolClient } from "@island/database";
 import {
-  checkBuildingClient,
+  checkBuildingClient, islandBuildingEnabled,
   requireBuilding,
   syncLayoutContent,
 } from "./building.js";
@@ -535,6 +536,13 @@ export class WorldsService {
               "对象数量或数值超出了限制。",
             );
       const effectiveOps = diffWorld(target, applied.snapshot);
+      if (target.construction?.gridId === islandGrid.id || applied.snapshot.construction?.gridId === islandGrid.id) {
+        if (!p.capabilities?.includes("islandBuildingV1"))
+          throw new ApiError(409, "CLIENT_UPGRADE_REQUIRED", "请更新客户端后再保存主岛宅地。");
+        if (!islandBuildingEnabled() && (target.construction?.gridId !== applied.snapshot.construction?.gridId ||
+          effectiveOps.some(op => op.op === "block.set")))
+          throw new ApiError(403, "FEATURE_DISABLED", "主岛宅地建造暂未开放。");
+      }
       if (terrainScale(effectiveOps) && !terrain)
         throw new ApiError(
           409,

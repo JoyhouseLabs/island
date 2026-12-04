@@ -784,3 +784,109 @@ test('content byte budgets count uncompressed UTF-8 and reject oversized exports
  assert.equal((await req('POST',`/worlds/${w.id}/exports`,{})).statusCode,413);
  assert.equal(ok(await req('GET',`/worlds/${w.id}/documents`)).items[0].title,'压缩不能绕过配额');
 });
+
+test("island plot capability gates writes, checkpoints, retries and older editors", async () => {
+  const w = ok(
+    await req("POST", "/worlds", { name: "主岛宅地", seed: 20261017 }),
+    201,
+  );
+  const url = "/worlds/" + w.id;
+  const put = (revision, operations, options = {}) => ({
+    deviceId: device,
+    idempotencyKey: randomUUID(),
+    baseRevision: revision,
+    capabilities: [...BUILDING_CAPABILITIES, "islandBuildingV1"],
+    operations,
+    ...options,
+  });
+  const write = put(w.revision, [block(3, 0, 3)]);
+  const prior = process.env.ISLAND_BUILDING_ENABLED;
+  try {
+    process.env.ISLAND_BUILDING_ENABLED = "false";
+    assert.equal((await req("PUT", url, write)).statusCode, 403);
+    process.env.ISLAND_BUILDING_ENABLED = "true";
+    assert.equal((await req("PUT", url, write, other)).statusCode, 404);
+    const saved = ok(await req("PUT", url, write));
+    assert.equal(saved.snapshot.construction.gridId, "island-homestead-v1");
+    assert.equal(ok(await req("PUT", url, write)).revision, saved.revision);
+    const legacy = put(saved.revision, [{ op: "rename", name: "旧客户端" }], {
+      capabilities: [...BUILDING_CAPABILITIES],
+    });
+    assert.equal((await req("PUT", url, legacy)).statusCode, 409);
+    const lease = ok(
+      await req("POST", url + "/lease", { deviceId: device }),
+      201,
+    );
+    const cleared = { ...saved.snapshot };
+    delete cleared.construction;
+    process.env.ISLAND_BUILDING_ENABLED = "false";
+    assert.equal(
+      (
+        await req(
+          "PUT",
+          url,
+          put(saved.revision, [{ op: "replace", snapshot: cleared }], {
+            leaseToken: lease.token,
+          }),
+        )
+      ).statusCode,
+      403,
+    );
+    assert.equal(
+      readCells(ok(await req("GET", url)).snapshot.construction).size,
+      1,
+    );
+    ok(
+      await req(
+        "PUT",
+        url,
+        put(saved.revision, [{ op: "rename", name: "宅地仍可参观" }]),
+      ),
+    );
+  } finally {
+    if (prior === undefined) delete process.env.ISLAND_BUILDING_ENABLED;
+    else process.env.ISLAND_BUILDING_ENABLED = prior;
+  }
+});
+
+test("an older editor can rename an island with a legacy empty grid when the new plot is disabled", async () => {
+  const home = ok(
+    await req("POST", "/worlds", { name: "旧家园", seed: 20261017 }),
+    201,
+  );
+  const url = "/worlds/" + home.id;
+  const lease = ok(
+    await req("POST", url + "/lease", { deviceId: device }),
+    201,
+  );
+  const legacyGrid = packCells(new Map());
+  const save = (baseRevision, operations) =>
+    req("PUT", url, {
+      deviceId: device,
+      idempotencyKey: randomUUID(),
+      baseRevision,
+      leaseToken: lease.token,
+      capabilities: BUILDING_CAPABILITIES,
+      operations,
+    });
+  const prior = process.env.ISLAND_BUILDING_ENABLED;
+  try {
+    process.env.ISLAND_BUILDING_ENABLED = "false";
+    const restored = ok(
+      await save(home.revision, [
+        {
+          op: "replace",
+          snapshot: { ...home.snapshot, construction: legacyGrid },
+        },
+      ]),
+    );
+    const renamed = ok(
+      await save(restored.revision, [{ op: "rename", name: "我的旧家园" }]),
+    );
+    assert.equal(renamed.snapshot.name, "我的旧家园");
+    assert.deepEqual(renamed.snapshot.construction, legacyGrid);
+  } finally {
+    if (prior === undefined) delete process.env.ISLAND_BUILDING_ENABLED;
+    else process.env.ISLAND_BUILDING_ENABLED = prior;
+  }
+});
