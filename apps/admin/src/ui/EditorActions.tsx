@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { useConsoleRole } from "../session";
 
 /**
  * What an editor's header can do, in the same order on every editor:
  * 返回列表, 下架, 保存草稿, 保存并发布新版, then whatever only this editor has.
  * Publishing always saves the draft first, on every editor, which is why the
- * button says so.
+ * button says so. A content editor gets 返回列表 and 保存草稿 only: taking a
+ * version down and putting one up are an admin's, on every editor alike.
  */
 export function EditorActions({
   backTo,
@@ -30,12 +32,13 @@ export function EditorActions({
   actions: { save: () => void; publish: () => void; retire: () => void };
   children?: ReactNode;
 }) {
+  const publishes = useConsoleRole() === "admin";
   return (
     <>
       <Link className="button" to={backTo}>
         返回列表
       </Link>
-      {canRetire && (
+      {publishes && canRetire && (
         <button type="button" disabled={busy} onClick={actions.retire}>
           下架
         </button>
@@ -49,14 +52,20 @@ export function EditorActions({
       >
         保存草稿
       </button>
-      <button
-        type="button"
-        form={form}
-        disabled={busy || !canSave}
-        onClick={actions.publish}
-      >
-        保存并发布新版
-      </button>
+      {publishes ? (
+        <button
+          type="button"
+          form={form}
+          disabled={busy || !canSave}
+          onClick={actions.publish}
+        >
+          保存并发布新版
+        </button>
+      ) : (
+        <span className="muted">
+          内容编辑只能保存草稿；发布和下架由管理员操作。
+        </span>
+      )}
       {children}
     </>
   );

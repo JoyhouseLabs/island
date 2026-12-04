@@ -1,8 +1,7 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -10,22 +9,19 @@ import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router";
 import type { User } from "@island/contracts";
 import { api, devLogin, logout as apiLogout, authConfig, me } from "./api";
 import { errorText } from "./lib/format";
+import { SessionContext, useSession } from "./session";
 import { ErrorNotice, OkNotice } from "./ui/Notices";
-import { NAV_GROUPS, ROUTES, pageLabel, pagePath } from "./navigation";
+import {
+  ROUTES,
+  homePath,
+  mayOpen,
+  navGroups,
+  pageElement,
+  pageLabel,
+  pagePath,
+  type ConsoleRole,
+} from "./navigation";
 
-type Session = {
-  user: User | null;
-  ready: boolean;
-  refresh: () => Promise<void>;
-  signIn: (user: User) => void;
-  signOut: () => Promise<void>;
-};
-const SessionContext = createContext<Session | null>(null);
-export function useSession() {
-  const session = useContext(SessionContext);
-  if (!session) throw new Error("缺少管理台会话。");
-  return session;
-}
 
 function Login() {
   const { signIn } = useSession(),
@@ -178,14 +174,14 @@ function Login() {
               </button>
             )}
             <small>
-              管理员账号先在游戏站用邮箱注册，再由管理员用
-              scripts/grant-admin.mjs 授权，才能进入这里。
+              账号先在游戏站用邮箱注册，再由管理员授权（scripts/grant-admin.mjs
+              或 scripts/grant-editor.mjs），才能进入这里。
             </small>
           </form>
         )}
         {error && <ErrorNotice>{error}</ErrorNotice>}
         {notice && <OkNotice>{notice}</OkNotice>}
-        <small>使用家园统一账号登录，只有已获授权的管理员可以进入。</small>
+        <small>使用家园统一账号登录，只有已获授权的管理员或内容编辑可以进入。</small>
       </div>
     </main>
   );
@@ -223,10 +219,10 @@ export default function App() {
             element={
               !user ? (
                 <Navigate to="/login" replace />
-              ) : user.role !== "admin" ? (
+              ) : user.role !== "admin" && user.role !== "editor" ? (
                 <NoPermission />
               ) : (
-                <Shell />
+                <Shell role={user.role} />
               )
             }
           />
@@ -261,15 +257,19 @@ function NoPermission() {
   );
 }
 
-function Shell() {
+function Shell({ role }: { role: ConsoleRole }) {
   const { user, signOut } = useSession(),
     navigate = useNavigate();
+  // An editor opening an admin page, by an old link or by typing, lands on
+  // the editor's front page instead.
+  const home = homePath(role);
+  const groups = useMemo(() => navGroups(role), [role]);
   return (
     <div className="shell">
       <aside className="sidebar">
         <h1>心灵家园</h1>
         <nav>
-          {NAV_GROUPS.map((group, index) => (
+          {groups.map((group, index) => (
             <div className="nav-group" key={group.title ?? index}>
               {group.title && (
                 <div className="nav-group-title">{group.title}</div>
@@ -290,7 +290,9 @@ function Shell() {
           ))}
         </nav>
         <footer>
-          <span>{user?.name}</span>
+          <span>
+            {user?.name} · {role === "admin" ? "管理员" : "内容编辑"}
+          </span>
           <button
             onClick={() => {
               void signOut().then(() => navigate("/login"));
@@ -303,7 +305,17 @@ function Shell() {
       <div className="content">
         <Routes>
           {ROUTES.map((route) => (
-            <Route key={route.path} path={route.path} element={route.element} />
+            <Route
+              key={route.path}
+              path={route.path}
+              element={
+                route.page && mayOpen(role, route.page) ? (
+                  pageElement(route.page)
+                ) : (
+                  <Navigate to={home} replace />
+                )
+              }
+            />
           ))}
         </Routes>
       </div>
