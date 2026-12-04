@@ -12,11 +12,6 @@ import {
 import type { FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
 import {
-  catWorkSchema,
-  geometryWorkSchema,
-  modelWorkSchema,
-  modelError,
-  solidKinds,
   lessonSchema,
   learningCheckpointSchema,
   startLearningSchema,
@@ -31,6 +26,7 @@ import { AuthService } from "../auth/auth.js";
 import { Database } from "../core/database.js";
 import { ApiError, uuid } from "../core/errors.js";
 import { requireFeature } from "../core/features.js";
+import { judgeOf } from "./activities.js";
 
 function view(lesson: Lesson): LessonView {
   return {
@@ -206,27 +202,18 @@ export class LearningService {
       const lesson = lessonSchema.parse(r.definition),
         step = lesson.steps.find((s) => s.id === stepId);
       if (!step) throw new ApiError(404, "STEP_NOT_FOUND", "活动不存在。");
-      const response =
-        step.kind === "cat-shapes"
-          ? catWorkSchema.safeParse(input.response)
-          : step.kind === "geometry-lab"
-            ? geometryWorkSchema.safeParse(input.response)
-            : step.kind === "model-lab"
-              ? modelWorkSchema.safeParse(input.response)
-              : null;
-      const value = response?.success ? response.data : input.response;
+      // How this kind of activity is read and judged, by its kind.
+      const judge = judgeOf(step);
+      const work = judge.response?.safeParse(input.response);
+      const value = work?.success ? work.data : input.response;
+      const answer = work?.success ? work.data : null;
+      // An answer kept earlier, read the way this kind is kept.
+      const kept = judge.response?.safeParse(r.responses[stepId]);
       if (r.completed_steps.includes(stepId)) {
         if (
           input.complete &&
-          JSON.stringify(
-            step.kind === "cat-shapes"
-              ? catWorkSchema.parse(r.responses[stepId])
-              : step.kind === "geometry-lab"
-                ? geometryWorkSchema.parse(r.responses[stepId])
-                : step.kind === "model-lab"
-                  ? modelWorkSchema.parse(r.responses[stepId])
-                  : r.responses[stepId],
-          ) === JSON.stringify(value)
+          JSON.stringify(kept?.success ? kept.data : r.responses[stepId]) ===
+            JSON.stringify(value)
         )
           // Refresh the joined award after a concurrent completion commits.
           return this.get(userId, id, c);
@@ -244,69 +231,12 @@ export class LearningService {
         );
       if (lesson.steps[r.completed_steps.length]?.id !== stepId)
         throw new ApiError(409, "STEP_ORDER", "先完成当前活动，再继续下一项。");
-      if (
-        (step.kind === "reading" && value !== true) ||
-        (step.kind === "choice" &&
-          (typeof value !== "number" || value >= step.options.length)) ||
-        (["cat-shapes", "geometry-lab", "model-lab"].includes(step.kind) &&
-          !response?.success)
-      )
+      if (!judge.accepts(step, value, answer))
         throw new ApiError(400, "INVALID_RESPONSE", "这项活动的记录不正确。");
-      if (
-        input.complete &&
-        step.kind === "choice" &&
-        value !== step.correctIndex
-      )
-        throw new ApiError(
-          422,
-          "TRY_AGAIN",
-          "再看看活动里的提示，换一个答案试试看。",
-        );
-      if (
-        input.complete &&
-        ["cat-shapes", "geometry-lab", "model-lab"].includes(step.kind) &&
-        response?.success &&
-        !response.data.note
-      )
-        throw new ApiError(
-          422,
-          "REFLECTION_REQUIRED",
-          "说说你的发现吧，也可以请家长帮你记录一句话。",
-        );
-      if (input.complete && step.kind === "geometry-lab") {
-        const work = geometryWorkSchema.parse(value),
-          target = step.geometry.target;
-        if (
-          step.geometry.mode !== "parameters" &&
-          solidKinds.some((k) => !work.observed.includes(k))
-        )
-          throw new ApiError(
-            422,
-            "OBSERVE_SOLIDS",
-            "请逐一观察四种形体，并点击记入观察记录。",
-          );
-        if (
-          target &&
-          (work.solid !== target.solid ||
-            Math.abs(work.height - target.height) > 0.051 ||
-            Math.abs(work.size - target.size) > 0.051)
-        )
-          throw new ApiError(
-            422,
-            "MODEL_TARGET",
-            "再对照目标模型：检查形体、高度和底面大小。一次只改变一个参数。",
-          );
+      if (input.complete) {
+        const refusal = judge.refusal(step, value, answer);
+        if (refusal) throw refusal;
       }
-      if (
-        input.complete &&
-        step.kind === "model-lab" &&
-        modelError(modelWorkSchema.parse(value).weight, step.model.mode) > 0.01
-      )
-        throw new ApiError(
-          422,
-          "MODEL_ERROR",
-          "模型与样例还有差距，试着调节参数或继续训练，再比较预测。",
-        );
       const completed = input.complete
         ? [...r.completed_steps, stepId]
         : r.completed_steps;

@@ -1,0 +1,42 @@
+{
+  "id": "geometry-02-formation",
+  "title": "锥体怎样形成",
+  "description": "让顶点从底面升起，看侧面怎样连接；再与圆柱的平移形成过程比较。",
+  "minutes": 12,
+  "trigger": "library",
+  "prerequisite": null,
+  "series": {
+    "id": "geometry-ai",
+    "title": "几何与模型 · AI 基础",
+    "order": 2,
+    "description": "先观察与描述，再调整参数，最后用样例训练和检验。前三课自由探索，后两课按前置任务解锁；可以和家长一起完成。"
+  },
+  "goals": [
+    "描述底面边界与顶点的连接",
+    "区分圆锥曲面和棱锥平面侧面",
+    "认识高与斜边的不同"
+  ],
+  "steps": [
+    {
+      "id": "explore",
+      "kind": "geometry-lab",
+      "title": "从底面到立体",
+      "text": "依次选择四种形体，播放或拖动形成进度。重点比较三角锥、四棱锥和圆锥：它们的侧面都朝向一个顶点。圆柱则让圆沿垂直方向平移。这里是生成形体的示意，不是纸片折叠展开图。",
+      "geometry": {
+        "mode": "formation"
+      }
+    },
+    {
+      "id": "think",
+      "kind": "choice",
+      "title": "圆锥侧面是什么？",
+      "text": "屏幕用很多小三角形近似绘制曲面，数学中的圆锥侧面是什么？",
+      "options": [
+        "一个曲面",
+        "许多个独立的三角形平面",
+        "一个正方形平面"
+      ],
+      "correctIndex": 0
+    }
+  ]
+}

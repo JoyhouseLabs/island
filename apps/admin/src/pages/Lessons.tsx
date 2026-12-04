@@ -1,15 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import {
-  lessonSchema,
-  solidKinds,
-  solidFacts,
-  type Lesson,
-  type LessonStep,
-  type GeometryTask,
-  type ModelTask,
-  type SolidKind,
-} from "@island/contracts";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { lessonSchema, type Lesson, type LessonStep } from "@island/contracts";
 import { api, type ContentItem } from "../api";
 import { errorText } from "../lib/format";
 import { useContentList } from "../lib/useContentList";
@@ -18,6 +9,12 @@ import { EmptyState, ErrorNotice, Loading, OkNotice } from "../ui/Notices";
 import { PageHead } from "../ui/PageHead";
 import { StatusBadge } from "../ui/StatusBadge";
 import { TableFrame } from "../ui/TableFrame";
+import {
+  StepFields,
+  StepSummary,
+  stepOfKind,
+  stepTypeOptions,
+} from "./lessons/activities";
 const blank = (): Lesson => ({
   id: "",
   title: "",
@@ -35,24 +32,55 @@ const blank = (): Lesson => ({
   ],
 });
 const list = () => api<ContentItem<Lesson>[]>("/admin/lessons");
+/** What the import button hands to a lesson's page: the lesson it read. */
+type Imported = { imported: Lesson };
 export default function Lessons() {
   const { id } = useParams();
   return id ? <Editor key={id} id={id} /> : <LessonList />;
 }
 function LessonList() {
+  const navigate = useNavigate();
   const { items, error } = useContentList(list);
+  const [importError, setImportError] = useState("");
+  /** A lesson file from this repository (content/lessons): read it, check
+   *  it the way the server does, and open it in the editor as a draft. The
+   *  file itself changes nothing; saving and publishing still do. */
+  async function importFile(file: File | undefined) {
+    setImportError("");
+    if (!file) return;
+    try {
+      const parsed = lessonSchema.safeParse(JSON.parse(await file.text()));
+      if (!parsed.success)
+        throw new Error(parsed.error.issues[0]?.message ?? "格式不对");
+      void navigate(`/lessons/${parsed.data.id}`, { state: { imported: parsed.data } satisfies Imported });
+    } catch (e) {
+      setImportError(errorText(e, "这个文件读不出来。"));
+    }
+  }
   return (
     <>
       <PageHead
         title="学习课程"
         description="发布后显示在学习中心；绑定书屋的课程也会出现在小狐狸的邀请中。已开始的学习固定原版本。"
         actions={
-          <Link className="button" to="/lessons/new">
-            新课程
-          </Link>
+          <>
+            <Link className="button" to="/lessons/new">
+              新课程
+            </Link>
+            <label className="button">
+              导入课程文件
+              <input
+                type="file"
+                accept=".json,application/json"
+                hidden
+                aria-label="导入课程文件"
+                onChange={(e) => void importFile(e.target.files?.[0])}
+              />
+            </label>
+          </>
         }
       />
-      {error && <ErrorNotice>{error}</ErrorNotice>}
+      {(error || importError) && <ErrorNotice>{error || importError}</ErrorNotice>}
       {!items ? (
         <Loading />
       ) : items.length === 0 ? (
@@ -99,8 +127,17 @@ function LessonList() {
 }
 function Editor({ id }: { id: string }) {
   const navigate = useNavigate();
-  const [lesson, setLesson] = useState<Lesson>(blank),
-    [item, setItem] = useState<ContentItem<Lesson> | null>(null),
+  const location = useLocation();
+  // A lesson read from a file: it opens as the draft, where a lesson that is
+  // already here keeps its server draft until this one is saved.
+  const [imported, setImported] = useState<Lesson | null>(() => {
+    const state = location.state as Imported | null;
+    return state?.imported.id === id ? state.imported : null;
+  });
+  const [lesson, setLesson] = useState<Lesson>(() =>
+    id === "new" ? blank() : (imported ?? blank()),
+  );
+  const [item, setItem] = useState<ContentItem<Lesson> | null>(null),
     [loaded, setLoaded] = useState(id === "new"),
     [message, setMessage] = useState(""),
     [error, setError] = useState(""),
@@ -111,12 +148,17 @@ function Editor({ id }: { id: string }) {
     void list()
       .then((items) => {
         const found = items.find((i) => i.id === id);
-        if (!found) throw new Error("课程不存在");
-        setLesson(found.definition);
-        setItem(found);
+        if (found) {
+          if (!imported) setLesson(found.definition);
+          setItem(found);
+        } else if (!imported) throw new Error("课程不存在");
         setLoaded(true);
+        // The import is read once; a reload goes back to what the server has.
+        void navigate(location.pathname, { replace: true, state: null });
       })
       .catch((e) => setError(errorText(e, "读取失败")));
+    // The import is only read the first time; `location` changes right after,
+    // which is why it is not a dependency.
   }, [id]);
   const set = (patch: Partial<Lesson>) =>
     setLesson((l) => ({ ...l, ...patch }));
@@ -154,6 +196,7 @@ function Editor({ id }: { id: string }) {
         );
         setMessage(`第 ${result.version} 版已发布。`);
       } else setMessage("草稿已保存，学习者仍使用已发布的版本。");
+      setImported(null);
       if (id === "new") void navigate(`/lessons/${lesson.id}`);
       else
         setItem(
@@ -170,7 +213,9 @@ function Editor({ id }: { id: string }) {
     <>
       <PageHead
         sticky
-        title={id === "new" ? "新课程" : lesson.title}
+        title={
+          id === "new" ? "新课程" : imported ? lesson.title || "导入的课程" : lesson.title
+        }
         meta={
           item && (
             <>
@@ -184,7 +229,7 @@ function Editor({ id }: { id: string }) {
             backTo="/lessons"
             form={preview ? undefined : "lesson-editor"}
             busy={busy}
-            canSave={!preview}
+            canSave={!preview && !!lesson.id}
             canRetire={item?.status === "published"}
             actions={{
               save: () => void save(),
@@ -200,6 +245,13 @@ function Editor({ id }: { id: string }) {
       />
       {error && <ErrorNotice>{error}</ErrorNotice>}
       {message && <OkNotice>{message}</OkNotice>}
+      {imported && (
+        <OkNotice>
+          {item
+            ? `已读入课程文件「${imported.title}」。这个编号已有课程：保存会替换草稿，已发布的版本不变，直到你再次发布。`
+            : `已读入课程文件「${imported.title}」。核对后点「保存草稿」，它才会留在这里。`}
+        </OkNotice>
+      )}
       {loaded &&
         (preview ? (
           <section className="panel">
@@ -214,34 +266,7 @@ function Editor({ id }: { id: string }) {
                   {i + 1}. {s.title}
                 </h3>
                 <p className="pre-wrap">{s.text}</p>
-                {s.kind === "choice" && (
-                  <ul>
-                    {s.options.map((o, j) => (
-                      <li key={j}>{o}</li>
-                    ))}
-                  </ul>
-                )}
-                {s.kind === "geometry-lab" && (
-                  <p>
-                    三维几何实验 · {s.geometry.mode}{" "}
-                    {s.geometry.target &&
-                      `· 目标：${solidFacts[s.geometry.target.solid].name}，高 ${s.geometry.target.height}，底面大小 ${s.geometry.target.size}`}
-                  </p>
-                )}
-                {s.kind === "model-lab" && (
-                  <p>
-                    小模型实验 ·{" "}
-                    {s.model.mode === "train"
-                      ? "从样例训练"
-                      : "继续训练适应新样例"}{" "}
-                    · 训练误差需小于等于 0.01，并记录发现。
-                  </p>
-                )}
-                {s.kind === "cat-shapes" && (
-                  <p>
-                    互动：调节小猫头宽、选择配色、记录一句发现。完成时需要填写发现。
-                  </p>
-                )}
+                <StepSummary step={s} />
               </article>
             ))}
             <p className="muted">这是内容预览，不会生成学习记录。</p>
@@ -343,6 +368,22 @@ function Editor({ id }: { id: string }) {
                       }
                     />
                   </label>
+                  <label>
+                    系列介绍（可选；同一系列的课程要写得一样）
+                    <textarea
+                      rows={3}
+                      maxLength={300}
+                      value={lesson.series.description ?? ""}
+                      onChange={(e) => {
+                        const { description: _before, ...rest } = lesson.series!;
+                        set({
+                          series: e.target.value
+                            ? { ...rest, description: e.target.value }
+                            : rest,
+                        });
+                      }}
+                    />
+                  </label>
                 </>
               )}
               <label>
@@ -383,46 +424,15 @@ function Editor({ id }: { id: string }) {
                     类型
                     <select
                       value={s.kind}
-                      onChange={(e) => {
-                        const base = { id: s.id, title: s.title, text: s.text };
-                        if (e.target.value === "geometry-lab") {
-                          step(i, {
-                            ...base,
-                            kind: "geometry-lab",
-                            geometry: { mode: "observe" },
-                          });
-                          return;
-                        }
-                        if (e.target.value === "model-lab") {
-                          step(i, {
-                            ...base,
-                            kind: "model-lab",
-                            model: { mode: "train" },
-                          });
-                          return;
-                        }
-                        step(
-                          i,
-                          e.target.value === "choice"
-                            ? {
-                                ...base,
-                                kind: "choice",
-                                options: ["选项一", "选项二"],
-                                correctIndex: 0,
-                              }
-                            : {
-                                ...base,
-                                kind: e.target.value as
-                                  "reading" | "cat-shapes",
-                              },
-                        );
-                      }}
+                      onChange={(e) =>
+                        step(i, stepOfKind(e.target.value as LessonStep["kind"], s))
+                      }
                     >
-                      <option value="reading">阅读与观察</option>
-                      <option value="choice">单选活动</option>
-                      <option value="cat-shapes">小猫形状创作</option>
-                      <option value="geometry-lab">三维几何实验</option>
-                      <option value="model-lab">模型训练实验</option>
+                      {stepTypeOptions.map(({ kind, label }) => (
+                        <option key={kind} value={kind}>
+                          {label}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label>
@@ -447,165 +457,7 @@ function Editor({ id }: { id: string }) {
                       onChange={(e) => step(i, { ...s, text: e.target.value })}
                     />
                   </label>
-                  {s.kind === "geometry-lab" && (
-                    <>
-                      <label>
-                        实验重点
-                        <select
-                          value={s.geometry.mode}
-                          onChange={(e) => {
-                            const mode = e.target.value as GeometryTask["mode"];
-                            step(i, {
-                              ...s,
-                              geometry: {
-                                mode,
-                                ...(mode === "parameters"
-                                  ? {
-                                      target: s.geometry.target ?? {
-                                        solid: "cone",
-                                        height: 2.6,
-                                        size: 0.9,
-                                      },
-                                    }
-                                  : {}),
-                              },
-                            });
-                          }}
-                        >
-                          <option value="observe">观察形体</option>
-                          <option value="formation">形成动画</option>
-                          <option value="features">特征识别</option>
-                          <option value="parameters">匹配目标参数</option>
-                        </select>
-                      </label>
-                      {s.geometry.target && (
-                        <>
-                          <label>
-                            目标形体
-                            <select
-                              value={s.geometry.target.solid}
-                              onChange={(e) =>
-                                step(i, {
-                                  ...s,
-                                  geometry: {
-                                    ...s.geometry,
-                                    target: {
-                                      ...s.geometry.target!,
-                                      solid: e.target.value as SolidKind,
-                                    },
-                                  },
-                                })
-                              }
-                            >
-                              {solidKinds.map((k) => (
-                                <option key={k} value={k}>
-                                  {solidFacts[k].name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            目标高
-                            <input
-                              type="number"
-                              min={0.8}
-                              max={3.2}
-                              step={0.1}
-                              value={s.geometry.target.height}
-                              onChange={(e) =>
-                                step(i, {
-                                  ...s,
-                                  geometry: {
-                                    ...s.geometry,
-                                    target: {
-                                      ...s.geometry.target!,
-                                      height: Number(e.target.value),
-                                    },
-                                  },
-                                })
-                              }
-                            />
-                          </label>
-                          <label>
-                            目标底面大小（圆为半径，多边形为边长）
-                            <input
-                              type="number"
-                              min={0.6}
-                              max={2}
-                              step={0.1}
-                              value={s.geometry.target.size}
-                              onChange={(e) =>
-                                step(i, {
-                                  ...s,
-                                  geometry: {
-                                    ...s.geometry,
-                                    target: {
-                                      ...s.geometry.target!,
-                                      size: Number(e.target.value),
-                                    },
-                                  },
-                                })
-                              }
-                            />
-                          </label>
-                        </>
-                      )}
-                    </>
-                  )}
-                  {s.kind === "model-lab" && (
-                    <label>
-                      实验类型
-                      <select
-                        value={s.model.mode}
-                        onChange={(e) =>
-                          step(i, {
-                            ...s,
-                            model: {
-                              mode: e.target.value as ModelTask["mode"],
-                            },
-                          })
-                        }
-                      >
-                        <option value="train">从样例训练</option>
-                        <option value="adapt">继续训练适应新样例</option>
-                      </select>
-                    </label>
-                  )}
-                  {s.kind === "choice" && (
-                    <>
-                      <label>
-                        选项（每行一个，2–6 个）
-                        <textarea
-                          rows={4}
-                          value={s.options.join("\n")}
-                          onChange={(e) =>
-                            step(i, {
-                              ...s,
-                              options: e.target.value.split("\n"),
-                            })
-                          }
-                        />
-                      </label>
-                      <label>
-                        正确选项
-                        <select
-                          value={s.correctIndex}
-                          onChange={(e) =>
-                            step(i, {
-                              ...s,
-                              correctIndex: Number(e.target.value),
-                            })
-                          }
-                        >
-                          {s.options.map((o, j) => (
-                            <option key={j} value={j}>
-                              {j + 1}. {o}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </>
-                  )}
+                  <StepFields step={s} onChange={(next) => step(i, next)} />
                   <button
                     type="button"
                     disabled={lesson.steps.length <= 1}

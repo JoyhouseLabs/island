@@ -1,0 +1,41 @@
+{
+  "id": "geometry-01-solids",
+  "title": "认识立体朋友",
+  "description": "三角锥、四棱锥、圆柱和圆锥有什么不同？转一转、找一找，用自己的话描述。",
+  "minutes": 12,
+  "trigger": "library",
+  "prerequisite": null,
+  "series": {
+    "id": "geometry-ai",
+    "title": "几何与模型 · AI 基础",
+    "order": 1,
+    "description": "先观察与描述，再调整参数，最后用样例训练和检验。前三课自由探索，后两课按前置任务解锁；可以和家长一起完成。"
+  },
+  "goals": [
+    "区分四种形体的底面、侧面和顶点",
+    "知道几何模型是对物体形状的简化"
+  ],
+  "steps": [
+    {
+      "id": "explore",
+      "kind": "geometry-lab",
+      "title": "认识四种立体朋友",
+      "text": "依次选择四种形体，旋转观察，切换底面、侧面和顶点高亮。每看完一种就记入观察记录。生活里的物体可能只是近似这些形状。",
+      "geometry": {
+        "mode": "observe"
+      }
+    },
+    {
+      "id": "think",
+      "kind": "choice",
+      "title": "哪个有两个圆形底面？",
+      "text": "寻找两个大小相同、互相平行的圆形底面。",
+      "options": [
+        "圆锥",
+        "圆柱",
+        "四棱锥"
+      ],
+      "correctIndex": 1
+    }
+  ]
+}
