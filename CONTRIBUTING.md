@@ -50,6 +50,8 @@ node scripts/content.mjs check   # 仓库里的课程文件是否合规
 
 改到页面上的流程时，再跑对应的浏览器测试（`package.json` 里 `test:e2e:*` 各自说明用哪个服务）。持续集成会跑同一套检查，外加路由鉴权的静态检查（`scripts/check-auth.mjs`）。
 
+改到管理台角色或草稿编辑时，用已迁移的本机测试库运行 `STUDY_ENABLED=true KNOWLEDGE_CARDS_ENABLED=true node --env-file-if-exists=.env scripts/check-admin-browser.mjs`。脚本使用 `TEST_DATABASE_URL`，在测试库里创建账号和课程草稿，并验证不同账号看到的入口。
+
 ### 两个仓库的顺序
 
 一次修改同时涉及两边时：

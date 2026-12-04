@@ -133,7 +133,7 @@ node --env-file=.env scripts/grant-admin.mjs <用户名或用户 id>
 
 同时把管理台的来源写入 `ADMIN_ORIGINS`。管理接口拒绝来自游戏页面的请求。访客账号会被这个脚本拒绝。
 
-只负责内容的账号用 `scripts/grant-editor.mjs` 授予「内容编辑」（`--revoke` 取消）：可以进管理台编辑课程、书籍、动物、场景、卡片和题库的草稿；不能发布、下架、上传素材、让 AI 写题，也看不到用户、智能体和运营页面（2026-12-04）。
+社区贡献分支新增「内容编辑」（2026-12-04）。使用 `scripts/grant-editor.mjs` 授予角色，使用 `--revoke` 取消。内容编辑可以在管理台保存课程、书籍、动物、场景、卡片和题库的草稿。发布、下架、上传素材、AI 写题、用户和运营管理由管理员操作。隔离浏览器实测通过了课程文件导入、保存草稿、刷新读取，以及访问管理员页面时返回总览。见 [管理台浏览器检查](scripts/check-admin-browser.mjs)。
 
 开发时可打开 `http://localhost:5178/vegetation.html` 检查植被近景、四季和轻量档。这是独立的 Vite 开发预览，不读取账号或存档，不包含在正式构建入口中。树形算法位于 `open/packages/world-core/src/trees.ts`，渲染仍通过实例化合批，避免每片叶子产生一个 draw call。
 
