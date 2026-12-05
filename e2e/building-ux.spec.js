@@ -182,7 +182,7 @@ for (const mobile of [false, true]) {
       await expect.poll(count).toBe(5);
       // Remove the top block without affecting the supporting column, then undo.
       const cameraBefore = await project(19.5, 5.01, -10.5);
-      await page.getByRole("button", { name: "铲子", exact: true }).click();
+      await panel.getByRole("button", { name: "拆除", exact: true }).click();
       const cameraAfter = await project(19.5, 5.01, -10.5);
       expect(cameraAfter.x).toBeCloseTo(cameraBefore.x, 0);
       expect(cameraAfter.y).toBeCloseTo(cameraBefore.y, 0);
