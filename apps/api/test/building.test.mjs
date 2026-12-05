@@ -6,7 +6,7 @@ import pg from "pg";
 import { createApplication } from "../dist/app.js";
 import { BUILDING_CAPABILITIES } from "../../../open/packages/contracts/dist/index.js";
 import {
-  readCells,
+  doorOperations, readCells,
   cellKey,
   packCells,
   diffWorld,
@@ -967,5 +967,70 @@ test("slabs and rotated stairs keep separate values and older editors cannot era
         .snapshot.construction,
     ).get("4,0,4").form,
     undefined,
+  );
+});
+
+
+test("wooden door writes protect both halves, older clients, operation retries and visitor access", async () => {
+  const { w, lease } = await setup();
+  const url = "/worlds/" + w.id;
+  const request = (revision, operations) => ({
+    baseRevision: revision,
+    deviceId: device,
+    idempotencyKey: randomUUID(),
+    leaseToken: lease.token,
+    capabilities: [...BUILDING_CAPABILITIES, "buildingDoorsV1"],
+    operations,
+  });
+  const cell = { x: 4, y: 0, z: 4 };
+  const create = request(
+    w.revision,
+    doorOperations(new Map(), cell, "place", 1),
+  );
+  assert.equal(
+    (
+      await req("PUT", url, {
+        ...create,
+        capabilities: [...BUILDING_CAPABILITIES, "blockFormsV1"],
+      })
+    ).statusCode,
+    409,
+  );
+  const saved = ok(await req("PUT", url, create));
+  const toggle = request(
+    saved.revision,
+    doorOperations(
+      readCells(saved.snapshot.construction),
+      { ...cell, y: 1 },
+      "toggle",
+    ),
+  );
+  assert.ok(
+    [403, 404].includes((await req("PUT", url, toggle, other)).statusCode),
+  );
+  assert.equal(
+    (
+      await req("PUT", url, {
+        ...toggle,
+        operations: toggle.operations.slice(0, 1),
+      })
+    ).statusCode,
+    422,
+  );
+  assert.equal(
+    (
+      await req("PUT", url, {
+        ...toggle,
+        capabilities: [...BUILDING_CAPABILITIES, "blockFormsV1"],
+        operations: [{ op: "replace", snapshot: w.snapshot }],
+      })
+    ).statusCode,
+    409,
+  );
+  const opened = ok(await req("PUT", url, toggle));
+  assert.equal(ok(await req("PUT", url, toggle)).revision, opened.revision);
+  assert.equal(
+    readCells(opened.snapshot.construction).get("4,1,4").door,
+    "upperOpen",
   );
 });

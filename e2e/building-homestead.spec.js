@@ -117,6 +117,12 @@ for (const touch of [false, true]) {
       await expect(guest.getByRole("button", { name: /搭房子/ })).toHaveCount(
         0,
       );
+      // Keep the construction camera on the plot when leaving the editor.
+      const walking = page.getByRole("button", {
+        name: "停下脚步",
+        exact: true,
+      });
+      if (await walking.isVisible()) await walking.click();
       await openPlot();
       await panel.getByRole("button", { name: "拆除", exact: true }).click();
       const top = await project(8.5, 1.001, 10.5);
@@ -202,12 +208,10 @@ for (const touch of [false, true]) {
           (await api(context, "GET", "/worlds/" + home.id)).snapshot
             .construction,
         ).get("8,0,12");
-      await expect
-        .poll(blockAt)
-        .toMatchObject({
-          form: touch ? "slab" : "stairs",
-          rotation: touch ? 0 : 1,
-        });
+      await expect.poll(blockAt).toMatchObject({
+        form: touch ? "slab" : "stairs",
+        rotation: touch ? 0 : 1,
+      });
       if (touch) {
         const { form, ...wholeBlock } = await blockAt();
         const top = await project(8.5, 0.5, 12.5);
@@ -217,6 +221,61 @@ for (const touch of [false, true]) {
         await panel.getByRole("button", { name: /撤销/ }).click();
         await expect.poll(blockAt).toMatchObject({ form: "slab" });
       }
+      await panel.getByLabel("搭法").selectOption("door");
+      const turn = panel.getByRole("button", { name: /旋转木门/ });
+      if (!touch) {
+        await expect(turn).toContainText("东侧");
+        await turn.click();
+      }
+      await expect(turn).toContainText(touch ? "北侧" : "南侧");
+      // The desktop door was turned twice from the default, about the cell centre.
+      const panelPoint = (localX, height, localZ) =>
+        project(
+          10 + (touch ? localX : 1 - localX),
+          height,
+          10 + (touch ? localZ : 1 - localZ),
+        );
+      const foot = await project(10.5, 0.215, 10.5);
+      const tap = (point) =>
+        touch
+          ? page.touchscreen.tap(point.x, point.y)
+          : page.mouse.click(point.x, point.y);
+      await tap(foot);
+      if (touch)
+        await panel.getByRole("button", { name: "放置", exact: true }).tap();
+      const doorState = async () => {
+        const cells = readCells(
+          (await api(context, "GET", "/worlds/" + home.id)).snapshot
+            .construction,
+        );
+        return [cells.get("10,0,10")?.door, cells.get("10,1,10")?.door];
+      };
+      await expect.poll(doorState).toEqual(["lowerClosed", "upperClosed"]);
+      await panel.getByRole("button", { name: "完成搭建" }).click();
+      await expect(panel).toBeHidden();
+      await tap(await panelPoint(0.6, 1.35, 0.06));
+      await expect.poll(doorState).toEqual(["lowerOpen", "upperOpen"]);
+      await guest.reload();
+      await expect
+        .poll(() =>
+          guest.evaluate(async () =>
+            (await import("/src/building/diagnostics.ts")).buildingDiagnostics
+              .inspectBlocks?.()
+              .some((m) => m.name.includes("lowerOpen")),
+          ),
+        )
+        .toBe(true);
+      await tap(await panelPoint(0.06, 1.3, 0.65));
+      await expect.poll(doorState).toEqual(["lowerClosed", "upperClosed"]);
+      await openPlot();
+      await panel.getByRole("button", { name: "拆除", exact: true }).click();
+      await tap(await panelPoint(0.6, 1.4, 0.06));
+      await panel
+        .getByRole("button", { name: "确认整理", exact: true })
+        .click();
+      await expect.poll(doorState).toEqual([undefined, undefined]);
+      await panel.getByRole("button", { name: /撤销/ }).click();
+      await expect.poll(doorState).toEqual(["lowerClosed", "upperClosed"]);
       expect(errors).toEqual([]);
     } finally {
       await viewer.close();
@@ -258,6 +317,16 @@ test("a walking islander climbs the steps into a 7×7 house; glass and exterior 
       rotation: 0,
       form: "stairs",
     });
+  for (const [y, door] of [
+    [1, "lowerOpen"],
+    [2, "upperOpen"],
+  ])
+    houseCells.set(`5,${y},3`, {
+      definitionId: "island:wood",
+      definitionVersion: 1,
+      rotation: 0,
+      door,
+    });
   const house = packCells(houseCells, islandGrid);
   await api("PUT", "/worlds/" + home.id, {
     baseRevision: home.revision,
@@ -269,6 +338,7 @@ test("a walking islander climbs the steps into a 7×7 house; glass and exterior 
       "devicesV1",
       "sceneContentV1",
       "islandBuildingV1",
+      "buildingDoorsV1",
       "blockFormsV1",
     ],
     operations: diffWorld(home.snapshot, {
