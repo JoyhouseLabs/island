@@ -312,6 +312,7 @@ node scripts/content.mjs check
 - [微信登录与账号关联](docs/07-wechat-identity.md)：PC 扫码、微信内 H5 授权、统一内部账号、会话与接入条件。
 - [自由建造与内容装置实施方案](docs/09-building-devices-implementation-plan.md)：2026-10-21 的实施方案，覆盖石木玻璃建房、铲子整理、书架与文字装置、内容分页、保存恢复、agent 分工及验收。
 - [自由建造开发交付与验收记录](docs/10-building-devices-delivery.md)：实现范围、协议预算、测试结果、性能测量、本地启动与仍待实机验收的项目。
+- 在主岛宅地选「拆除」或在书屋选「铲子」，点哪个就拆哪个，可以连续操作。点错按「撤销」恢复上一步。
 - [小屋的木门](docs/93-building-doors.md)：支持安装、旋转和开关两格高的木门，走过打开的门洞，保存后供朋友参观。
 - [半砖和楼梯](docs/92-building-slabs-and-stairs.md)：支持半高平台和四个朝向的阶梯，可步行进入架高的小屋。
 - [搭墙与铺地](docs/91-batch-block-building.md)：主岛宅地与书屋可拖选或点选范围，预览格数，一次确认和撤销。

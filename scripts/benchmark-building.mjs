@@ -242,7 +242,6 @@ try {
     ),
   );
   await page.locator(".scene canvas").click({ position: roofPoint, force: true });
-  await page.getByRole("button", { name: "确认整理", exact: true }).click();
   await page.waitForTimeout(2500);
   const editLongTasks = await page.evaluate(() => {
     window.__buildingObserver.disconnect();

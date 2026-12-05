@@ -189,10 +189,6 @@ for (const mobile of [false, true]) {
       const top = await project(19.5, 5.01, -10.5);
       if (mobile) await page.touchscreen.tap(top.x, top.y);
       else await page.mouse.click(top.x, top.y);
-      await expect(
-        panel.getByRole("button", { name: "确认整理" }),
-      ).toBeEnabled();
-      await page.getByRole("button", { name: "整理此处", exact: true }).click();
       await expect.poll(count).toBe(4);
       await panel
         .getByRole("button", { name: "撤销 · Z", exact: true })

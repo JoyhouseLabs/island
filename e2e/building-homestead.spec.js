@@ -125,12 +125,11 @@ for (const touch of [false, true]) {
       if (await walking.isVisible()) await walking.click();
       await openPlot();
       await panel.getByRole("button", { name: "拆除", exact: true }).click();
+      await expect(page.locator(".scene canvas")).toHaveCSS("cursor", /url\(.*svg/);
       const top = await project(8.5, 1.001, 10.5);
       if (touch) await page.touchscreen.tap(top.x, top.y);
       else await page.mouse.click(top.x, top.y);
-      await panel
-        .getByRole("button", { name: "确认整理", exact: true })
-        .click();
+      await expect(panel.getByRole("button", { name: "确认整理" })).toHaveCount(0);
       await expect.poll(count).toBe(0);
       await panel.getByRole("button", { name: /撤销/ }).click();
       await expect.poll(count).toBe(1);
@@ -270,10 +269,13 @@ for (const touch of [false, true]) {
       await openPlot();
       await panel.getByRole("button", { name: "拆除", exact: true }).click();
       await tap(await panelPoint(0.6, 1.4, 0.06));
-      await panel
-        .getByRole("button", { name: "确认整理", exact: true })
-        .click();
+      await expect(panel.getByRole("button", { name: "确认整理" })).toHaveCount(0);
       await expect.poll(doorState).toEqual([undefined, undefined]);
+      // Stay in shovel mode to remove a second object, then undo each edit.
+      await tap(await project(8.5, 1.001, 10.5));
+      await expect.poll(count).toBe(1);
+      await panel.getByRole("button", { name: /撤销/ }).click();
+      await expect.poll(count).toBe(2);
       await panel.getByRole("button", { name: /撤销/ }).click();
       await expect.poll(doorState).toEqual(["lowerClosed", "upperClosed"]);
       expect(errors).toEqual([]);
