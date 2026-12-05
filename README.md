@@ -2,7 +2,9 @@
 
 一个以 React、R3F 和 Three.js 为基础，支持云端家园、在线内容包与创作者扩展的个人岛屿世界。
 
-当前生产游戏前端为 **`20261204-bird-riding-v1`**（2026-12-04 17:30 上线）。在「伙伴 → 随行队伍」选择已收服的闪电鸟或格斗闪电鸟，点「骑上」即可低飞或疾跑。操作与场景范围见 [鸟伙伴骑乘](docs/87-bird-riding.md)，上线检查见 [生产发布记录](docs/88-bird-riding-production-release.md)。
+当前生产游戏前端、游戏 API 与管理 API 为 **`20261205-homestead-v1`**（2026-12-05 上线）。岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。[本次发布与验证](docs/94-homestead-production-release.md)
+
+上一版游戏前端为 **`20261204-bird-riding-v1`**（2026-12-04 17:30 上线）。在「伙伴 → 随行队伍」选择已收服的闪电鸟或格斗闪电鸟，点「骑上」即可低飞或疾跑。操作与场景范围见 [鸟伙伴骑乘](docs/87-bird-riding.md)，上线检查见 [生产发布记录](docs/88-bird-riding-production-release.md)。
 
 游戏前端 **`20261204-navigation-v1`**（2026-12-04 16:38 上线）。主岛首屏可以继续上次活动，地图分开地点和活动，面板支持逐层返回。见 [本次发布记录](docs/86-navigation-production-release.md)。
 
@@ -310,10 +312,10 @@ node scripts/content.mjs check
 - [微信登录与账号关联](docs/07-wechat-identity.md)：PC 扫码、微信内 H5 授权、统一内部账号、会话与接入条件。
 - [自由建造与内容装置实施方案](docs/09-building-devices-implementation-plan.md)：2026-10-21 的实施方案，覆盖石木玻璃建房、铲子整理、书架与文字装置、内容分页、保存恢复、agent 分工及验收。
 - [自由建造开发交付与验收记录](docs/10-building-devices-delivery.md)：实现范围、协议预算、测试结果、性能测量、本地启动与仍待实机验收的项目。
-- [小屋的木门](docs/93-building-doors.md)：开发分支支持安装、旋转和开关两格高的木门，走过打开的门洞，保存后供朋友参观。
-- [半砖和楼梯](docs/92-building-slabs-and-stairs.md)：开发分支支持半高平台和四个朝向的阶梯，可步行进入架高的小屋。
-- [搭墙与铺地](docs/91-batch-block-building.md)：主岛宅地与书屋可拖选或点选范围，预览格数，一次确认和撤销。开发分支已接入。
-- [主岛宅地首版](docs/90-main-island-building.md)：开发分支支持岛主搭房、拆改和访客参观，生产开关尚未开启。
+- [小屋的木门](docs/93-building-doors.md)：支持安装、旋转和开关两格高的木门，走过打开的门洞，保存后供朋友参观。
+- [半砖和楼梯](docs/92-building-slabs-and-stairs.md)：支持半高平台和四个朝向的阶梯，可步行进入架高的小屋。
+- [搭墙与铺地](docs/91-batch-block-building.md)：主岛宅地与书屋可拖选或点选范围，预览格数，一次确认和撤销。
+- [主岛宅地首版](docs/90-main-island-building.md)：支持岛主搭房、拆改和访客参观，生产已开放。
 - [主岛方块建房改进方案](docs/89-block-building-roadmap.md)：规划主岛宅地、批量建造工具、私人建筑图纸与可挖掘探索区，含旧存档兼容策略与分阶段验收。
 - [自由建造上线记录](docs/11-building-production-release.md)：2026-10-21 生产版本、迁移、备份位置、线上检查与兼容回滚要求。
 - [管理后台切换记录](docs/12-admin-production-release.md)：2026-10-22 后台域名、独立登录、权限验证与回退。
