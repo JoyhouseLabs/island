@@ -1,3 +1,4 @@
+import { AdultPracticeController } from "./content/adult-practice.js";
 import { StoriesController, StoriesService } from "./studio/stories.js";
 import { BackpackController, BackpackService } from "./content/backpack.js";
 import { StarlightController, StarlightService } from "./residents/starlight-play.js";
@@ -160,7 +161,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ResidentChainController,
       CollaborationController,
       TutorController, VoiceChatController, VoiceAdminController,
-      ContentController,
+      ContentController, AdultPracticeController,
       AdminController, AgentAdminController,
       NpcController,
       IntelligenceController,

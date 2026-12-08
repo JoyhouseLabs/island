@@ -19,6 +19,7 @@ const srcDir = join(
  * addition here should be justifiable in review the same way these are. */
 const PUBLIC_HANDLERS = new Set([
   "residents/agents/chain-status.ts:status", // public contract identity and read-only chain verification; no user data
+  "content/adult-practice.ts:publishedPractices", // published scenarios only; no personal choices
   "app.ts:health", // liveness + non-sensitive version identity
   "app.ts:manifest", // asset manifest (hashes, sizes)
   "app.ts:asset", // core asset bytes by content hash

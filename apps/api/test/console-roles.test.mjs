@@ -200,6 +200,42 @@ test("what an editor wrote stays a draft until an admin publishes it", async () 
   assert.equal((await asAdmin("POST", `/admin/lessons/${lessonId}/retire`)).statusCode, 201);
 });
 
+test("adult practice editors save private drafts; only revision-matched administrator releases reach players", async () => {
+  const { adultPracticeSchema, renderPracticeStory, practiceSheetRows } = await import("@island/contracts");
+  const feed = async () => (await request("GET", "/content/adult-practices", undefined, "")).json();
+  const initial = await feed();
+  for (const slug of ["order","garden","family","rain","music","bench"]) {
+    assert.ok(adultPracticeSchema.parse(initial.find(item => item.id === "practice-"+slug)));
+  }
+  const order = initial.find(item=>item.id==="practice-order");
+  assert.deepEqual(practiceSheetRows(order.sheets.gift).at(-1), ["扣除材料和工时后", "-14 枚"]);
+  const id = "practice-test-"+suffix, path="/admin/adult-practices/"+id;
+  const draft={...order,id,topic:"新主题",goals:["新意图"]};
+  draft.sheets.saturday.bill.rate=5;
+  assert.match(renderPracticeStory(draft).nodes.find(n=>n.id==="offer").text, /每小时 5 枚/);
+  const write=(expectedRevision,definition=draft)=>({expectedRevision,definition});
+  assert.equal((await asEditor("PUT",path,write(null),origin)).statusCode,403);
+  assert.equal((await request("GET","/admin/adult-practices",undefined,"",adminOrigin)).statusCode,401);
+  const saved=await asEditor("PUT",path,write(null));assert.equal(saved.statusCode,200);
+  const rev=saved.json().revision;
+  assert.ok(!(await feed()).some(x=>x.id===id));
+  assert.equal((await asEditor("POST",path+"/publish",write(rev))).statusCode,403);
+  const broken=structuredClone(draft);broken.story.nodes[0].choices[0].next="absent";
+  assert.equal((await asAdmin("POST",path+"/publish",write(rev,broken))).statusCode,400);
+  const revisions=await Promise.all([asAdmin("POST",path+"/publish",write(rev)), asAdmin("POST",path+"/publish",write(rev))]);
+  assert.deepEqual(revisions.map(r=>r.statusCode).sort(), [201,409]);
+  const v1=revisions.find(r=>r.statusCode===201).json();
+  assert.equal(v1.latest_version,1);
+  assert.deepEqual((await feed()).find(x=>x.id===id),draft);
+  const changed={...draft,topic:"修改尚待发布"};
+  const pending=(await asEditor("PUT",path,write(v1.revision,changed))).json();
+  assert.equal((await feed()).find(x=>x.id===id).topic,"新主题");
+  assert.equal((await asAdmin("POST",path+"/retire",write(v1.revision))).statusCode,409);
+  assert.equal((await asEditor("POST",path+"/retire",write(pending.revision))).statusCode,403);
+  assert.equal((await asAdmin("POST",path+"/retire",write(pending.revision))).statusCode,201);
+  assert.ok(!(await feed()).some(x=>x.id===id));
+});
+
 test("revoking returns the account to the learner's side of the console", async () => {
   const back = grant("--revoke", editor.name);
   assert.equal(back.status, 0, back.stderr);

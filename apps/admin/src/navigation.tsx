@@ -1,3 +1,4 @@
+import AdultPractices from "./pages/AdultPractices";
 import type { ReactNode } from "react";
 import { Navigate } from "react-router";
 import Agents from "./pages/Agents";
@@ -69,6 +70,7 @@ const PAGES = {
     paths: ["/lessons", "/lessons/:id"],
     access: "editor",
   },
+  adultPractices: { label: "成人练习室", element: <AdultPractices />, paths: ["/adult-practices", "/adult-practices/:id"], access: "editor" },
   study: {
     label: "学习题库",
     element: <Study />,
@@ -102,7 +104,7 @@ export const mayOpen = (role: ConsoleRole, page: PageKey) =>
 const GROUPS: { title: string | null; pages: PageKey[] }[] = [
   { title: null, pages: ["overview"] },
   { title: "内容", pages: ["books", "animals", "places", "cards", "assets"] },
-  { title: "学习", pages: ["lessons", "study"] },
+  { title: "学习", pages: ["lessons", "study", "adultPractices"] },
   { title: "居民智能", pages: ["agents", "society"] },
   { title: "用户与运营", pages: ["credits", "voiceChat", "islands"] },
 ];

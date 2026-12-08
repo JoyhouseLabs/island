@@ -126,7 +126,7 @@ export class AdminService {
       throw new ApiError(400, "INVALID_ITEM", "要装上的内容编号无效。");
     const ownerId = uuid(userId);
     const { rows } = await this.db.pool.query(
-      "SELECT latest_version, status FROM content_items WHERE id=$1",
+      "SELECT latest_version, status FROM content_items WHERE id=$1 AND kind <> 'adult-practice'",
       [itemId],
     );
     const item = rows[0] as
@@ -160,9 +160,9 @@ export class AdminService {
     );
     return { ok: true as const };
   }
-  async list(kind: ContentKind) {
+  async list(kind: ContentKind | "adult-practice") {
     const { rows } = await this.db.pool.query(
-      `SELECT i.id, i.status, i.latest_version, i.updated_at, i.definition,
+      `SELECT i.id, i.status, i.latest_version, i.updated_at, i.updated_at::text AS revision, i.definition,
          (SELECT max(v.version) FROM content_versions v WHERE v.item_id = i.id) AS published_version
        FROM content_items i WHERE i.kind=$1 ORDER BY i.updated_at DESC`,
       [kind],
