@@ -1,12 +1,14 @@
 # 心灵家园 · Island
 
-面向亲子家庭的三维家园游戏，家园是核心，伙伴让探索有意思，学习从动手和发现里发生。
+面向亲子家庭的游戏化学习。家长和孩子在三维岛屿里一起探索、共读和动手创造，把发现做成能留在自己家园的作品。
 
 「心灵家园」这个名字来自孩子想做的事，以及一家人一起把它留下来的地方。孩子挑一种喜欢的颜色，和家长在书屋做成一盏灯。登录后保存并摆回主岛，下次回家还能看见。官网和游戏的「关于这座岛」都介绍了这个名字，主岛欢迎区可以直接前往书屋试做。
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
-当前生产官网为 **`20261208-family-welcome-v1`**，游戏前端为 **`20261208-family-welcome-v3`**，游戏 API 与管理 API 为 **`20261205-homestead-v1`**，管理台前端为 **`20261204-community-v2`**。岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
+当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261208-family-welcome-v3`**，游戏 API 与管理 API 为 **`20261205-homestead-v1`**，管理台前端为 **`20261204-community-v2`**。岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
+
+官网首屏已采用亲子游戏化学习定位。[官网文案发布记录](docs/99-playful-learning-website-release.md)
 
 主岛左上角的「心灵家园」可在当前标签页打开官网。[主岛入口发布记录](docs/97-island-homepage-link-production-release.md)
 
@@ -196,6 +198,8 @@ node --env-file=.env scripts/grant-admin.mjs <用户名或用户 id>
 主岛工具栏「小铺」可用 Credit 购买 12 款家具和装饰，进入家具背包后点击地面预览、旋转、确认摆放；支持移动、收起、撤销和云端恢复。主岛最多摆放 100 件，账号最多拥有 500 件；其他场景暂未开放家具。收起后物品仍归账号所有，导入或复制存档不会复制购买权益。
 
 Credit 初始为零，与成长星星独立。支持微信 Native 扫码充值及可选 H5 支付，兼容现有商户 V2 和 V3；充值到账、家具扣分、购买订单和积分流水由服务端事务保存。游戏「积分与订单」和管理台 `/credits` 可查询记录。生产已启用正式微信 Native 扫码充值：6 元 / 600 Credit、18 元 / 1800 Credit、30 元 / 3000 Credit。商户配置已在服务器内部迁移，真实签名查单通过；新订单实际扫码付款尚需用户本人确认。H5 未启用，微信内 JSAPI 和自动退款未实现。
+
+语音聊天的登录门槛与 Credit 结算正在设计。首版方案按成功的一问一答结算，单价和每日额度由管理后台设置，基础朗读不计入语音聊天。[语音聊天、登录与 Credit 设计](docs/98-voice-chat-credit-design.md)
 
 生产已应用迁移 `0021_shop.sql`，支付配置见 `.env.example`。隔离浏览器验证：`pnpm test:e2e:shop`；待确认充值核查命令：`pnpm credits:reconcile`。功能、事务约束、服务器只读检查与验证范围见 [岛屿小铺、Credit 与微信充值](docs/20-shop-credit-payments.md)。
 

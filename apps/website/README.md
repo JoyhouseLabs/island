@@ -1,6 +1,6 @@
 # JoyHouse 心灵家园官网
 
-面向亲子家庭的静态官网。当前版本为 `20261208-family-welcome-v1`。首页介绍一起探索和做灯的玩法，更新条目可直接打开 `updates.html` 的对应章节。[生产发布和恢复记录](../../docs/96-family-welcome-production-release.md)
+面向亲子家庭的游戏化学习官网。当前版本为 `20261208-playful-learning-v1`。首页介绍亲子一起观察和动手的玩法，更新条目可直接打开 `updates.html` 的对应章节。[生产发布和恢复记录](../../docs/99-playful-learning-website-release.md)
 
 ## 内容与文件
 
