@@ -6,6 +6,7 @@ import Assets from "./pages/Assets";
 import Books from "./pages/Books";
 import Cards from "./pages/Cards";
 import Credits from "./pages/Credits";
+import VoiceChat from "./pages/VoiceChat";
 import Islands from "./pages/Islands";
 import Lessons from "./pages/Lessons";
 import Overview from "./pages/Overview";
@@ -82,6 +83,7 @@ const PAGES = {
     paths: ["/credits"],
     access: "admin",
   },
+  voiceChat: { label: "语音聊天", element: <VoiceChat />, paths: ["/voice-chat"], access: "admin" },
   islands: {
     label: "岛屿配置",
     element: <Islands />,
@@ -102,7 +104,7 @@ const GROUPS: { title: string | null; pages: PageKey[] }[] = [
   { title: "内容", pages: ["books", "animals", "places", "cards", "assets"] },
   { title: "学习", pages: ["lessons", "study"] },
   { title: "居民智能", pages: ["agents", "society"] },
-  { title: "用户与运营", pages: ["credits", "islands"] },
+  { title: "用户与运营", pages: ["credits", "voiceChat", "islands"] },
 ];
 
 /** The sidebar as `role` sees it: the groups that hold at least one page it may open. */

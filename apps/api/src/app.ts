@@ -55,6 +55,8 @@ import { ContentService, ContentController } from "./content/content.js";
 import { AdminService, AdminController } from "./content/admin.js";
 import { LlmService } from "./core/llm.js";
 import { NpcService, NpcController, IntelligenceController } from "./residents/npc.js";
+import { VoiceBilling } from "./learning/voice/billing.js";
+import { VoiceChatController, VoiceAdminController } from "./learning/voice/controller.js";
 import { TutorService, TutorController } from "./learning/tutor.js";
 import { ReadingService, ReadingController } from "./reading/reading.js";
 import { StudioService, StudioController } from "./studio/studio.js";
@@ -157,7 +159,7 @@ export async function createApplication(config: Config = loadConfig()) {
       HealthContentController,
       ResidentChainController,
       CollaborationController,
-      TutorController,
+      TutorController, VoiceChatController, VoiceAdminController,
       ContentController,
       AdminController, AgentAdminController,
       NpcController,
@@ -185,7 +187,7 @@ export async function createApplication(config: Config = loadConfig()) {
       TrainingService,
       WorldsService,
       ExplorationService,
-      TutorService,
+      TutorService, VoiceBilling,
       ContentService,
       AdminService,
       LlmService, AgentRuntime,
@@ -230,7 +232,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/stories") || req.url.startsWith("/api/society") || req.url.startsWith("/api/study") || req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/birds") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits") || req.url.startsWith("/api/admin/study"))
+      if (req.url.startsWith("/api/voice-chat") || req.url.startsWith("/api/admin/voice-chat") || req.url.startsWith("/api/stories") || req.url.startsWith("/api/society") || req.url.startsWith("/api/study") || req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/birds") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits") || req.url.startsWith("/api/admin/study"))
         reply.header("Cache-Control", "no-store");
       if (
         ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&

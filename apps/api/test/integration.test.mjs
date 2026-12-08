@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import pg from "pg";
 import WebSocket from "ws";
 import { createApplication } from "../dist/app.js";
+import { TutorService } from "../dist/learning/tutor.js";
 import { loadConfig } from "../dist/core/config.js";
 import { placementError, dinosaurPlacementError } from "../../../open/packages/world-core/dist/index.js";
 
@@ -511,7 +512,7 @@ test("tutor reports not-configured and validates requests when no LLM key is set
   });
   assert.equal(chat.statusCode, 503);
   assert.equal(chat.json().error.code, "TUTOR_NOT_CONFIGURED");
-  assert.equal((await request("POST", "/tutor/speech", { text: "学而时习之" })).json().error.code, "TUTOR_NOT_CONFIGURED");
+  assert.equal((await request("POST", "/tutor/speech", { text: "学而时习之" })).statusCode, 404);
   assert.equal(
     (await request("POST", "/tutor/chat", { bookId: "", chapterId: "x", question: "？" })).json()
       .error.code,
@@ -588,11 +589,7 @@ test("tutor chat proxies an OpenAI-compatible upstream as SSE", async () => {
 });
 
 test("tutor asr relays a browser recording to the ASR upstream as text", async () => {
-  // Without an ASR block the endpoint stays a friendly 503.
-  assert.equal(
-    (await request("POST", "/tutor/asr", undefined, owner)).json().error.code,
-    "ASR_NOT_CONFIGURED",
-  );
+  assert.equal((await request("POST", "/tutor/asr", undefined, owner)).statusCode, 404);
   // A local stand-in for DashScope's OpenAI-compatible chat endpoint.
   let saw;
   const upstream = createServer((req, res) => {
@@ -617,48 +614,12 @@ test("tutor asr relays a browser recording to the ASR upstream as text", async (
       model: "test-asr",
     },
   });
-  const asrHttp = asrApp.getHttpAdapter().getInstance();
-  const multipart = (type, bytes) => {
-    const boundary = "----islandtest";
-    return Buffer.concat([
-      Buffer.from(
-        `--${boundary}\r\ncontent-disposition: form-data; name="file"; filename="speech"\r\ncontent-type: ${type}\r\n\r\n`,
-      ),
-      bytes,
-      Buffer.from(`\r\n--${boundary}--\r\n`),
-    ]);
-  };
-  const post = (type, bytes) =>
-    asrHttp.inject({
-      method: "POST",
-      url: "/api/tutor/asr",
-      headers: {
-        origin,
-        "content-type": "multipart/form-data; boundary=----islandtest",
-      },
-      payload: multipart(type, bytes),
-    });
   try {
     const bytes = Buffer.from(" Recorded speech bytes ");
-    const heard = await post("audio/webm", bytes);
-    assert.equal(heard.statusCode, 200);
-    assert.deepEqual(heard.json(), { text: "你好呀" });
-    // The audio rides along as a base64 data URL.
+    assert.equal(await asrApp.get(TutorService).recognize(bytes, "audio/webm"), "你好呀");
     assert.equal(
       saw.messages[0].content[0].input_audio.data,
       `data:audio/webm;base64,${bytes.toString("base64")}`,
-    );
-    // iOS labels (x-m4a) normalize to the mp4 DashScope accepts.
-    await post("audio/x-m4a", Buffer.from("m4a"));
-    assert.match(saw.messages[0].content[0].input_audio.data, /^data:audio\/mp4;base64,/);
-    // Unknown audio containers and oversized uploads are rejected in
-    // the handler, before any upstream call.
-    assert.equal((await post("audio/flac", Buffer.from("x"))).json().error.code, "UNSUPPORTED_AUDIO");
-    assert.equal(
-      (
-        await post("audio/webm", Buffer.alloc(2 * 1024 * 1024 + 1, 1))
-      ).json().error.code,
-      "AUDIO_TOO_LONG",
     );
   } finally {
     await asrApp.close();
@@ -711,15 +672,8 @@ test("tutor speech speaks through DashScope's native synthesizer", async () => {
       (await dsHttp.inject({ method: "GET", url: "/api/tutor/status" })).json().speech,
       true,
     );
-    const r = await dsHttp.inject({
-      method: "POST",
-      url: "/api/tutor/speech",
-      headers: { origin },
-      payload: { text: "学而时习之" },
-    });
-    assert.equal([200, 201].includes(r.statusCode), true);
-    assert.equal(r.headers["content-type"], "audio/wav");
-    assert.equal(Buffer.from(r.rawPayload).toString(), " tiny wav bytes ");
+    const audio = await dsApp.get(TutorService).synthesize("学而时习之");
+    assert.deepEqual(audio, tone);
     assert.equal(saw.model, "cosyvoice-test");
     assert.deepEqual(saw.input, { text: "学而时习之", voice: "longanyang", format: "wav", sample_rate: 24000 });
   } finally {

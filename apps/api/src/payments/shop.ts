@@ -20,6 +20,7 @@ import type { PoolClient } from "@island/database";
 import { Database } from "../core/database.js";
 import { AuthService } from "../auth/auth.js";
 import { ApiError } from "../core/errors.js";
+import { availableCredits } from "./voice-holds.js";
 
 export async function lockShop(c: PoolClient, user: string) {
   await c.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [
@@ -81,18 +82,14 @@ export class ShopService {
     );
   }
   private async state(c: PoolClient, user: string): Promise<ShopState> {
-    const wallet = (
-      await c.query("SELECT credits FROM credit_wallets WHERE user_id=$1", [
-        user,
-      ])
-    ).rows[0];
+    const balance = await availableCredits(c, user);
     const items = (
       await c.query(
         'SELECT id,item_id AS "itemId",world_id AS "worldId" FROM shop_furniture WHERE user_id=$1 ORDER BY created_at,id',
         [user],
       )
     ).rows;
-    return { credits: wallet.credits, items };
+    return { credits: balance, items };
   }
   async read(user: string) {
     return this.db.transaction(async (c) => {
@@ -144,6 +141,8 @@ export class ShopService {
           "SHOP_CAPACITY",
           "家具背包最多收藏 500 件，先布置已有家具吧。",
         );
+      if (await availableCredits(c, user) < item.price)
+        throw new ApiError(422, "NOT_ENOUGH_CREDITS", "可用 Credit 不足，请先查看积分余额。");
       const debit = await c.query(
         "UPDATE credit_wallets SET credits=credits-$2 WHERE user_id=$1 AND credits >= $2 RETURNING credits",
         [user, item.price],
