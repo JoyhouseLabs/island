@@ -1,6 +1,6 @@
 # JoyHouse 心灵家园官网
 
-2026-10-21 按 Island / island-open 当前产品重做。纯静态 HTML、CSS、JavaScript，无构建依赖、追踪脚本或账号收集。正式站点：https://joyhouse.chat/ 。
+面向亲子家庭的静态官网。当前版本为 `20261208-family-welcome-v1`。首页介绍一起探索和做灯的玩法，更新条目可直接打开 `updates.html` 的对应章节。[生产发布和恢复记录](../../docs/96-family-welcome-production-release.md)
 
 ## 内容与文件
 

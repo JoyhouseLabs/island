@@ -104,7 +104,7 @@ test("map travel waits for the new scene and resumes exploration after a reload"
   const dock = page.getByRole("navigation", { name: "全场景主菜单" });
   const menu = (name: string) => page.getByRole("dialog", { name, exact: true });
   await page.goto("/island");
-  await expect(page.getByRole("button", { name: /下一项小目标/ })).toBeInViewport();
+  await expect(page.getByRole("button", { name: /一起去林间书屋.*做一盏小灯/ })).toBeInViewport();
   const controls = await page.locator(".resident-controls").boundingBox();
   const header = await page.locator(".topbar").boundingBox();
   expect(controls!.y).toBeGreaterThanOrEqual(header!.y + header!.height);

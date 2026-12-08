@@ -178,9 +178,7 @@ test.describe("phone viewport", () => {
   }) => {
     await signIn(page);
     await page.goto("/island");
-    const map = await openMap(page);
-    await map.getByRole("button", { name: /^做一盏小灯/ }).click();
-    await map.getByRole("button", { name: "出发", exact: true }).click();
+    await page.getByRole("button", { name: /一起去林间书屋.*做一盏小灯/ }).click();
     await expect(page).toHaveURL(/\/library$/);
     const workshop = page.getByRole("dialog", { name: "物品工坊" });
     const name = workshop.getByRole("textbox", { name: "造物名称" });
@@ -209,6 +207,7 @@ test.describe("phone viewport", () => {
     await lamp.getByRole("button", { name: "回主岛摆放" }).click();
     await expect(page).toHaveURL(/\/island$/);
     await expect(page.getByRole("region", { name: "摆放造物" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /继续上次活动/ })).toBeHidden();
     await pickCreationGround(page);
     await page.getByRole("button", { name: "确认摆放造物" }).click();
     const saved = async () => {
@@ -223,6 +222,7 @@ test.describe("phone viewport", () => {
     await expect.poll(async () => (await saved()).length).toBe(1);
     await page.reload();
     await expect(mainMenu(page)).toBeVisible();
+    await expect(page.getByRole("button", { name: /继续上次活动.*做一盏小灯/ })).toBeVisible();
     expect((await saved())[0]).toMatchObject({
       definitionVersion: 1,
       blueprint: { name: "我的萤火小灯" },
