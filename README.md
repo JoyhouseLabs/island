@@ -6,7 +6,9 @@
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
-当前生产官网为 **`20261208-family-welcome-v1`**，游戏前端为 **`20261208-family-welcome-v2`**，游戏 API 与管理 API 为 **`20261205-homestead-v1`**，管理台前端为 **`20261204-community-v2`**。岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
+当前生产官网为 **`20261208-family-welcome-v1`**，游戏前端为 **`20261208-family-welcome-v3`**，游戏 API 与管理 API 为 **`20261205-homestead-v1`**，管理台前端为 **`20261204-community-v2`**。岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
+
+主岛左上角的「心灵家园」可在当前标签页打开官网。[主岛入口发布记录](docs/97-island-homepage-link-production-release.md)
 
 2026-12-08 起，生产环境暂时关闭「岛上的讨论」。主岛讨论面板和气泡已隐藏，服务端停止生成新讨论，历史记录保留。[生产停用记录](docs/95-society-production-disabled.md)
 
