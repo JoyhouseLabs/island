@@ -201,6 +201,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
     );
     await page.screenshot({ path: ".local/building-overview.png" });
     await page.getByRole("button", { name: "完成搭建", exact: true }).click();
+    await page.getByRole("button", { name: "书屋活动", exact: true }).click();
     await page.getByRole("button", { name: "我的作品", exact: true }).click();
     await expect(page.getByLabel("新作品标题")).toBeVisible();
     await page.getByLabel("新作品标题").fill("我的小屋笔记本");
@@ -233,6 +234,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
     if (entries.items.length !== 7) throw Error("entries not saved");
     await page.getByLabel("作品正文").fill("离线未提交草稿");
     await page.reload();
+    await page.getByRole("button", { name: "书屋活动", exact: true }).click();
     await page.getByRole("button", { name: "我的作品", exact: true }).click();
     await page.getByRole("button", { name: /我的小屋笔记本.*已上架/ }).click();
     await expect(page.getByLabel("作品正文")).toHaveValue("离线未提交草稿");
@@ -252,6 +254,7 @@ test("build placement, seven-entry notebook, lost response, conflict merge and l
       "离线或网络中断",
     );
     await page.reload();
+    await page.getByRole("button", { name: "书屋活动", exact: true }).click();
     await page.getByRole("button", { name: "我的作品", exact: true }).click();
     await page.getByRole("button", { name: /我的小屋笔记本.*已上架/ }).click();
     await expect

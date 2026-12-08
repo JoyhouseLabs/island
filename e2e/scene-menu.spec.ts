@@ -8,6 +8,11 @@ for (const mobile of [false, true]) {
       mobile ? { width: 390, height: 844 } : { width: 1440, height: 1000 },
     );
     await page.goto("/library");
+    const activitiesButton = page.getByRole("navigation", { name: "全场景主菜单" })
+      .getByRole("button", { name: "书屋活动", exact: true });
+    await expect(activitiesButton).toBeInViewport();
+    await expect(page.getByRole("button", { name: "读书", exact: true })).toHaveCount(0);
+    await activitiesButton.click();
     const activities = page.getByRole("navigation", {
       name: "场景活动",
       exact: true,
@@ -18,7 +23,12 @@ for (const mobile of [false, true]) {
     await expect(
       page.getByRole("button", { name: "种花", exact: true }),
     ).toHaveCount(0);
+    await expect(activities.getByRole("button", { name: "做一盏灯" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(activities).toHaveCount(0);
+    await activitiesButton.click();
     await activities.getByRole("button", { name: "读书", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "书屋活动" })).toHaveCount(0);
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
     // Opening the palette pauses walking; finishing restores it.
@@ -43,6 +53,7 @@ for (const mobile of [false, true]) {
     ).toHaveCount(0);
     await page.screenshot({ path: `.local/menu-library-${mobile}.png` });
     await page.goto("/garden");
+    await expect(activitiesButton).toHaveCount(0);
     await page.getByRole("button", { name: "种植", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "种花", exact: true }),

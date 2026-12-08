@@ -11,6 +11,7 @@ async function openTeacher(page: Page) {
     chat: true, asr: true, speech: true, model: "test",
   } }));
   await page.goto("/library");
+  await page.getByRole("button", { name: "书屋活动", exact: true }).click();
   const activities = page.getByRole("navigation", { name: "场景活动" });
   await activities.getByRole("button", { name: "读书", exact: true }).click();
   const shelf = page.getByRole("dialog", { name: "林间书屋的书架" });

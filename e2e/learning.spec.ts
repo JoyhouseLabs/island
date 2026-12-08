@@ -27,6 +27,7 @@ for (const mobile of [false, true]) {
     const world = await created.json();
     await page.goto(`/library?world=${world.id}`);
     await expect(page.locator("canvas")).toBeVisible();
+    await page.getByRole("button", { name: "书屋活动", exact: true }).click();
     await page.getByRole("button", { name: "学习", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "开始：小猫造型实验室", exact: true }),
