@@ -6,7 +6,9 @@
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
-当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端、两个 API 和管理台为 **`20261208-voice-chat-v1`**。岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
+当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端、两个 API 和管理台为 **`20261208-adult-practice-v1`**。本版修复主岛反复刷新，上线六个成人练习及后台配置。[发布与验证](docs/103-adult-practice-production-release.md)
+
+岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
 
 官网首屏已采用亲子游戏化学习定位。[官网文案发布记录](docs/99-playful-learning-website-release.md)
 
@@ -68,7 +70,7 @@ pnpm dev
 
 ## 可以体验的内容
 
-本地开发版已接入「更多 → 成人练习室」，可直接打开 [本地试玩](http://localhost:5178/adult)。成人按当前意愿选择场景，在合奏、社区、独处、交易等六个故事中体验不同选择和后果。内容编辑可在[本地管理台](http://localhost:5179/adult-practices)编辑草稿和试玩，管理员可发布与下架。练习进度只在当前窗口内存中使用。已有训练中心的成人训练计划继续使用原来的账号与学习记录。详见[成人练习室首版](docs/102-adult-practice-room.md)。
+在主岛选「更多 → 成人练习室」，确认后可按自己的意愿选择场景，在合奏、社区、独处、交易等六个故事中尝试不同做法。练习进度只保存在当前窗口内存中。内容编辑可以修改场景并试玩草稿，管理员可以发布和下架。已有训练中心的成人计划继续使用原来的账号与学习记录。[进入练习室](https://island.joyhouse.chat/adult) · [管理练习](https://joy-admin.joyhouse.chat/adult-practices) · [场景编写说明](docs/102-adult-practice-room.md)
 
 地图默认显示「去哪里」，可直达外围探索，「做什么」可以标记活动。回到主岛，欢迎区可继续本机最近的活动。没有最近活动时提供「一起去林间书屋 · 做一盏小灯」，成长目标仍可从「更多」查看。面板叠开时按 Esc 逐层返回，场景加载时会显示等待状态。见 [导航与活动续玩](docs/85-navigation-and-activity-resume.md)。
 
