@@ -6,7 +6,7 @@
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
-当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端、两个 API 和管理台为 **`20261208-adult-practice-v1`**。本版修复主岛反复刷新，上线六个成人练习及后台配置。[发布与验证](docs/103-adult-practice-production-release.md)
+当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端、两个 API 和管理台为 **`20261209-library-books-v1`**。本版上线书屋镜头、单排菜单、可由后台维护的共读书架和小墨老师的新造型。上一版修复了主岛反复刷新并上线成人练习室。[书屋发布与验证](docs/105-library-books-production-release.md) · [成人练习室发布](docs/103-adult-practice-production-release.md)
 
 岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
 
@@ -70,9 +70,9 @@ pnpm dev
 
 ## 可以体验的内容
 
-本地开发版的林间书屋入场时朝向书架与阅读角，竖屏会放宽视野。点书脊可以直接读书，也可从底部主菜单的「书屋活动」进入读书、学习、做一盏灯和我的作品。学习和作品沿用各自的功能开关。[本地试玩](http://localhost:5178/library)
+林间书屋入场时朝向书架与阅读角，竖屏会放宽视野。点书脊可以直接读书，也可从底部主菜单的「书屋活动」进入读书、学习、做一盏灯和我的作品。学习和作品沿用各自的功能开关。[打开林间书屋](https://island.joyhouse.chat/library)
 
-本地开发版的林间书屋和共读书架从管理台读取已发布书目。首批七册可编辑，新增《唐诗·四季选读》《诗经·草木三篇》《庄子·寓言选读》《梦溪笔谈·造物选读》。小墨老师改为圆眼镜、交领短袍和腰前捧书，平时低头翻页，玩家近前时抬头招手。详见[书架维护与小墨老师](docs/104-shared-bookshelf-and-tutor.md)。
+林间书屋和共读书架从管理台读取已发布书目。首批七册可编辑，新增《唐诗·四季选读》《诗经·草木三篇》《庄子·寓言选读》《梦溪笔谈·造物选读》。小墨老师改为圆眼镜、交领短袍和腰前捧书，平时低头翻页，玩家近前时抬头招手。详见[书架维护与小墨老师](docs/104-shared-bookshelf-and-tutor.md)。
 
 在主岛选「更多 → 成人练习室」，确认后可按自己的意愿选择场景，在合奏、社区、独处、交易等六个故事中尝试不同做法。练习进度只保存在当前窗口内存中。内容编辑可以修改场景并试玩草稿，管理员可以发布和下架。已有训练中心的成人计划继续使用原来的账号与学习记录。[进入练习室](https://island.joyhouse.chat/adult) · [管理练习](https://joy-admin.joyhouse.chat/adult-practices) · [场景编写说明](docs/102-adult-practice-room.md)
 
