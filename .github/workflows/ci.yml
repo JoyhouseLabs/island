@@ -86,6 +86,10 @@ jobs:
         run: |
           node --input-type=module -e "import pg from 'pg'; const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect(); await c.query('CREATE DATABASE island_test'); await c.end();"
       - run: pnpm assets:prepare
+      - name: 安装语音集成测试依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pnpm test:integration
       # The unit suites of the residents' agents and of the starlight rules
       # were written to run by hand; a contributor's change runs them too.
