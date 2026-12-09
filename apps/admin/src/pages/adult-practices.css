@@ -1,0 +1,33 @@
+.adult-editor {
+  padding: 16px;
+  border: 1px solid var(--line, #d8dfd9);
+  border-radius: 10px;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.adult-editor label {
+  display: grid;
+  gap: 5px;
+}
+.adult-editor .field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+.adult-editor input,
+.adult-editor select,
+.adult-editor textarea {
+  width: 100%;
+  min-width: 0;
+}
+.adult-editor > button {
+  justify-self: start;
+}
+.adult-editor .row-actions {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.adult-editor h3 {
+  margin: 12px 0 0;
+}

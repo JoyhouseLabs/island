@@ -71,6 +71,7 @@ fork 了本仓库的话，`open/` 会自动从 `JoyhouseLabs/island-open` 获取
 | 想做的事 | 从哪里开始 |
 |---|---|
 | 加一门课程 | [课程文件](content/lessons/README.md)：在 `content/lessons/` 放一个文件，跑校验，提拉取请求 |
+| 加一项成人成长练习 | 从管理台「学习 → 成人练习室」配置题材、意图和分支，保存草稿后由管理员发布。[编写与试玩](docs/102-adult-practice-room.md) |
 | 加一种新的活动类型 | [学习模块](apps/api/src/learning/README.md)：活动类型登记表，四处各加一条，漏一处编译不过 |
 | 加一种动物、一个场景道具、一种点击交互 | [open/CONTRIBUTING.md](open/CONTRIBUTING.md) 里的对应章节 |
 | 加一种由服务端裁决的玩法（类似精灵球） | 下文「加一种玩法」：照精灵球和星光秘境的样子，六件东西各就各位 |

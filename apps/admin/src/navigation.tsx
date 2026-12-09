@@ -1,3 +1,4 @@
+import AdultPractices from "./pages/AdultPractices";
 import type { ReactNode } from "react";
 import { Navigate } from "react-router";
 import Agents from "./pages/Agents";
@@ -6,6 +7,7 @@ import Assets from "./pages/Assets";
 import Books from "./pages/Books";
 import Cards from "./pages/Cards";
 import Credits from "./pages/Credits";
+import VoiceChat from "./pages/VoiceChat";
 import Islands from "./pages/Islands";
 import Lessons from "./pages/Lessons";
 import Overview from "./pages/Overview";
@@ -68,6 +70,7 @@ const PAGES = {
     paths: ["/lessons", "/lessons/:id"],
     access: "editor",
   },
+  adultPractices: { label: "成人练习室", element: <AdultPractices />, paths: ["/adult-practices", "/adult-practices/:id"], access: "editor" },
   study: {
     label: "学习题库",
     element: <Study />,
@@ -82,6 +85,7 @@ const PAGES = {
     paths: ["/credits"],
     access: "admin",
   },
+  voiceChat: { label: "语音聊天", element: <VoiceChat />, paths: ["/voice-chat"], access: "admin" },
   islands: {
     label: "岛屿配置",
     element: <Islands />,
@@ -100,9 +104,9 @@ export const mayOpen = (role: ConsoleRole, page: PageKey) =>
 const GROUPS: { title: string | null; pages: PageKey[] }[] = [
   { title: null, pages: ["overview"] },
   { title: "内容", pages: ["books", "animals", "places", "cards", "assets"] },
-  { title: "学习", pages: ["lessons", "study"] },
+  { title: "学习", pages: ["lessons", "study", "adultPractices"] },
   { title: "居民智能", pages: ["agents", "society"] },
-  { title: "用户与运营", pages: ["credits", "islands"] },
+  { title: "用户与运营", pages: ["credits", "voiceChat", "islands"] },
 ];
 
 /** The sidebar as `role` sees it: the groups that hold at least one page it may open. */
