@@ -261,8 +261,9 @@ test("the shared shelf reads published editions and keeps island installs privat
   assert.equal((await asEditor("POST", path + "/publish")).statusCode, 403);
   assert.ok(!(await shelf()).some(book => book.id === id));
   assert.equal((await asAdmin("POST", path + "/publish")).statusCode, 201);
-  assert.deepEqual((await shelf()).find(book => book.id === id), shared);
-  assert.deepEqual((await shelf(learner.cookie)).find(book => book.id === id), shared);
+  const published = { ...definition, title: shared.title };
+  assert.deepEqual((await shelf()).find(book => book.id === id), published);
+  assert.deepEqual((await shelf(learner.cookie)).find(book => book.id === id), published);
   const notesPath = `/books/${id}/notes`;
   assert.equal((await request("GET", notesPath, undefined, "")).statusCode, 200);
   const note = await request("POST", notesPath, { page: 1, text: "第二版的笔记" });

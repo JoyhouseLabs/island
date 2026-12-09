@@ -55,7 +55,7 @@ export class ContentService {
   }
   private async bookEditions(ownerId: string | null, bookId?: string) {
     const { rows } = await this.db.pool.query<{ definition: unknown; version: number }>(
-      `SELECT v.definition, v.version
+      `SELECT v.definition - 'sharedOnShelf' AS definition, v.version
        FROM content_items i
        JOIN content_versions latest ON latest.item_id=i.id AND latest.version=i.latest_version
        LEFT JOIN island_installs n ON n.item_id=i.id AND n.user_id=$1
