@@ -236,6 +236,45 @@ test("adult practice editors save private drafts; only revision-matched administ
   assert.ok(!(await feed()).some(x=>x.id===id));
 });
 
+test("the shared shelf reads published editions and keeps island installs private", async () => {
+  const id = `book-${suffix}`;
+  const path = `/admin/books/${id}`;
+  const definition = {
+    id, title: "共读检验", author: "岛屿", note: "",
+    chapters: [{ id: "opening", title: "开篇", lines: ["第一版"] }],
+  };
+  const shelf = async (cookie = "") => {
+    const reply = await request("GET", "/content/books", undefined, cookie);
+    assert.equal(reply.statusCode, 200, reply.body);
+    return reply.json().books;
+  };
+  const ready = await shelf();
+  for (const bookId of ["qianziwen", "tangshi-siji", "shijing-caomu", "zhuangzi-yuyan", "mengxi-zaowu"])
+    assert.ok(ready.some(book => book.id === bookId));
+  assert.equal((await asEditor("PUT", path, { definition })).statusCode, 200);
+  assert.equal((await asAdmin("POST", path + "/publish")).statusCode, 201);
+  assert.equal((await asAdmin("POST", `/admin/users/${learner.id}/installs`, { itemId: id })).statusCode, 201);
+  assert.ok(!(await shelf()).some(book => book.id === id));
+  assert.ok((await shelf(learner.cookie)).some(book => book.id === id));
+  const shared = { ...definition, title: "新版共读检验", sharedOnShelf: true };
+  assert.equal((await asEditor("PUT", path, { definition: shared })).statusCode, 200);
+  assert.equal((await asEditor("POST", path + "/publish")).statusCode, 403);
+  assert.ok(!(await shelf()).some(book => book.id === id));
+  assert.equal((await asAdmin("POST", path + "/publish")).statusCode, 201);
+  assert.deepEqual((await shelf()).find(book => book.id === id), shared);
+  assert.deepEqual((await shelf(learner.cookie)).find(book => book.id === id), shared);
+  const notesPath = `/books/${id}/notes`;
+  assert.equal((await request("GET", notesPath, undefined, "")).statusCode, 200);
+  const note = await request("POST", notesPath, { page: 1, text: "第二版的笔记" });
+  assert.equal(note.statusCode, 201, note.body);
+  assert.equal(note.json().bookVersion, 2);
+  assert.equal((await asAdmin("POST", path + "/retire")).statusCode, 201);
+  assert.ok(!(await shelf()).some(book => book.id === id));
+  assert.ok(!(await shelf(learner.cookie)).some(book => book.id === id));
+  assert.equal((await request("GET", notesPath, undefined, "")).statusCode, 403);
+  assert.equal((await pool.query("SELECT count(*) FROM book_notes WHERE book_id=$1", [id])).rows[0].count, "1");
+});
+
 test("revoking returns the account to the learner's side of the console", async () => {
   const back = grant("--revoke", editor.name);
   assert.equal(back.status, 0, back.stderr);

@@ -17,12 +17,19 @@ import { PageHead } from "../ui/PageHead";
 import { StatusBadge } from "../ui/StatusBadge";
 import { TableFrame } from "../ui/TableFrame";
 
+const newChapter = (title: string): BookChapter => ({
+  id: crypto.randomUUID(),
+  title,
+  lines: [""],
+});
+
 const blank = (): Book => ({
   id: "",
   title: "",
   author: "",
   note: "",
-  chapters: [{ id: "c1", title: "第一章", lines: [""] }],
+  sharedOnShelf: true,
+  chapters: [newChapter("第一章")],
 });
 
 /** A book that reads by PDF may be stored without `chapters`; its schema
@@ -43,6 +50,7 @@ function BookList() {
     <>
       <PageHead
         title="书籍"
+          description="维护林间书屋和共读书架的书目。发布后，标记为「全岛共读」的书对所有玩家可见。"
         actions={
           <Link className="button" to="/books/new">
             新书
@@ -53,7 +61,7 @@ function BookList() {
       {!items ? (
         <Loading />
       ) : items.length === 0 ? (
-        <EmptyState>还没有配置过书。内置书目始终可用。</EmptyState>
+        <EmptyState>还没有书籍。可以先添加一本书。</EmptyState>
       ) : (
         <TableFrame>
           <table>
@@ -94,6 +102,7 @@ function BookList() {
 }
 
 function BookEditor({ id }: { id: string }) {
+  const [emptyBook] = useState(blank);
   const [pdfAssets, setPdfAssets] = useState<
     Awaited<ReturnType<typeof listAssets>>
   >([]);
@@ -104,7 +113,7 @@ function BookEditor({ id }: { id: string }) {
   }, []);
   const editor = useContentEditor<Book>({
     id,
-    blank: blank(),
+    blank: emptyBook,
     api: { list: listBooks, save: saveBook, publish: publishBook, retire: retireBook },
     listPath: "/books",
     notFound: "找不到这本书，可能已被删除。",
@@ -171,6 +180,14 @@ function BookEditor({ id }: { id: string }) {
         <label>
           一句话简介
           <input value={book.note ?? ""} onChange={(e) => set({ note: e.target.value })} />
+        </label>
+        <label className="wide" style={{ flexDirection: "row", alignItems: "center" }}>
+          <input
+            type="checkbox"
+            checked={book.sharedOnShelf ?? false}
+            onChange={(e) => set({ sharedOnShelf: e.target.checked })}
+          />
+          发布后放上全岛共读书架
         </label>
         <label className="wide">
           PDF 整本书（选了以后按页阅读，可以不写章节）
@@ -297,11 +314,7 @@ function BookEditor({ id }: { id: string }) {
           set({
             chapters: [
               ...book.chapters,
-              {
-                id: `c${book.chapters.length + 1}`,
-                title: `第 ${book.chapters.length + 1} 章`,
-                lines: [""],
-              },
+              newChapter(`第 ${book.chapters.length + 1} 章`),
             ],
           })
         }

@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   Inject,
   Injectable,
   Param,
@@ -17,7 +18,6 @@ import {
   bookSchema,
   books as builtinBooks,
   builtinCards,
-  findChapter,
   knowledgeCardSchema,
   placeSchema,
   type AnimalConfig,
@@ -53,17 +53,35 @@ export class ContentService {
     );
     return rows as { id: string; definition: unknown }[];
   }
-  /** Installed books override built-ins with the same id; classics stay. */
-  async booksFor(ownerId: string): Promise<Book[]> {
-    const parsed = (await this.installed(ownerId, "book"))
-      .map((r) => bookSchema.safeParse(r.definition))
-      .filter((r): r is { success: true; data: Book } => r.success)
-      .map((r) => r.data);
-    const byId = new Map(parsed.map((b) => [b.id, b]));
-    return [
-      ...builtinBooks.map((b) => byId.get(b.id) ?? b),
-      ...parsed.filter((b) => !builtinBooks.some((x) => x.id === b.id)),
-    ];
+  private async bookEditions(ownerId: string | null, bookId?: string) {
+    const { rows } = await this.db.pool.query<{ definition: unknown; version: number }>(
+      `SELECT v.definition, v.version
+       FROM content_items i
+       JOIN content_versions latest ON latest.item_id=i.id AND latest.version=i.latest_version
+       LEFT JOIN island_installs n ON n.item_id=i.id AND n.user_id=$1
+       JOIN content_versions v ON v.item_id=i.id AND v.version=CASE
+         WHEN latest.definition->'sharedOnShelf' = 'true'::jsonb THEN latest.version
+         ELSE n.version
+       END
+       WHERE i.kind='book' AND i.status='published' AND ($2::text IS NULL OR i.id=$2)
+       ORDER BY i.id`,
+      [ownerId, bookId ?? null],
+    );
+    return rows.flatMap(({ definition, version }) => {
+      const parsed = bookSchema.safeParse(definition);
+      return parsed.success ? [{ book: parsed.data, version }] : [];
+    });
+  }
+  async booksFor(ownerId: string | null): Promise<Book[]> {
+    const books = (await this.bookEditions(ownerId)).map(({ book }) => book);
+    // The original three titles keep their order as the shared shelf grows.
+    const byId = new Map(books.map(book => [book.id, book]));
+    const original = builtinBooks.flatMap(({ id }) => {
+      const book = byId.get(id);
+      byId.delete(id);
+      return book ? [book] : [];
+    });
+    return [...original, ...byId.values()];
   }
   async animalsFor(ownerId: string): Promise<AnimalConfig[]> {
     return (await this.installed(ownerId, "animal"))
@@ -93,19 +111,18 @@ export class ContentService {
   async animalFor(ownerId: string, id: string): Promise<AnimalConfig | null> {
     return (await this.animalsFor(ownerId)).find((a) => a.id === id) ?? null;
   }
-  /** One book this owner can read: an install overrides a built-in of the same id. */
-  async findBook(ownerId: string, bookId: string): Promise<Book | null> {
-    return (await this.booksFor(ownerId)).find((b) => b.id === bookId) ?? null;
+  async bookEdition(ownerId: string | null, bookId: string) {
+    return (await this.bookEditions(ownerId, bookId))[0] ?? null;
+  }
+  async findBook(ownerId: string | null, bookId: string): Promise<Book | null> {
+    return (await this.bookEdition(ownerId, bookId))?.book ?? null;
   }
   async chapterFor(ownerId: string | null, bookId: string, chapterId: string) {
-    if (!ownerId) return findChapter(bookId, chapterId);
-    for (const book of await this.booksFor(ownerId)) {
-      if (book.id !== bookId) continue;
-      const index = book.chapters.findIndex((c) => c.id === chapterId);
-      const chapter = book.chapters[index];
-      return chapter ? { book, chapter, index } : null;
-    }
-    return null;
+    const book = await this.findBook(ownerId, bookId);
+    if (!book) return null;
+    const index = book.chapters.findIndex((c) => c.id === chapterId);
+    const chapter = book.chapters[index];
+    return chapter ? { book, chapter, index } : null;
   }
   async assetById(id: string) {
     const { rows } = await this.db.pool.query(
@@ -148,12 +165,20 @@ export class ContentController {
       one(token),
     );
   }
+  @Header("Cache-Control", "no-store")
   @Get("books") async books(
     @Req() req: FastifyRequest,
     @Query("world") world?: string,
     @Query("t") token?: string,
   ) {
-    return { books: await this.content.booksFor(await this.owner(req, world, token)) };
+    if (one(world)) {
+      return { books: await this.content.booksFor(await this.owner(req, world, token)) };
+    }
+    const user = await this.auth.current(req).catch((error: unknown) => {
+      if (error instanceof ApiError && error.getStatus() === 401) return null;
+      throw error;
+    });
+    return { books: await this.content.booksFor(user?.id ?? null) };
   }
   @Get("animals") async animals(
     @Req() req: FastifyRequest,

@@ -14,7 +14,6 @@ import {
 import { randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
-  books as builtinBooks,
   bookExplainSchema,
   bookNoteCreateSchema,
   bookProgressSchema,
@@ -67,10 +66,9 @@ export class ReadingService {
   private async readableBook(req:FastifyRequest,bookId:string){
     let user:Awaited<ReturnType<AuthService['current']>>|null=null;
     try{user=await this.auth.current(req);}catch{}
-    const book=user?await this.content.findBook(user.id,bookId):builtinBooks.find(b=>b.id===bookId);
-    if(!book)throw new ApiError(403,"FORBIDDEN","这本书尚未安装或没有阅读权限。");
-    const installed=user?(await this.db.pool.query('SELECT version FROM island_installs WHERE user_id=$1 AND item_id=$2',[user.id,bookId])).rows[0]:null;
-    return {book,version:installed?.version??1};
+    const edition = await this.content.bookEdition(user?.id ?? null, bookId);
+    if (!edition) throw new ApiError(403,"FORBIDDEN","这本书尚未上架或没有阅读权限。");
+    return edition;
   }
   /** Stable pagination keeps old notes reachable, with explicit edition labels. */
   async notes(req:FastifyRequest,bookId:string) {
