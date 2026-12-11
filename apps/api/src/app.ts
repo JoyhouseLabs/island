@@ -59,6 +59,7 @@ import { NpcService, NpcController, IntelligenceController } from "./residents/n
 import { VoiceBilling } from "./learning/voice/billing.js";
 import { VoiceChatController, VoiceAdminController } from "./learning/voice/controller.js";
 import { TutorService, TutorController } from "./learning/tutor.js";
+import { GuidedVoice } from "./reading/guided-voice.js";
 import { GuidedReadingController } from "./reading/guided.js";
 import { ReadingService, ReadingController } from "./reading/reading.js";
 import { StudioService, StudioController } from "./studio/studio.js";
@@ -194,7 +195,7 @@ export async function createApplication(config: Config = loadConfig()) {
       AdminService,
       LlmService, AgentRuntime,
       NpcService,
-      ReadingService,
+      ReadingService, GuidedVoice,
       StudioService, StoriesService,
       SocietyService,
       StudyService, StudyAdminService, StudyGenerateService,

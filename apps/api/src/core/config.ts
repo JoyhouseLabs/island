@@ -1,3 +1,4 @@
+import { loadAgora, type AgoraConfig } from "../reading/agora.js";
 import { loadWechatPay, type WechatPayConfig } from "../payments/wechat-pay-config.js";
 /** LLM provider settings for the library tutor (智谱 GLM by default).
  *  Null when LLM_API_KEY is unset — the tutor then answers "not here". */
@@ -20,6 +21,7 @@ export interface AsrConfig {
   model: string;
 }
 export interface Config {
+  guidedVoice?: AgoraConfig | null;
   wechatPay?: WechatPayConfig | null;
   databaseUrl: string;
   origin: string;
@@ -112,6 +114,7 @@ export function loadConfig(): Config {
     ),
   ];
   return {
+    guidedVoice: loadAgora(process.env),
     wechatPay: loadWechatPay(origin),
     databaseUrl: process.env.DATABASE_URL,
     origin,

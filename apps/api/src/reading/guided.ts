@@ -17,6 +17,8 @@ import { Database } from "../core/database.js";
 import { ApiError, uuid } from "../core/errors.js";
 import { SlidingWindow } from "../core/llm.js";
 
+import { GuidedVoice } from "./guided-voice.js";
+
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const invalid = () =>
@@ -37,6 +39,7 @@ export class GuidedReadingController {
     @Inject(Database) private db: Database,
     @Inject(AuthService) private auth: AuthService,
     @Inject(ContentService) private content: ContentService,
+    @Inject(GuidedVoice) private voice: GuidedVoice,
   ) {}
 
   private limit(key: string, count: number) {
@@ -113,6 +116,7 @@ export class GuidedReadingController {
       "DELETE FROM guided_devices d USING sessions s WHERE d.session_hash=s.token_hash AND s.user_id=$1 AND d.book_id=$2",
       [userId, bookId],
     );
+    await this.voice.stop(userId, bookId);
     return { ok: true };
   }
 
@@ -148,6 +152,11 @@ export class GuidedReadingController {
         : null;
     const index = current.passages.findIndex((p) => p.id === current.passageId);
     return {
+      voice: await this.voice.state({
+        user: device.user_id,
+        session: device.session_hash,
+        book: device.book_id,
+      }),
       paired: true,
       bookId: device.book_id,
       version: current.version,
@@ -183,7 +192,15 @@ export class GuidedReadingController {
       "SELECT id,passage_id,version,title,body FROM guided_notes WHERE user_id=$1 AND book_id=$2 ORDER BY created_at DESC",
       [user, bookId],
     );
-    return { ...current, notes };
+    return {
+      ...current,
+      notes,
+      voice: await this.voice.state({
+        user,
+        session: hash(sessionToken(req)!),
+        book: bookId,
+      }),
+    };
   }
 
   private async target(
@@ -219,6 +236,7 @@ export class GuidedReadingController {
             [user, bookId, body.passageId, body.revision],
           );
     if (!result.rowCount) throw changed();
+    await this.voice.stop(user, bookId);
     return { revision: result.rows[0].revision };
   }
 
@@ -257,6 +275,92 @@ export class GuidedReadingController {
     );
     if (!result.rowCount) throw changed();
     return { ok: true };
+  }
+
+  private async voiceScope(req: FastifyRequest, book: string) {
+    if (!req.headers.authorization)
+      return {
+        user: await this.owner(req),
+        session: hash(sessionToken(req)!),
+        book,
+      };
+    const d = await this.device(req);
+    if (!d.user_id || d.book_id !== book) throw unpaired();
+    return {
+      user: d.user_id as string,
+      session: d.session_hash as string,
+      book,
+    };
+  }
+  private async voiceContext(
+    user: string,
+    book: string,
+    t: { version: number; passageId: string },
+  ) {
+    const now = await this.current(user, book);
+    if (!t || now.version !== t.version || now.passageId !== t.passageId)
+      throw changed();
+    const p = now.passages.find((p) => p.id === t.passageId)!;
+    return {
+      book: now.title,
+      title: p.title,
+      source: p.source,
+      guide: p.guide,
+      question: p.question,
+    };
+  }
+  @Get("books/:bookId/voice")
+  async voiceStatus(@Req() req: FastifyRequest, @Param("bookId") book: string) {
+    const s = await this.voiceScope(req, book);
+    const v = await this.voice.state(s);
+    if (v.id && v.status !== "closing") {
+      try {
+        await this.voiceContext(s.user, book, {
+          version: v.version,
+          passageId: v.passageId,
+        });
+      } catch (e) {
+        await this.voice.stop(s.user, book, s.session, v.id);
+        throw e;
+      }
+    }
+    return v;
+  }
+  @Post("books/:bookId/voice/request")
+  async requestVoice(
+    @Req() req: FastifyRequest,
+    @Param("bookId") book: string,
+    @Body() t: { version: number; passageId: string },
+  ) {
+    const s = await this.voiceScope(req, book);
+    this.limit("voice-request:" + s.user, 12);
+    await this.voiceContext(s.user, book, t);
+    return this.voice.request(s, t);
+  }
+  @Post("books/:bookId/voice/:id/start")
+  async startVoice(
+    @Req() req: FastifyRequest,
+    @Param("bookId") book: string,
+    @Param("id") id: string,
+    @Body() t: { version: number; passageId: string },
+  ) {
+    const user = await this.owner(req);
+    const ctx = await this.voiceContext(user, book, t);
+    return this.voice.start(
+      { user, session: hash(sessionToken(req)!), book },
+      t,
+      uuid(id),
+      ctx,
+    );
+  }
+  @Delete("books/:bookId/voice/:id")
+  async stopVoice(
+    @Req() req: FastifyRequest,
+    @Param("bookId") book: string,
+    @Param("id") id: string,
+  ) {
+    const s = await this.voiceScope(req, book);
+    return this.voice.stop(s.user, book, s.session, uuid(id));
   }
 
   @Put("books/:bookId/excerpt")
