@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openPanel } from "./creation-helpers";
 
 async function profile(page: Page, name: string) {
-  await page.getByRole("navigation", { name: "全场景主菜单" }).getByRole("button", { name: "伙伴", exact: true }).click();
+  await openPanel(page, "伙伴");
   await page.getByRole("dialog", { name: "伙伴", exact: true }).getByRole("button", { name: new RegExp("^" + name + ".*跟随中") }).click();
   return page.getByRole("dialog", { name: name + "的伙伴档案" });
 }
