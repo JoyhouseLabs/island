@@ -66,6 +66,7 @@
 
 - 全场景背包与菜单（2026-11-11）：用户要求所有场景均可查看自己的背包，并统一规划菜单。覆盖主人场景、参观、外围探索及发布场所；跨场景查看不自动授予跨场景使用或他人资产权限。后续开发先读 `docs/55-global-backpack-and-menu-plan.md`；其中分类与分阶段实现为当前方案，菜单布局以 2026-12-11 的场景底栏为准（见下一条），未实现部分不得写成已上线。
 - 场景底栏（2026-12-11 随 `20261211-scene-dock-v1` 上线）：用户确认进入某个场景时，底栏的主操作要切成这个场景的菜单，背包在所有场景常驻，不再两层叠放。约定：每个场景只有一条底栏，先是这里能做的事（最多三个），再接地图、背包、更多；建造和伙伴只在主岛留在底栏（自己的和参观的相同），其他场景在「更多」里打开原来的面板；「返回主岛」照旧是场景出口。场景能做的事由场景自己用 `useSceneActivities` 登记（`open/apps/web/src/navigation/store.ts`），底栏按 `navigation/dock.ts` 生成；不得再给场景另画一条活动栏，也不得把某个场景的入口写死在 `GameNavigation.tsx` 里。外围探索的小地图原叫「地图」，为与底栏的地图区分而改名。实现、验证范围与未做部分见 `docs/106-scene-dock.md`，生产发布见 `docs/107-scene-dock-production-release.md`；线上登录后的流程和手机真机待用户验收。
+- 岛上精读（2026-12-12 随 `20261212-guided-reading-v1` 上线，前端为 `20261212-pdf-worker-v1`）：`codex/rokid-guided-reading` 分支的两个提交经拉取请求合入 main 后发布。实时语音由 `GUIDED_VOICE_ENABLED` 控制，默认关闭；声网凭据只在服务端的环境文件里配置，不进仓库、安卓包或眼镜包。样章《纳瓦尔宝典 · 精读》是草稿，要在管理台发布后玩家才看得到。设计见 `docs/108-guided-reading.md` 与 `docs/109-guided-voice.md`，发布、线上检查和 PDF 阅读的回归与修复见 `docs/110-guided-reading-production-release.md`。构建产物的脚本文件必须以脚本类型返回：线上 Nginx 不把 `.mjs` 当脚本，`scripts/check-web-production.mjs` 会检查这一条。Rokid 和安卓真机、线上登录后的流程待验收。
 
 - 战斗场景与光影（2026-11-11）：用户确认沿用 Three.js / React Three Fiber，不引入外部游戏引擎。先做星光秘境内固定试炼台及专注镜头，逐步复用到其他场景；战斗主动开启，保留亲子友好的光波/守护/观察表现和减少动画选项。当前实施与边界见 `docs/58-starlight-trial-stage.md`，不得把其他场景战斗台或玩家对战写成已实现。
 

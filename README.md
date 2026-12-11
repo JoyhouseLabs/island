@@ -6,7 +6,7 @@
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
-当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261211-scene-dock-v1`**，两个 API 和管理台为 **`20261209-library-books-v1`**。本版上线场景底栏：每个场景一条底栏，先列这里能做的事，再接地图、背包、更多。上一版上线书屋镜头、单排菜单、可由后台维护的共读书架和小墨老师的新造型，更早一版修复了主岛反复刷新并上线成人练习室。[场景底栏发布与验证](docs/107-scene-dock-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md) · [成人练习室发布](docs/103-adult-practice-production-release.md)
+当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261212-pdf-worker-v1`**，两个 API 和管理台为 **`20261212-guided-reading-v1`**。本版上线岛上精读：共读书架的「眼镜精读」入口、`/read-along`、配对与私人笔记的接口、管理台的精读段落编辑；实时语音的代码已上线，开关未开。前端随后更新一次，修复 PDF 阅读打不开。上一版上线场景底栏，再上一版上线书屋镜头、单排菜单、共读书架和小墨老师的新造型。[精读发布与修复记录](docs/110-guided-reading-production-release.md) · [场景底栏发布与验证](docs/107-scene-dock-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
 
 岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
 
@@ -26,7 +26,7 @@
 
 2026-12-03 上线的 `20261203-catch-all-v1` 让主岛每位常住居民都能用精灵球收服、跟着岛主走、最多带 5 个、可在伙伴档案里放生，并带上题卡的「继续学习不用等」；邮箱注册登录的代码和迁移仍在，**开关尚未打开**。见 [发布记录](docs/77-catch-all-production-release.md)。上一版 `20261202-email-login-v1`（2026-12-02）带上邮箱注册登录的代码和迁移，开关未开，见 [发布记录](docs/75-email-login-production-release.md)。上一版 `20261201-experience-v1`（2026-12-01）：伙伴档案新增「学一学」，地图可标记阅读、实验、做灯和山顶探索等活动；书屋做好的灯可从「背包 → 我的作品」带回主岛摆放。见 [生产发布记录](docs/73-island-experience-production-release.md)。上一版上线了随行伙伴与学习小题，首发题库含《千字文》、加减乘和认图形共 18 道。见 [学习小题与随行伙伴发布](docs/71-study-and-companions-production-release.md)。野鸟与精灵球保持开放：山顶的闪电鸟和绕风眠草地奔跑的格斗闪电鸟，岛主走近后投球，是否收服由服务端决定；同版上线微信桌面快捷登录（岛内登录页内嵌微信官方控件）、断线重连后的位置补发修复，以及叶子伊布靠近时消失的修复。该版还沿用了主岛动物讨论功能，讨论已于 2026-12-08 暂停对玩家开放。保留由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停。
 
-开发分支已提供[岛上精读样章与深圳黑客松方案](docs/108-guided-reading.md)。安卓和 Rokid AIUI 预览可同步《纳瓦尔宝典》三个导读段落。样章默认是后台草稿，尚未发布生产。 [声网实时语音接入与测试步骤](docs/109-guided-voice.md)涵盖安卓收音、眼镜发起和服务端会话管理。
+2026-12-12 已上线[岛上精读](docs/108-guided-reading.md)：登录后在 `/read-along` 选书、配对 Rokid 眼镜并同步段落，安卓和 Rokid AIUI 预览可同步《纳瓦尔宝典》三个导读段落。样章是后台草稿，要在管理台发布后玩家才看得到。[声网实时语音接入与测试步骤](docs/109-guided-voice.md)涵盖安卓收音、眼镜发起和服务端会话管理；代码已上线，生产没有配置声网凭据，开关没有开。
 
 ## 仓库组成：服务端 + 开源客户端
 
@@ -246,6 +246,8 @@ Credit 初始为零，与成长星星独立。支持微信 Native 扫码充值�
 
 场景底栏（2026-12-11 已上线）：类型检查、389 项单元测试、185 项隔离 PostgreSQL 集成测试与构建通过；`pnpm exec playwright test --config playwright.menu.config.ts` 11 项全部通过，骑乘和参观套件各 1 项通过。默认配置的整套浏览器测试 51 项里 38 项通过，13 项失败在改动前就以相同的报错失败，没有新增失败。构建产物在 1280、1440、2000、390、320 像素宽度下逐个场景量了底栏和周边部件的位置。发布包在本地又跑了一遍菜单套件和生产检查脚本；上线后以游客身份核对了八个场景的底栏，以及从书屋经底栏打开「布置 → 建造」，见 [发布记录](docs/107-scene-dock-production-release.md)。线上登录后的流程和手机真机待实测。
 
+岛上精读（2026-12-12 已上线）：合并后的服务端代码通过类型检查、389 项单元测试、186 项隔离 PostgreSQL 集成测试与构建，两个仓库的拉取请求各经持续集成通过。整包在本地解开压缩包后跑过包里的 API 和游客流程；上线后以游客身份核对了切换前后的公开接口、匿名的精读接口、前端和管理台的文件、四个场景的底栏、共读书架和精读页的登录提示。上线后的检查发现 PDF 阅读打不开：这一版把 PDF.js 的 worker 输出成 `.mjs`，线上 Nginx 不按脚本类型返回。前端随后更新为 `20261212-pdf-worker-v1`，生产检查脚本加了一条「脚本文件必须以脚本类型返回」。经过与回退见 [发布记录](docs/110-guided-reading-production-release.md)。Rokid 和安卓真机、线上登录后的流程待实测。
+
 建造体验优化已通过本地类型检查、124 项单元测试、54 项隔离数据库集成测试及生产构建；桌面、手机、装置摆放、访客参观及断网/作品存档恢复 5 项浏览器流程通过，验证命令与已知日志见 [建造体验验证记录](docs/21-building-experience-and-creators.md)。未部署线上，微信真机尚待检查。
 
 本次桌面跳跃在本地通过类型检查、121 项单元测试（含 20/30/60 fps 跳跃）、46 项隔离数据库集成测试及生产构建；三种桌子的浏览器测试覆盖跳上、持续站立、再次起跳与走下：`pnpm exec playwright test --config playwright.building.config.ts e2e/building-tables.spec.js`。未做线上验收。
@@ -299,7 +301,8 @@ node scripts/content.mjs check
 
 ## 设计文档
 
-- [岛上精读与深圳黑客松](docs/108-guided-reading.md)：安卓和 Rokid 眼镜同步《纳瓦尔宝典》导读段落、私人笔记、样章的后台流程，以及黑客松的参赛安排；[声网实时语音接入与联调](docs/109-guided-voice.md)：服务端会话、环境变量、开关和排查步骤（2026-12-11，开关默认关闭）。
+- [岛上精读生产发布与 PDF 阅读修复](docs/110-guided-reading-production-release.md)：`20261212-guided-reading-v1` 和 `20261212-pdf-worker-v1` 的来源、备份、线上只读检查、PDF 阅读的回归与修复、回退步骤和没有验证的部分（2026-12-12）。
+- [岛上精读与深圳黑客松](docs/108-guided-reading.md)：安卓和 Rokid 眼镜同步《纳瓦尔宝典》导读段落、私人笔记、样章的后台流程，以及黑客松的参赛安排；[声网实时语音接入与联调](docs/109-guided-voice.md)：服务端会话、环境变量、开关和排查步骤（2026-12-12 已上线，开关默认关闭）。
 - [场景底栏生产发布](docs/107-scene-dock-production-release.md)：`20261211-scene-dock-v1` 的来源、备份、线上只读检查、回退步骤和没有验证的部分（2026-12-11）。
 - [场景底栏](docs/106-scene-dock.md)：每个场景一条底栏，先列这里能做的事，再接地图、背包、更多；建造和伙伴只在主岛留在底栏；场景动作怎么登记、验证范围与未做部分（2026-12-11 已上线）。
 - [儿童探索与成人成长场景规划](docs/101-child-and-adult-learning-scenes.md) 从书屋做灯、集市接单和花房独处设计两条学习线，两条线共用家园，成人可以跨生活题材练习同一种能力。
