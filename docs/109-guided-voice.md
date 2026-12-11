@@ -1,13 +1,13 @@
 # 精读实时语音接入与联调
 
-在原有[眼镜精读样章](106-guided-reading.md)上增加声网对话式 AI 引擎。实现位于开发分支，应用开关默认关闭。声网控制台显示某个项目的引擎已启用，只代表项目具备服务入口。模型、语音供应商、用量和真机收音仍需分别核对。
+在原有[眼镜精读样章](108-guided-reading.md)上增加声网对话式 AI 引擎。实现位于开发分支，应用开关默认关闭。声网控制台显示某个项目的引擎已启用，只代表项目具备服务入口。模型、语音供应商、用量和真机收音仍需分别核对。
 
 ## 配置本地或测试服务器
 
 1. 在声网项目的「功能配置」确认服务状态。安全模式需要 App ID 和 App 证书。使用本项目的默认鉴权时，只在服务端生成一分钟有效的 ConvoAI Token，不用创建工作空间 REST 密钥。已有 HTTP Basic 凭据也可选用。详见[声网 REST 快速开始](https://doc.shengwang.cn/doc/convoai/restful/get-started/quick-start)。
 2. 将测试项目配置放入服务端不入库的环境文件。字段可从根目录 `.env.example` 复制。填写 `AGORA_APP_ID`、`AGORA_APP_CERTIFICATE`、`AGORA_LLM_URL`（完整的 HTTPS 对话补全端点）、`AGORA_LLM_MODEL`、`AGORA_LLM_KEY`，以及 `AGORA_TTS_JSON`（服务端 JSON 对象，含 `vendor` 和 `params`）。TTS 使用项目实际开通供应商的字段，可参考声网 Playground 给出的代码。中文识别使用声网默认中文 ASR。App 证书、模型及语音密钥不要粘贴到聊天、提交到 Git、放入 APK 或眼镜包。
 3. 在根目录运行 `pnpm --filter @island/api build` 和 `node --env-file=.env scripts/check-guided-voice.mjs`。该脚本检查配置并尝试本地签发 RTC Token，既不联网也不计费。接着在目标测试库运行 `pnpm db:migrate`，确认已有发布的精读内容。在想启用的测试服务设置 `GUIDED_VOICE_ENABLED=true` 并重启。未配置或开关关闭时不会启动声网请求。
-4. Android 的安装与 AIX 对应服务地址的打包，沿用 [106 的运行步骤](106-guided-reading.md#运行与打包)。在安卓端安装新版应用，用「连接设置」指向同一测试服务。真机眼镜不能访问电脑的 localhost，联调应使用可访问的 HTTPS 地址。
+4. Android 的安装与 AIX 对应服务地址的打包，沿用 [108 的运行步骤](108-guided-reading.md#运行与打包)。在安卓端安装新版应用，用「连接设置」指向同一测试服务。真机眼镜不能访问电脑的 localhost，联调应使用可访问的 HTTPS 地址。
 
 ## 读者实际操作
 
