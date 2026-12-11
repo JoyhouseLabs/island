@@ -10,12 +10,16 @@ for (const mobile of [false, true]) {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (message) => {
+      const text = message.text(), url = message.location().url;
+      // 401 is the anonymous player; the test servers also run without the
+      // knowledge-card switch, so the cards are refused.
       if (
         message.type() === "error" &&
-        !/Failed to load resource:.*401/.test(message.text()) &&
-        !message.location().url.endsWith("/favicon.ico")
+        !/Failed to load resource:.*401/.test(text) &&
+        !(/Failed to load resource:.*403/.test(text) && url.endsWith("/api/content/cards")) &&
+        !url.endsWith("/favicon.ico")
       )
-        errors.push(`${message.text()} ${message.location().url}`);
+        errors.push(`${text} ${url}`);
     });
     await page.goto("/dinosaur");
     await expect(
@@ -25,7 +29,10 @@ for (const mobile of [false, true]) {
     await expect(page.getByText("公园暂时无法绘制")).toHaveCount(0);
     const stop = page.getByRole("button", { name: "停止行走", exact: true });
     if (await stop.isVisible()) await stop.click();
-    await page.getByRole("button", { name: "公园导览 · 四处发现" }).click();
+    await page
+      .getByRole("navigation", { name: "全场景主菜单" })
+      .getByRole("button", { name: "公园导览", exact: true })
+      .click();
     const guide = page.getByRole("navigation", { name: "公园观察区域" });
     await guide.getByRole("button", { name: "迅猛龙林地" }).click();
     await expect(

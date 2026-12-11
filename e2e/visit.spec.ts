@@ -75,6 +75,19 @@ test("shared island visit, co-presence and quick-phrase hello", async ({
   await expect(guest.getByText("正在参观")).toBeVisible();
   await expect(guest.locator(".toolbar")).toHaveCount(0);
   await expect(guest.locator(".sync-pill")).toHaveCount(0);
+  // Someone else's island keeps the island's dock, and the planting tools the
+  // host left for visitors sit clear of it.
+  const guestDock = guest.getByRole("navigation", { name: "全场景主菜单" });
+  await expect(guestDock.getByRole("button", { name: "伙伴", exact: true })).toBeVisible();
+  expect(
+    (await guestDock.getByRole("button").allTextContents()).map((text) => text.trim()),
+  ).toEqual(["地图", "背包", "建造", "伙伴", "更多"]);
+  const tools = await guest
+    .getByRole("navigation", { name: "参观种植工具" })
+    .boundingBox();
+  expect(tools!.y + tools!.height).toBeLessThanOrEqual(
+    (await guestDock.boundingBox())!.y,
+  );
 
   // The host starts walking (the guest page walks by default); identical
   // spawn points put them face to face.
@@ -82,6 +95,12 @@ test("shared island visit, co-presence and quick-phrase hello", async ({
   await openWalk(host);
   await expect(guest.locator(".talk-prompt")).toBeVisible({ timeout: 30_000 });
   await expect(guest.locator(".talk-prompt")).toContainText("e2e_host");
+  // The greeting floats above the planting tools, clear of them.
+  const greeting = await guest.locator(".talk-prompt").boundingBox();
+  const planting = await guest
+    .getByRole("navigation", { name: "参观种植工具" })
+    .boundingBox();
+  expect(planting!.y).toBeGreaterThanOrEqual(greeting!.y + greeting!.height);
 
   // Quick-phrase hello: the bubble shows up on BOTH screens.
   await guest.keyboard.press("Space");

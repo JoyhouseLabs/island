@@ -35,7 +35,11 @@ try {
       if (r.url().includes("/api/worlds") && ["POST", "PUT", "PATCH", "DELETE"].includes(r.method())) writes.push(r.method());
     });
     await page.goto(origin + "/library");
-    await page.getByRole("button", { name: "布置书屋", exact: true }).click();
+    // The dock of a room opens its palette; 建造 there is the block mode.
+    await page
+      .getByRole("navigation", { name: "全场景主菜单" })
+      .getByRole("button", { name: "布置", exact: true })
+      .click();
     await page.getByRole("button", { name: "建造", exact: true }).click();
     const panel = page.getByLabel("建造与整理");
     await expect(panel).toBeVisible();
