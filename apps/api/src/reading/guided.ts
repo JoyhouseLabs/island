@@ -1,0 +1,290 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Inject,
+  Param,
+  Post,
+  Put,
+  Req,
+} from "@nestjs/common";
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import type { FastifyRequest } from "fastify";
+import { AuthService, sessionToken } from "../auth/auth.js";
+import { ContentService } from "../content/content.js";
+import { Database } from "../core/database.js";
+import { ApiError, uuid } from "../core/errors.js";
+import { SlidingWindow } from "../core/llm.js";
+
+const hash = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+const invalid = () =>
+  new ApiError(400, "INVALID_READING", "请检查精读内容和段落。");
+const changed = () =>
+  new ApiError(
+    409,
+    "READING_CHANGED",
+    "另一端已更新阅读位置或书稿，请刷新后继续。",
+  );
+const unpaired = () =>
+  new ApiError(401, "DEVICE_EXPIRED", "配对已过期，请重新连接。");
+
+@Controller("guided")
+export class GuidedReadingController {
+  private limits = new SlidingWindow();
+  constructor(
+    @Inject(Database) private db: Database,
+    @Inject(AuthService) private auth: AuthService,
+    @Inject(ContentService) private content: ContentService,
+  ) {}
+
+  private limit(key: string, count: number) {
+    if (!this.limits.allow(key, count, 60_000))
+      throw new ApiError(429, "READING_BUSY", "操作较快，请稍后重试。");
+  }
+  private async owner(req: FastifyRequest) {
+    const user = await this.auth.current(req);
+    if (user.provider === "guest")
+      throw new ApiError(403, "ACCOUNT_REQUIRED", "请用正式账号连接眼镜。");
+    return user.id;
+  }
+  @Get("books")
+  async catalog(@Req() req: FastifyRequest) {
+    return { books: await this.content.guidedCatalog(await this.owner(req)) };
+  }
+
+  private async edition(userId: string, bookId: string) {
+    const edition = await this.content.bookEdition(userId, bookId);
+    if (!edition?.book.passages?.length)
+      throw new ApiError(404, "NO_GUIDE", "这本书的精读内容暂未发布。");
+    return {
+      title: edition.book.title,
+      version: edition.version,
+      passages: edition.book.passages,
+    };
+  }
+  // A pending device has a short-lived code plus a separate high-entropy bearer.
+  // Once linked it can read and annotate only the selected book, for this login session.
+  @Post("devices")
+  async begin(@Req() req: FastifyRequest) {
+    this.limit("begin:" + req.ip, 12);
+    await this.db.pool.query(
+      "DELETE FROM guided_devices WHERE expires_at<=now()",
+    );
+    const token = randomBytes(32).toString("base64url");
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const code = String(randomInt(10000000, 100000000));
+      const result = await this.db.pool.query(
+        `INSERT INTO guided_devices(token_hash,code_hash,expires_at)
+        VALUES($1,$2,now()+interval '5 minutes') ON CONFLICT DO NOTHING`,
+        [hash(token), hash(code)],
+      );
+      if (result.rowCount) return { code, token };
+    }
+    throw new ApiError(503, "RETRY_PAIR", "请再取一次配对码。");
+  }
+
+  @Post("books/:bookId/pair")
+  async pair(
+    @Req() req: FastifyRequest,
+    @Param("bookId") bookId: string,
+    @Body() body: { code?: unknown },
+  ) {
+    const userId = await this.owner(req);
+    this.limit("pair:" + userId, 8);
+    await this.edition(userId, bookId);
+    if (typeof body?.code !== "string" || !/^\d{8}$/.test(body.code))
+      throw invalid();
+    const result = await this.db.pool.query(
+      `UPDATE guided_devices SET code_hash=NULL, book_id=$1,
+      session_hash=$2, expires_at=now()+interval '8 hours'
+      WHERE code_hash=$3 AND expires_at>now() AND session_hash IS NULL`,
+      [bookId, hash(sessionToken(req)!), hash(body.code)],
+    );
+    if (!result.rowCount)
+      throw new ApiError(404, "CODE_EXPIRED", "配对码无效或已过期。");
+    return { ok: true };
+  }
+  @Delete("books/:bookId/devices")
+  async revoke(@Req() req: FastifyRequest, @Param("bookId") bookId: string) {
+    const userId = await this.owner(req);
+    await this.db.pool.query(
+      "DELETE FROM guided_devices d USING sessions s WHERE d.session_hash=s.token_hash AND s.user_id=$1 AND d.book_id=$2",
+      [userId, bookId],
+    );
+    return { ok: true };
+  }
+
+  private async device(req: FastifyRequest) {
+    const match = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "");
+    if (!match) throw unpaired();
+    const r = await this.db.pool.query(
+      `SELECT s.user_id, d.book_id, d.session_hash,
+      CASE WHEN excerpt_until>now() THEN excerpt END AS excerpt, excerpt_version, excerpt_passage
+      FROM guided_devices d LEFT JOIN sessions s ON d.session_hash=s.token_hash AND s.expires_at>now()
+      WHERE d.token_hash=$1 AND d.expires_at>now()`,
+      [hash(match[1]!)],
+    );
+    if (!r.rows.length || (r.rows[0].session_hash && !r.rows[0].user_id))
+      throw unpaired();
+    return r.rows[0];
+  }
+  private async user(req: FastifyRequest, bookId: string) {
+    if (!req.headers.authorization) return this.owner(req);
+    const device = await this.device(req);
+    if (!device.user_id || device.book_id !== bookId) throw unpaired();
+    return device.user_id as string;
+  }
+  @Get("device")
+  async glasses(@Req() req: FastifyRequest) {
+    const device = await this.device(req);
+    if (!device.user_id) return { paired: false };
+    const current = await this.current(device.user_id, device.book_id);
+    const excerpt =
+      current.version === device.excerpt_version &&
+      current.passageId === device.excerpt_passage
+        ? device.excerpt
+        : null;
+    const index = current.passages.findIndex((p) => p.id === current.passageId);
+    return {
+      paired: true,
+      bookId: device.book_id,
+      version: current.version,
+      revision: current.revision,
+      passage: current.passages[index],
+      index,
+      count: current.passages.length,
+      previous: current.passages[index - 1]?.id,
+      next: current.passages[index + 1]?.id,
+      excerpt,
+    };
+  }
+  private async current(userId: string, bookId: string) {
+    const edition = await this.edition(userId, bookId);
+    const { rows } = await this.db.pool.query(
+      "SELECT passage_id,revision FROM guided_positions WHERE user_id=$1 AND book_id=$2",
+      [userId, bookId],
+    );
+    const current =
+      edition.passages.find((p) => p.id === rows[0]?.passage_id) ??
+      edition.passages[0]!;
+    return {
+      ...edition,
+      passageId: current.id,
+      revision: rows[0]?.revision ?? 0,
+    };
+  }
+  @Get("books/:bookId")
+  async state(@Req() req: FastifyRequest, @Param("bookId") bookId: string) {
+    const user = await this.owner(req);
+    const current = await this.current(user, bookId);
+    const { rows: notes } = await this.db.pool.query(
+      "SELECT id,passage_id,version,title,body FROM guided_notes WHERE user_id=$1 AND book_id=$2 ORDER BY created_at DESC",
+      [user, bookId],
+    );
+    return { ...current, notes };
+  }
+
+  private async target(
+    user: string,
+    book: string,
+    body: { version?: unknown; passageId?: unknown },
+  ) {
+    const edition = await this.edition(user, book);
+    if (edition.version !== body?.version) throw changed();
+    const passage = edition.passages.find((p) => p.id === body.passageId);
+    if (!passage) throw invalid();
+    return passage;
+  }
+
+  @Put("books/:bookId/position")
+  async position(
+    @Req() req: FastifyRequest,
+    @Param("bookId") bookId: string,
+    @Body() body: { version: number; passageId: string; revision: number },
+  ) {
+    const user = await this.user(req, bookId);
+    await this.target(user, bookId, body);
+    if (!Number.isSafeInteger(body.revision) || body.revision < 0)
+      throw invalid();
+    const result =
+      body.revision === 0
+        ? await this.db.pool.query(
+            "INSERT INTO guided_positions VALUES ($1,$2,$3,1) ON CONFLICT DO NOTHING RETURNING revision",
+            [user, bookId, body.passageId],
+          )
+        : await this.db.pool.query(
+            "UPDATE guided_positions SET passage_id=$3,revision=revision+1 WHERE user_id=$1 AND book_id=$2 AND revision=$4 RETURNING revision",
+            [user, bookId, body.passageId, body.revision],
+          );
+    if (!result.rowCount) throw changed();
+    return { revision: result.rows[0].revision };
+  }
+
+  @Post("books/:bookId/notes")
+  async note(
+    @Req() req: FastifyRequest,
+    @Param("bookId") bookId: string,
+    @Body()
+    body: { id: string; version: number; passageId: string; text: string },
+  ) {
+    const user = await this.user(req, bookId);
+    const p = await this.target(user, bookId, body);
+    if (
+      typeof body.id !== "string" ||
+      typeof body.text !== "string" ||
+      !body.text.trim() ||
+      body.text.length > 1000
+    )
+      throw invalid();
+    this.limit("note:" + user, 30);
+    const values = [
+      user,
+      uuid(body.id),
+      bookId,
+      body.version,
+      p.id,
+      p.title,
+      body.text.trim(),
+    ];
+    const result = await this.db.pool.query(
+      `INSERT INTO guided_notes(user_id,id,book_id,version,passage_id,title,body)
+      VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(user_id,id) DO UPDATE SET id=EXCLUDED.id
+      WHERE (guided_notes.book_id,guided_notes.version,guided_notes.passage_id,guided_notes.body)=
+        (EXCLUDED.book_id,EXCLUDED.version,EXCLUDED.passage_id,EXCLUDED.body)`,
+      values,
+    );
+    if (!result.rowCount) throw changed();
+    return { ok: true };
+  }
+
+  @Put("books/:bookId/excerpt")
+  async excerpt(
+    @Req() req: FastifyRequest,
+    @Param("bookId") bookId: string,
+    @Body() body: { version: number; passageId: string; text: string },
+  ) {
+    const user = await this.owner(req);
+    await this.target(user, bookId, body);
+    if (
+      typeof body.text !== "string" ||
+      !body.text.trim() ||
+      body.text.length > 600
+    )
+      throw invalid();
+    const result = await this.db.pool.query(
+      `UPDATE guided_devices SET excerpt=$1,excerpt_version=$2,excerpt_passage=$3,
+      excerpt_until=now()+interval '10 minutes' WHERE session_hash=$4 AND book_id=$5 AND expires_at>now()`,
+      [
+        body.text.trim(),
+        body.version,
+        body.passageId,
+        hash(sessionToken(req)!),
+        bookId,
+      ],
+    );
+    if (!result.rowCount) throw unpaired();
+    return { ok: true };
+  }
+}

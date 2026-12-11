@@ -59,6 +59,7 @@ import { NpcService, NpcController, IntelligenceController } from "./residents/n
 import { VoiceBilling } from "./learning/voice/billing.js";
 import { VoiceChatController, VoiceAdminController } from "./learning/voice/controller.js";
 import { TutorService, TutorController } from "./learning/tutor.js";
+import { GuidedReadingController } from "./reading/guided.js";
 import { ReadingService, ReadingController } from "./reading/reading.js";
 import { StudioService, StudioController } from "./studio/studio.js";
 import { InventoryService, InventoryController } from "./content/inventory.js";
@@ -165,7 +166,7 @@ export async function createApplication(config: Config = loadConfig()) {
       AdminController, AgentAdminController,
       NpcController,
       IntelligenceController,
-      ReadingController,
+      ReadingController, GuidedReadingController,
       StudioController, StoriesController,
       SocietyController, SocietyAdminController,
       StudyController, StudyAdminController, StudyGenerateController,
@@ -233,6 +234,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
+      if (req.url.startsWith("/api/guided")) reply.header("Cache-Control", "no-store");
       if (req.url.startsWith("/api/voice-chat") || req.url.startsWith("/api/admin/voice-chat") || req.url.startsWith("/api/stories") || req.url.startsWith("/api/society") || req.url.startsWith("/api/study") || req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/birds") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits") || req.url.startsWith("/api/admin/study"))
         reply.header("Cache-Control", "no-store");
       if (

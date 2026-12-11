@@ -18,6 +18,7 @@ const srcDir = join(
 /** Deliberately public handlers (no session, no per-user data). Every
  * addition here should be justifiable in review the same way these are. */
 const PUBLIC_HANDLERS = new Set([
+  "reading/guided.ts:begin", // rate-limited, unpaired device codes grant no book or account access
   "residents/agents/chain-status.ts:status", // public contract identity and read-only chain verification; no user data
   "content/adult-practice.ts:publishedPractices", // published scenarios only; no personal choices
   "app.ts:health", // liveness + non-sensitive version identity
