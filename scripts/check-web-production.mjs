@@ -1,6 +1,6 @@
 // Anonymous, read-only checks against the exact staged Web release.
 import assert from "node:assert/strict";
-import { readFile, mkdir } from "node:fs/promises";
+import { readFile, readdir, mkdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
 const release = process.argv[2];
@@ -19,6 +19,15 @@ for (const match of index.matchAll(/(?:src|href)="(\/assets\/[^\"]+)"/g)) {
   assert.equal(response.status, 200);
   assert.equal(hash(Buffer.from(await response.arrayBuffer())), hash(await readFile(`${release}/web${path}`)));
 }
+// Lazy scripts include workers. A browser refuses a module script or worker
+// that is not served as JavaScript, and a host may follow nginx's default
+// MIME table, which has no entry for .mjs.
+for (const name of (await readdir(`${release}/web/assets`)).filter((n) => /\.m?js$/.test(n)).sort()) {
+  const response = await fetch(`${origin}/assets/${name}`);
+  assert.equal(response.status, 200, name);
+  assert.match(response.headers.get("content-type") ?? "", /javascript/, name);
+}
+console.log("Every script asset is served as JavaScript");
 const sourcePath = "/source/island-open-20261021.tar.gz";
 const source = await fetch(origin + sourcePath);
 assert.equal(source.status, 200);
