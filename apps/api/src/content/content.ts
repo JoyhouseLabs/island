@@ -72,8 +72,13 @@ export class ContentService {
       return parsed.success ? [{ book: parsed.data, version }] : [];
     });
   }
+  async guidedCatalog(ownerId: string) {
+    return (await this.bookEditions(ownerId)).flatMap(({ book }) => book.passages?.length
+      ? [{ id: book.id, title: book.title, author: book.author, count: book.passages.length }]
+      : []);
+  }
   async booksFor(ownerId: string | null): Promise<Book[]> {
-    const books = (await this.bookEditions(ownerId)).map(({ book }) => book);
+    const books = (await this.bookEditions(ownerId)).map(({ book: { passages, ...book } }) => book);
     // The original three titles keep their order as the shared shelf grows.
     const byId = new Map(books.map(book => [book.id, book]));
     const original = builtinBooks.flatMap(({ id }) => {

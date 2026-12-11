@@ -8,6 +8,7 @@ import {
   retireBook,
   saveBook,
 } from "../api";
+import { ReadingPassages } from "./ReadingPassages";
 import { formatTime } from "../lib/format";
 import { useContentEditor } from "../lib/useContentEditor";
 import { useContentList } from "../lib/useContentList";
@@ -204,6 +205,7 @@ function BookEditor({ id }: { id: string }) {
           </select>
         </label>
       </div>
+      <ReadingPassages passages={book.passages ?? []} change={(passages) => set({ passages })} />
       <h3>章节</h3>
       {book.chapters.map((chapter, i) => (
         <fieldset key={i}>

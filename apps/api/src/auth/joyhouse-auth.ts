@@ -9,6 +9,7 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const cookie = "island_joyhouse_oauth";
 const path = "/api/auth/joyhouse";
 export function learningReturnPath(value: unknown): string {
+  if (value === "/read-along") return value;
   return typeof value === "string" && /^\/learn(?:\/(?:sessions|plans|attempts|reports)\/[0-9a-f-]{36}|\/(?:lessons|programs)\/[a-z0-9-]{2,40}|\/programs)?$/.test(value) ? value : "/island";
 }
 const opaque = (value: unknown, max: number): value is string =>
