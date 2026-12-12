@@ -54,9 +54,10 @@ export class ContentService {
     return rows as { id: string; definition: unknown }[];
   }
   private async bookEditions(ownerId: string | null, bookId?: string) {
-    const { rows } = await this.db.pool.query<{ definition: unknown; version: number }>(
-      `SELECT v.definition - 'sharedOnShelf' AS definition, v.version
+    const { rows } = await this.db.pool.query<{ definition: unknown; version: number; reader_pdf: string | null }>(
+      `SELECT v.definition - 'sharedOnShelf' AS definition, v.version, rp.sha256 AS reader_pdf
        FROM content_items i
+       LEFT JOIN book_reader_pdfs rp ON rp.book_id=i.id
        JOIN content_versions latest ON latest.item_id=i.id AND latest.version=i.latest_version
        LEFT JOIN island_installs n ON n.item_id=i.id AND n.user_id=$1
        JOIN content_versions v ON v.item_id=i.id AND v.version=CASE
@@ -67,9 +68,9 @@ export class ContentService {
        ORDER BY i.id`,
       [ownerId, bookId ?? null],
     );
-    return rows.flatMap(({ definition, version }) => {
+    return rows.flatMap(({ definition, version, reader_pdf }) => {
       const parsed = bookSchema.safeParse(definition);
-      return parsed.success ? [{ book: parsed.data, version }] : [];
+      return parsed.success ? [{ book: parsed.data, version, readerPdf: reader_pdf }] : [];
     });
   }
   async guidedCatalog(ownerId: string) {
@@ -78,7 +79,7 @@ export class ContentService {
       : []);
   }
   async booksFor(ownerId: string | null): Promise<Book[]> {
-    const books = (await this.bookEditions(ownerId)).map(({ book: { passages, ...book } }) => book);
+    const books = (await this.bookEditions(ownerId)).map(({ book: { passages, ...book }, readerPdf }) => ({ ...book, ...(readerPdf && passages?.length ? { hasGuidedPdf: true } : {}) }));
     // The original three titles keep their order as the shared shelf grows.
     const byId = new Map(books.map(book => [book.id, book]));
     const original = builtinBooks.flatMap(({ id }) => {

@@ -8,9 +8,10 @@ import {
   Post,
   Put,
   Req,
+  Res,
 } from "@nestjs/common";
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import type { FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { AuthService, sessionToken } from "../auth/auth.js";
 import { ContentService } from "../content/content.js";
 import { Database } from "../core/database.js";
@@ -62,11 +63,25 @@ export class GuidedReadingController {
     if (!edition?.book.passages?.length)
       throw new ApiError(404, "NO_GUIDE", "这本书的精读内容暂未发布。");
     return {
+      readerPdf: edition.readerPdf,
       title: edition.book.title,
       version: edition.version,
       passages: edition.book.passages,
     };
   }
+  @Get("books/:bookId/pdf")
+  async readerPdf(@Req() req: FastifyRequest, @Param("bookId") bookId: string, @Res() reply: FastifyReply) {
+    const edition = await this.edition(await this.owner(req), bookId);
+    if (edition.readerPdf) {
+      const { rows } = await this.db.pool.query(
+        "SELECT pdf FROM book_reader_pdfs WHERE book_id=$1 AND sha256=$2",
+        [bookId, edition.readerPdf],
+      );
+      if (rows[0]) return reply.header("Cache-Control", "private, no-store").type("application/pdf").send(rows[0].pdf);
+    }
+    throw new ApiError(404, "NO_READER_PDF", "此书还没有可读的原书 PDF。");
+  }
+
   // A pending device has a short-lived code plus a separate high-entropy bearer.
   // Once linked it can read and annotate only the selected book, for this login session.
   @Post("devices")

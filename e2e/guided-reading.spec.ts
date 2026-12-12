@@ -150,10 +150,21 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
         ).books.some((b: { id: string }) => b.id === id),
       )
       .toBe(true);
+    const pdfDb = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+    try {
+      await pdfDb.query("INSERT INTO book_reader_pdfs(book_id,sha256,pdf) VALUES ($1,encode(sha256($2),'hex'),$2)", [id, demoPdf()]);
+    } finally { await pdfDb.end(); }
     await page.reload();
     await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
     await expect(page.getByRole("heading", { name: "留意细节" })).toBeVisible();
     await expect(page.getByText(/实时语音暂未开放/)).toBeVisible();
+    const original = page.getByRole("region", { name: "原书全文" });
+    await expect(original.getByLabel("跳到原书页码")).toHaveValue("1");
+    await original.getByRole("button", { name: "下一页" }).click();
+    await page.reload();
+    await expect(original.getByLabel("跳到原书页码")).toHaveValue("2");
+    await original.getByRole("button", { name: "从头开始" }).click();
+    await expect(original.getByLabel("跳到原书页码")).toHaveValue("1");
     const directory = page.getByRole("button", { name: /阅读目录/ });
     await directory.click();
     const search = page.getByRole("searchbox", { name: "搜索目录" });

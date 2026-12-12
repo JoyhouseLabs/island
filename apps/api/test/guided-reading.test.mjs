@@ -69,6 +69,13 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
     await publish();
     const initial = await ok(call("GET", base, phone));
     assert.equal(initial.passageId, first.id);
+    assert.equal((await call("GET", base + "/pdf", phone)).statusCode, 404);
+    const bytes = Buffer.from("%PDF-reader-fixture");
+    await pool.query("INSERT INTO book_reader_pdfs (book_id,sha256,pdf) VALUES ($1,encode(sha256($2),'hex'),$2)", [bookId, bytes]);
+    assert.equal((await call("GET", base + "/pdf")).statusCode, 401);
+    const readerCopy = await call("GET", base + "/pdf", phone);
+    assert.equal(readerCopy.statusCode, 200);
+    assert.deepEqual(readerCopy.rawPayload, bytes);
     const pair = await ok(call("POST", "/api/guided/devices"));
     const glasses = { authorization: "Bearer " + pair.token };
     assert.deepEqual(await ok(call("GET", "/api/guided/device", glasses)), {
@@ -254,6 +261,7 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
     );
     await ok(call("POST", "/api/admin/books/" + bookId + "/retire", editor));
     assert.equal((await call("GET", base, phone)).statusCode, 404);
+    assert.equal((await call("GET", base + "/pdf", phone)).statusCode, 404);
   } finally {
     await app?.close();
     await pool.query("DELETE FROM content_versions WHERE item_id=$1", [bookId]);

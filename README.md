@@ -28,6 +28,8 @@
 
 《纳瓦尔宝典》精读按 240 页中文 PDF 编排成 59 个单元，覆盖五章全部 36 个正文小节及卷首、书后材料。读者打开书页内的「阅读目录」，可按章节、段名或 PDF 页码找段落，并看到当前在读位置。生产后台可查看私有全文、按页码维护导读并发布。新版精读工作台可对照原书、逐段维护阅读意图和练习，并模拟眼镜朗读、切段与笔记确认。[精读开发交接](docs/116-guided-reading-developer-handoff.md) · [全流程验收计划](docs/115-guided-reading-acceptance-plan.md) · [工作台操作与验证范围](docs/113-guided-reading-workbench.md) · [全书维护与自动测试](docs/111-guided-reading-flow.md) · [比赛方案](docs/108-guided-reading.md) · [声网接入](docs/109-guided-voice.md)
 
+手机打开有读者版 PDF 的精读书时，先显示原书；可从第 1 页开始、继续本机书签、按页进入精读。手机竖屏共读采用单页翻阅。
+
 ## 仓库组成：服务端 + 开源客户端
 
 本仓库（`JoyhouseLabs/island`，2026-12-03 起公开，尚未声明许可证）保存服务端、管理台、数据库、部署配置和设计文档。客户端与共享规则在独立的开源仓库 `island-open`，以 git 子模块挂载在 `open/`：
