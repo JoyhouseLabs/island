@@ -154,6 +154,22 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
     await expect(page.getByRole("heading", { name: "留意细节" })).toBeVisible();
     await expect(page.getByText(/实时语音暂未开放/)).toBeVisible();
+    const directory = page.getByRole("button", { name: /阅读目录/ });
+    await directory.click();
+    const search = page.getByRole("searchbox", { name: "搜索目录" });
+    await search.fill("做一次");
+    await search.press("Escape");
+    await expect(directory).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("heading", { name: "留意细节" })).toBeVisible();
+    await directory.click();
+    await expect(search).toHaveValue("");
+    await search.fill("2");
+    await page.getByRole("navigation", { name: "精读段落目录" }).getByRole("button", { name: /做一次尝试/ }).click();
+    await expect(page.getByRole("heading", { name: "做一次尝试" })).toBeVisible();
+    await directory.click();
+    await page.getByRole("navigation", { name: "精读段落目录" }).getByRole("button", { name: /留意细节/ }).click();
+    await expect(page.getByRole("heading", { name: "留意细节" })).toBeVisible();
+
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
