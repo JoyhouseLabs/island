@@ -159,7 +159,11 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
       buffer: demoPdf(),
     });
     await expect(page.getByText(/当前第 1 页，共 2 页/)).toBeVisible();
-    await page.getByRole("button", { name: "‹ 精读书架" }).click();
+    const navigation = page.getByRole("navigation", { name: "本书导航" });
+    await expect(navigation.getByRole("heading", { name: bookTitle })).toBeVisible();
+    await expect(page.getByRole("link", { name: "林间书屋" })).toHaveCount(0);
+    expect((await navigation.boundingBox())!.height).toBeLessThan(60);
+    await page.getByRole("button", { name: "返回精读书架" }).click();
     const pdfDb = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
     try {
       await pdfDb.query("INSERT INTO book_reader_pdfs(book_id,sha256,pdf) VALUES ($1,encode(sha256($2),'hex'),$2)", [id, demoPdf()]);
