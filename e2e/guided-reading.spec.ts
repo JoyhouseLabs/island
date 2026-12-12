@@ -88,6 +88,13 @@ test.afterAll(async () => {
       [id, "full-" + id],
     ]);
     if (ownerId) {
+      // The unified shelf now opens the player's home session and library.
+      const owned = "SELECT id FROM worlds WHERE owner_id=$1";
+      await db.query(`DELETE FROM world_scenes WHERE parent_id IN (${owned})`, [ownerId]);
+      await db.query(`DELETE FROM scene_content_state WHERE scene_world_id IN (${owned})`, [ownerId]);
+      for (const table of ["world_revisions", "world_leases", "idempotency_records"])
+        await db.query(`DELETE FROM ${table} WHERE world_id IN (${owned})`, [ownerId]);
+      await db.query("DELETE FROM worlds WHERE owner_id=$1", [ownerId]);
       await db.query("DELETE FROM sessions WHERE user_id=$1", [ownerId]);
       await db.query("DELETE FROM auth_identities WHERE user_id=$1", [ownerId]);
       await db.query("DELETE FROM users WHERE id=$1", [ownerId]);
@@ -110,12 +117,14 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     });
     expect(draft.ok()).toBe(true);
     await page.goto("/read-along");
-    await expect(
-      page.getByRole("heading", { name: "读一段，记下自己的想法" }),
-    ).toBeVisible();
+    await expect(page).toHaveURL(/\/books$/);
+    await expect(page.getByRole("button", { name: /千字文/ }).first()).toBeVisible();
+    await expect(page.getByText("眼镜精读", { exact: true })).toHaveCount(0);
     ownerId = (await login(page.request, prefix)).id;
     await page.reload();
-    await expect(page.getByRole("heading", { name: "精读书架" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "林间书屋" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "岛上向导", exact: true })).toBeVisible();
+    expect((await page.locator(".books-head").boundingBox())!.height).toBeLessThan(60);
     await expect(
       page.getByRole("button", { name: new RegExp(bookTitle) }),
     ).toHaveCount(0);
@@ -163,13 +172,18 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await expect(navigation.getByRole("heading", { name: bookTitle })).toBeVisible();
     await expect(page.getByRole("link", { name: "林间书屋" })).toHaveCount(0);
     expect((await navigation.boundingBox())!.height).toBeLessThan(60);
-    await page.getByRole("button", { name: "返回精读书架" }).click();
+    await page.getByRole("button", { name: "返回书架" }).click();
     const pdfDb = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
     try {
       await pdfDb.query("INSERT INTO book_reader_pdfs(book_id,sha256,pdf) VALUES ($1,encode(sha256($2),'hex'),$2)", [id, demoPdf()]);
     } finally { await pdfDb.end(); }
-    await page.reload();
-    await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
+    await page.goto("/library");
+    await page.getByRole("button",{name:"书屋活动",exact:true}).click();
+    await page.getByRole("button",{name:"读书",exact:true}).click();
+    const pdfBook = page.getByRole("button",{name:new RegExp(bookTitle)});
+    await expect(pdfBook).toContainText("原书 PDF");
+    await pdfBook.click();
+    await expect(page).toHaveURL(game + "/books/" + id);
     await expect(page.getByRole("heading", { name: "留意细节" })).toBeVisible();
     await expect(page.getByText(/实时语音暂未开放/)).toHaveCount(0);
     await page.getByRole("button", { name: "和小墨聊本段" }).click();
@@ -178,7 +192,9 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     const original = page.getByRole("region", { name: "原书全文" });
     await expect(original.getByLabel("跳到原书页码")).toHaveValue("1");
     await original.getByRole("button", { name: "下一页" }).click();
-    await page.reload();
+    await expect(original.getByLabel("跳到原书页码")).toHaveValue("2");
+    await page.goto("/read-along?book="+id);
+    await expect(page).toHaveURL(game + "/books/" + id);
     await expect(original.getByLabel("跳到原书页码")).toHaveValue("2");
     await original.getByRole("button", { name: "从头开始" }).click();
     await expect(original.getByLabel("跳到原书页码")).toHaveValue("1");
@@ -304,6 +320,29 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
         await page.request.get(game + "/api/guided/device", { headers: hdr })
       ).status(),
     ).toBe(401);
+
+    // A game-window guide follows the visible PDF even without a reading device.
+    const pair = await (await page.request.post(game + "/api/guided/devices", {
+      headers: { origin: game }, data: {},
+    })).json();
+    const readHint = async () => {
+      const response = await page.request.get(game + "/api/guided/island/device", {
+        headers: { authorization: "Bearer " + pair.token },
+      });
+      return (await response.json()).observation?.view.hint;
+    };
+    await page.goto("/books");
+    await page.getByRole("button", { name: "岛上向导", exact: true }).click();
+    const panel = page.getByRole("dialog", { name: "岛上向导" });
+    await panel.getByLabel("向导配对码").fill(pair.code);
+    await panel.getByRole("button", { name: "配对并跟随" }).click();
+    await expect(panel.getByText("眼镜正在跟随这个游戏窗口。")).toBeVisible();
+    await panel.getByRole("button", { name: "关闭" }).click();
+    await pdfBook.click();
+    await original.getByRole("button", { name: "从头开始" }).click();
+    await expect.poll(readHint).toBe(book.passages[0].question);
+    await original.getByRole("button", { name: "下一页" }).click();
+    await expect.poll(readHint).toBe(book.passages[1].question);
   } finally {
     await editor.close();
   }
@@ -474,6 +513,10 @@ test.describe("安卓语音入口", () => {
     await page.route("**/api/auth/me", (r) =>
       r.fulfill({ json: { id: "test-reader", provider: "development" } }),
     );
+    await page.route("**/api/content/books", r => {
+      const {sharedOnShelf,passages,...definition} = book;
+      return r.fulfill({json:{books:[{...definition,hasGuidedPdf:true}]}});
+    });
     await page.route("**/api/guided/books", (r) =>
       r.fulfill({ json: { books: [{ ...book, count: 2 }] } }),
     );

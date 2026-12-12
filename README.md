@@ -12,6 +12,8 @@
 
 眼镜直连语音已在生产启用。首次用手机选书配对，之后点眼镜上的「在眼镜上和小墨聊」即可用眼镜收音和播放。「工具」里的「用安卓通话」保留手机接听。服务端按 PDF 版本和当前页取原文，并带入本次选句。眼镜直连需要为该声网项目配置已开通的双向 WHIP 网关。[配置与真机验证范围](docs/122-agora-studio-reading.md#眼镜直连语音) · [眼镜启动网络错误修复](docs/131-rokid-startup-response.md) · [镜腿滑动与按钮高亮](docs/132-rokid-temple-navigation.md)
 
+阅读以网页版[林间书屋](https://island.joyhouse.chat/books)为主。书屋「读书」和网页书架共用书单。点[《纳瓦尔宝典》](https://island.joyhouse.chat/books/naval-reading)可登录读原书，已跟随本窗口的岛上向导根据 PDF 页码更新问题。独立安卓应用暂停单独迭代，保留旧版兼容。[书架与跟随说明](docs/139-unified-shelf.md)
+
 小墨书童安卓 0.6 和网页版在读书时共用一行导航，展示返回、书名、本书笔记和眼镜设置。书架和登录页保留各自的导航。安卓读书页以原书、目录和私人笔记为主，手机与眼镜均可翻原书。眼镜优先显示该页预先准备的解释和问题，长段每屏约四行正文。上下屏只切换当前页内容，其他页沿用已有段落导读。阅读中的麦克风位于右下角，点击后选择通话设备。[阅读工具入口](docs/123-reader-tools.md) · [单行导航发布与真机验证](docs/126-book-navigation.md) · [安卓原书阅读页](docs/127-android-original-reading.md) · [页码同步](docs/128-guided-page-sync.md) · [小墨书童首批十页与眼镜翻屏](docs/129-xiaomo-shutong.md) · [眼镜阅读排版](docs/133-rokid-reading-lines.md) · [小墨跨场景架构与书页、实体卡试点](docs/134-xiaomo-context-architecture.md)
 
 小墨书童增加了「岛上向导」。岛主可让眼镜跟随同一游戏窗口跨场景移动。书屋选句、伙伴档案、附近地标和部分游戏活动按优先级更新提示。前台每秒同步，短暂断网后自动重试。[事件流与重连设计](docs/137-island-guide-events.md) · 读书和向导可在眼镜内切换。[架构、配对与验证范围](docs/135-island-guide.md) · [主岛向导生产发布](docs/136-island-guide-release.md) · [跨场景上线与实测](docs/138-scene-guide-release.md)
