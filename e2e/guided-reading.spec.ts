@@ -218,7 +218,14 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
       .fill(device.code.slice(0, 4) + " " + device.code.slice(4));
     await page.getByRole("button", { name: "确认配对" }).click();
     await expect(page.getByRole("dialog")).toContainText("已配对 1 台");
-    await page.getByRole("button", { name: "关闭", exact: true }).click();
+    await page.getByLabel("实体卡编号").fill("xm-001");
+    await page.getByRole("button", {name:"打开卡片"}).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("heading", {name:"观察叶序",level:2})).toBeVisible();
+    const onCard = await (await page.request.get(game + "/api/guided/device", {headers:hdr})).json();
+    expect(onCard.observation.objectId).toBe("XM-001");
+    await page.getByRole("button",{name:/回到《/}).click();
+    await expect(navigation.getByRole("heading",{name:bookTitle})).toBeVisible();
     await expect(page.locator('input[type=file]')).toHaveCount(0);
     await original.getByText("摘选本页文字给眼镜", { exact: true }).click();
     await page

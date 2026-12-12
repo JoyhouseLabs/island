@@ -330,6 +330,44 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
       assert.ok(pageProps.llm.system_messages[0].content.includes("本页材料"));
       assert.ok(!pageProps.llm.system_messages[0].content.includes("这一页选中的话"));
       assert.equal(pageProps.llm.greeting_message, "本页问题？");
+      const focusPath = base + "/focus";
+      const changeFocus = (card, revision) => call("PUT", focusPath, phone, {card, revision});
+      assert.equal((await changeFocus("XM-001",0)).statusCode,409);
+      await ok(call("DELETE", voice + "/" + pageCall.id, glasses));
+      assert.equal((await changeFocus("UNKNOWN",0)).statusCode,404);
+      await ok(changeFocus("XM-001",0));
+      assert.equal((await changeFocus(null,0)).statusCode,409);
+      const focused = await ok(call("GET", "/api/guided/device", glasses));
+      assert.equal(focused.observation.kind,"card");
+      assert.equal(focused.observation.objectId,"XM-001");
+      assert.equal((await ok(call("GET",base,secondLogin))).focus.card,null);
+      assert.equal((await ok(call("GET",base,other))).focus.card,null);
+      const cardTarget = {...atPage,focusRevision:focused.focus.revision,
+        screen:{kind:"question",text:focused.observation.question}};
+      assert.equal((await call("POST",voice+"/glasses",glasses,atPage)).statusCode,409);
+      assert.equal((await call("POST",voice+"/glasses",glasses,{...cardTarget,
+        screen:{kind:"question",text:"旧书页或无关内容"}})).statusCode,409);
+      const reserved = await ok(call("POST",voice+"/glasses",glasses,cardTarget));
+      await ok(call("POST",voice+"/"+reserved.id+"/glasses-start",glasses,cardTarget));
+      const cardProps = JSON.parse(providerCalls.at(-1).init.body).properties.llm;
+      assert.equal(cardProps.greeting_message,focused.observation.question);
+      assert.ok(cardProps.system_messages[0].content.includes(focused.focus.card.evidence));
+      assert.ok(!cardProps.system_messages[0].content.includes("本页材料"));
+      await ok(call("DELETE",voice+"/"+reserved.id,glasses));
+      await ok(changeFocus(null,focused.focus.revision));
+      const restored = await ok(call("GET","/api/guided/device",glasses));
+      assert.equal(restored.observation.kind,"book");
+      assert.equal(restored.passage.page,104);
+      assert.equal(restored.revision,atPage.revision);
+      for (const [kind,text] of [["guide","本页讲解"],["question","本页问题？"]]) {
+        const target = {...atPage,focusRevision:restored.focus.revision,screen:{kind,text}};
+        const ticket = await ok(call("POST",voice+"/glasses",glasses,target));
+        await ok(call("POST",voice+"/"+ticket.id+"/glasses-start",glasses,target));
+        const prompt = JSON.parse(providerCalls.at(-1).init.body).properties.llm.system_messages[0].content;
+        assert.ok(prompt.includes(JSON.stringify({kind,text})));
+        assert.ok(!prompt.includes("观察叶序"));
+        await ok(call("DELETE",voice+"/"+ticket.id,glasses));
+      }
       await at(105);
       assert.equal((await ok(call("GET", voice, phone))).id, undefined);
       assert.equal((await ok(call("GET", "/api/guided/device", glasses))).pagePrepared,false);

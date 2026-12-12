@@ -11,7 +11,7 @@ import { ApiError } from "../core/errors.js";
 import { AgoraGateway, type VoiceContext } from "./agora.js";
 
 type Scope = { user: string; session: string; book: string };
-type Glasses = { device: string; revision: number };
+type Glasses = { device: string; revision: number; focusRevision?: number };
 type Target = { version: number; passageId: string };
 const unavailable = () =>
   new ApiError(
@@ -69,24 +69,30 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
         : {}),
     };
   }
-  async request(s: Scope, t: Target, glasses?: Glasses) {
+  async request(s: Scope, t: Target, glasses?: Glasses, focusRevision = glasses?.focusRevision ?? 0) {
     if (!this.gateway) throw unavailable();
     const id = randomUUID();
     const whip = glasses ? this.gateway.glassesTicket(id) : undefined;
-    const { rows } = await this.db.pool.query(
-      `INSERT INTO guided_voice_sessions(id,user_id,session_hash,book_id,passage_id,edition,status,expires_at,glasses_device,reading_revision)
-      VALUES($1,$2,$3,$4,$5,$6,'requested',now()+interval '90 seconds',$7,$8) ON CONFLICT DO NOTHING RETURNING id`,
-      [
-        id,
-        s.user,
-        s.session,
-        s.book,
-        t.passageId,
-        t.version,
-        glasses?.device,
-        glasses?.revision,
-      ],
-    );
+    const { rows } = await this.db.transaction(async client => {
+      await client.query("SELECT token_hash FROM sessions WHERE token_hash=$1 FOR UPDATE", [s.session]);
+      const focus = await client.query("SELECT revision FROM companion_focus WHERE session_hash=$1 AND book_id=$2", [s.session,s.book]);
+      if ((focus.rows[0]?.revision ?? 0) !== focusRevision) throw busy();
+      return client.query(
+        `INSERT INTO guided_voice_sessions(id,user_id,session_hash,book_id,passage_id,edition,status,expires_at,glasses_device,reading_revision,focus_revision)
+        VALUES($1,$2,$3,$4,$5,$6,'requested',now()+interval '90 seconds',$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`,
+        [
+          id,
+          s.user,
+          s.session,
+          s.book,
+          t.passageId,
+          t.version,
+          glasses?.device,
+          glasses?.revision,
+          focusRevision,
+        ],
+      );
+    });
     if (!rows.length) {
       const existing = await this.state(s);
       if (
@@ -108,12 +114,14 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
     id: string,
     ctx: VoiceContext,
     glasses?: Glasses,
+    focusRevision = glasses?.focusRevision ?? 0,
   ) {
     const g = this.gateway;
     if (!g) throw unavailable();
     const r = await this.db.pool.query(
       `UPDATE guided_voice_sessions SET status='starting',started_at=now(),expires_at=now()+interval '5 minutes'
       WHERE id=$1 AND user_id=$2 AND session_hash=$3 AND book_id=$4 AND passage_id=$5 AND edition=$6 AND status='requested' AND expires_at>now()
+      AND focus_revision=$9 AND COALESCE((SELECT revision FROM companion_focus WHERE session_hash=$3 AND book_id=$4),0)=$9
       AND glasses_device IS NOT DISTINCT FROM $7::text AND reading_revision IS NOT DISTINCT FROM $8::integer
       AND ($7::text IS NULL OR (
         EXISTS(SELECT 1 FROM guided_devices WHERE token_hash=$7 AND session_hash=$3 AND book_id=$4 AND expires_at>now())
@@ -128,6 +136,7 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
         t.version,
         glasses?.device,
         glasses?.revision,
+        focusRevision,
       ],
     );
     if (!r.rowCount)

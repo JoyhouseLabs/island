@@ -12,12 +12,14 @@ import {
 } from "@nestjs/common";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import type { CompanionFocus } from "@island/contracts";
 import { AuthService, sessionToken } from "../auth/auth.js";
 import { ContentService } from "../content/content.js";
 import { Database } from "../core/database.js";
 import { ApiError, uuid } from "../core/errors.js";
 import { SlidingWindow } from "../core/llm.js";
 
+import { observation, registeredCard, resolveScreen } from "./companion.js";
 import { GuidedVoice } from "./guided-voice.js";
 
 const hash = (value: string) =>
@@ -156,6 +158,37 @@ export class GuidedReadingController {
     if (!device.user_id || device.book_id !== bookId) throw unpaired();
     return device.user_id as string;
   }
+  private async focus(session: string, book: string): Promise<CompanionFocus> {
+    const { rows } = await this.db.pool.query(
+      "SELECT card_code, revision FROM companion_focus WHERE session_hash=$1 AND book_id=$2", [session, book]);
+    return { card: registeredCard(rows[0]?.card_code), revision: Number(rows[0]?.revision ?? 0) };
+  }
+
+  @Put("books/:bookId/focus")
+  async chooseFocus(@Req() req: FastifyRequest, @Param("bookId") book: string,
+    @Body() body: { card: string | null; revision: number }) {
+    const user = await this.owner(req);
+    await this.edition(user, book);
+    if (!Number.isSafeInteger(body?.revision) || body.revision < 0) throw invalid();
+    if (body.card !== null && !registeredCard(body.card))
+      throw new ApiError(404, "UNKNOWN_CARD", "未找到此卡，请核对卡面编号。");
+    const session = hash(sessionToken(req)!);
+    await this.db.transaction(async client => {
+      await client.query("SELECT token_hash FROM sessions WHERE token_hash=$1 FOR UPDATE", [session]);
+      const voice = await client.query(
+        "SELECT 1 FROM guided_voice_sessions WHERE session_hash=$1 AND book_id=$2 AND status<>'ended' AND expires_at>now()",
+        [session, book]);
+      if (voice.rowCount) throw new ApiError(409, "VOICE_BUSY", "请先结束当前对话，再切换资料。");
+      const result = body.revision === 0
+        ? await client.query("INSERT INTO companion_focus(session_hash,book_id,card_code,revision) VALUES($1,$2,$3,1) ON CONFLICT DO NOTHING",
+            [session, book, body.card])
+        : await client.query("UPDATE companion_focus SET card_code=$3,revision=revision+1 WHERE session_hash=$1 AND book_id=$2 AND revision=$4",
+            [session, book, body.card, body.revision]);
+      if (!result.rowCount) throw changed();
+    });
+    return {ok:true};
+  }
+
   @Get("device")
   async glasses(@Req() req: FastifyRequest) {
     const device = await this.device(req);
@@ -170,7 +203,17 @@ export class GuidedReadingController {
     const original = current.passages[index]!;
     const page = current.pdfPage ?? original.page;
     const card = await this.pageCard(current.readerPdf, page);
+    const passage = {
+      ...original,
+      page,
+      ...(current.unguided ? { title: "阅读原书", guide: "本页暂无导读。", question: "", text: "" } : {}),
+      ...(card?.explanation ? { title: current.title, guide: card.explanation, question: card.question ?? "", text: "" } : {}),
+    };
+    const focus = await this.focus(device.session_hash, device.book_id);
     return {
+      focus,
+      observation: observation(focus.card, {kind:"book", objectId:[device.book_id,current.version,page].join("/"),
+        source:"原书第 " + page + " 页", title:passage.title, guide:passage.guide, question:passage.question ?? ""}),
       pageCount: card?.page_count ?? null,
       pagePrepared: !!card?.explanation,
       voice: await this.voice.state({
@@ -184,12 +227,7 @@ export class GuidedReadingController {
       version: current.version,
       revision: current.revision,
       // The installed glasses display passage.page in their HUD.
-      passage: {
-        ...current.passages[index],
-        page,
-        ...(current.unguided ? { title: "阅读原书", guide: "本页暂无导读。", question: "", text: "" } : {}),
-        ...(card?.explanation ? { title: current.title, guide: card.explanation, question: card.question ?? "", text: "" } : {}),
-      },
+      passage,
       index,
       count: current.passages.length,
       previous: current.passages[index - 1]?.id,
@@ -246,6 +284,7 @@ export class GuidedReadingController {
     ]);
     return {
       ...current,
+      focus: await this.focus(session, bookId),
       notes: notes.rows,
       dictations: dictations.rows,
       pairedDevices: devices.rows[0].count,
@@ -387,12 +426,18 @@ export class GuidedReadingController {
   private async voiceContext(
     user: string,
     book: string,
-    t: { version: number; passageId: string; revision?: number },
+    t: { version: number; passageId: string; revision?: number; screen?: unknown },
     device?: { excerpt?: string; excerpt_version?: number; excerpt_passage?: string; excerpt_page?: number | null },
+    focus?: CompanionFocus,
   ) {
     const now = await this.current(user, book);
     if (!t || (device && now.revision !== t.revision) || now.version !== t.version || now.passageId !== t.passageId)
       throw changed();
+    if (focus?.card) {
+      const c = focus.card;
+      return {book: "实体观察卡", title: c.title, source: c.source, guide: c.guide,
+        question: c.question, pageText: c.evidence, screen: resolveScreen(t.screen, c.guide, c.question)};
+    }
     const p = now.passages.find((p) => p.id === t.passageId)!;
     const page = now.pdfPage ?? p.page;
     const card = await this.pageCard(now.readerPdf, page, true);
@@ -401,6 +446,8 @@ export class GuidedReadingController {
     const selection = device && device.excerpt_version === now.version && device.excerpt_passage === p.id &&
       device.excerpt_page === now.pdfPage ? device.excerpt : undefined;
     return {
+      screen: resolveScreen(t.screen, card?.explanation || (now.unguided ? "本页暂无导读。" : p.guide),
+        card?.question ?? (now.unguided ? "" : p.question)),
       book: now.title,
       title: usePassage ? p.title : now.title,
       source: now.readerPdf ? "原书 PDF 第 " + page + " 页" : p.source,
@@ -419,7 +466,7 @@ export class GuidedReadingController {
         await this.voiceContext(s.user, book, {
           version: v.version,
           passageId: v.passageId,
-        });
+        }, undefined, await this.focus(s.session, book));
       } catch (e) {
         await this.voice.stop(s.user, book, s.session, v.id);
         throw e;
@@ -435,17 +482,20 @@ export class GuidedReadingController {
   ) {
     const s = await this.voiceScope(req, book);
     this.limit("voice-request:" + s.user, 12);
-    await this.voiceContext(s.user, book, t);
-    return this.voice.request(s, t);
+    const focus = await this.focus(s.session, book);
+    await this.voiceContext(s.user, book, t, undefined, focus);
+    return this.voice.request(s, t, undefined, focus.revision);
   }
-  private async glassesVoice(req: FastifyRequest, book: string, t: { version: number; passageId: string; revision: number }) {
+  private async glassesVoice(req: FastifyRequest, book: string, t: { version: number; passageId: string; revision: number; focusRevision?: number; screen?: unknown }) {
     const device = await this.device(req);
     if (!device.user_id || device.book_id !== book) throw unpaired();
     if (!Number.isSafeInteger(t?.revision) || t.revision < 0) throw invalid();
-    const ctx = await this.voiceContext(device.user_id, book, t, device);
+    const focus = await this.focus(device.session_hash, book);
+    if ((t.focusRevision ?? (focus.card ? -1 : focus.revision)) !== focus.revision) throw changed();
+    const ctx = await this.voiceContext(device.user_id, book, t, device, focus);
     return {
       scope: { user: device.user_id as string, session: device.session_hash as string, book },
-      binding: { device: device.token_hash as string, revision: t.revision }, ctx,
+      binding: { device: device.token_hash as string, revision: t.revision, focusRevision: focus.revision }, ctx,
     };
   }
   @Post("books/:bookId/voice/glasses")
@@ -470,12 +520,14 @@ export class GuidedReadingController {
     @Body() t: { version: number; passageId: string },
   ) {
     const user = await this.owner(req);
-    const ctx = await this.voiceContext(user, book, t);
+    const session = hash(sessionToken(req)!);
+    const focus = await this.focus(session, book);
+    const ctx = await this.voiceContext(user, book, t, undefined, focus);
     return this.voice.start(
       { user, session: hash(sessionToken(req)!), book },
       t,
       uuid(id),
-      ctx,
+      ctx, undefined, focus.revision,
     );
   }
   @Delete("books/:bookId/voice/:id")

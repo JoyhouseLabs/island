@@ -12,7 +12,7 @@
 
 眼镜直连语音已在生产启用。首次用手机选书配对，之后点眼镜上的「在眼镜上和小墨聊」即可用眼镜收音和播放。「工具」里的「用安卓通话」保留手机接听。服务端按 PDF 版本和当前页取原文，并带入本次选句。眼镜直连需要为该声网项目配置已开通的双向 WHIP 网关。[配置与真机验证范围](docs/122-agora-studio-reading.md#眼镜直连语音) · [眼镜启动网络错误修复](docs/131-rokid-startup-response.md) · [镜腿滑动与按钮高亮](docs/132-rokid-temple-navigation.md)
 
-小墨书童安卓 0.6 和网页版在读书时共用一行导航，展示返回、书名、本书笔记和眼镜设置。书架和登录页保留各自的导航。安卓读书页以原书、目录和私人笔记为主，手机与眼镜均可翻原书。眼镜优先显示该页预先准备的解释和问题，长段每屏约四行正文。上下屏只切换当前页内容，其他页沿用已有段落导读。阅读中的麦克风位于右下角，点击后选择通话设备。[阅读工具入口](docs/123-reader-tools.md) · [单行导航发布与真机验证](docs/126-book-navigation.md) · [安卓原书阅读页](docs/127-android-original-reading.md) · [页码同步](docs/128-guided-page-sync.md) · [小墨书童首批十页与眼镜翻屏](docs/129-xiaomo-shutong.md) · [眼镜阅读排版](docs/133-rokid-reading-lines.md)
+小墨书童安卓 0.6 和网页版在读书时共用一行导航，展示返回、书名、本书笔记和眼镜设置。书架和登录页保留各自的导航。安卓读书页以原书、目录和私人笔记为主，手机与眼镜均可翻原书。眼镜优先显示该页预先准备的解释和问题，长段每屏约四行正文。上下屏只切换当前页内容，其他页沿用已有段落导读。阅读中的麦克风位于右下角，点击后选择通话设备。[阅读工具入口](docs/123-reader-tools.md) · [单行导航发布与真机验证](docs/126-book-navigation.md) · [安卓原书阅读页](docs/127-android-original-reading.md) · [页码同步](docs/128-guided-page-sync.md) · [小墨书童首批十页与眼镜翻屏](docs/129-xiaomo-shutong.md) · [眼镜阅读排版](docs/133-rokid-reading-lines.md) · [小墨跨场景架构与书页、实体卡试点](docs/134-xiaomo-context-architecture.md)
 
 眼镜上的「口述感想」把本次口述作为临时草稿交到手机，由读者在手机核对、修改和保存。手机仅在收到本段口述时显示接收操作。[眼镜口述与手机草稿](docs/124-rokid-phone-drafts.md) · [手机私人笔记简化发布记录](docs/125-private-notes-release.md)
 
