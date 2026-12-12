@@ -167,7 +167,10 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await page.reload();
     await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
     await expect(page.getByRole("heading", { name: "留意细节" })).toBeVisible();
-    await expect(page.getByText(/实时语音暂未开放/)).toBeVisible();
+    await expect(page.getByText(/实时语音暂未开放/)).toHaveCount(0);
+    await page.getByRole("button", { name: "和小墨聊本段" }).click();
+    await expect(page.getByRole("dialog")).toContainText("实时语音暂未开放");
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
     const original = page.getByRole("region", { name: "原书全文" });
     await expect(original.getByLabel("跳到原书页码")).toHaveValue("1");
     await original.getByRole("button", { name: "下一页" }).click();
@@ -196,7 +199,7 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
         () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     ).toBe(true);
-    await page.getByRole("button", { name: "使用眼镜？连接设备" }).click();
+    await page.getByRole("button", { name: "眼镜与连接设置" }).click();
     const device = await (
       await page.request.post(game + "/api/guided/devices", { data: {} })
     ).json();
@@ -210,9 +213,8 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
       .getByRole("textbox", { name: "配对码" })
       .fill(device.code.slice(0, 4) + " " + device.code.slice(4));
     await page.getByRole("button", { name: "确认配对" }).click();
-    await expect(
-      page.getByRole("button", { name: "眼镜已配对 · 管理连接" }),
-    ).toBeVisible();
+    await expect(page.getByRole("dialog")).toContainText("已配对 1 台");
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(page.locator('input[type=file]')).toHaveCount(0);
     await original.getByText("摘选本页文字给眼镜", { exact: true }).click();
     await page
@@ -279,14 +281,12 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     ).toBeVisible();
     await expect(page.getByText("这周试一次 眼镜口述的想法", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "继续阅读当前段" }).click();
-    await page.getByRole("button", { name: "眼镜已配对 · 管理连接" }).click();
+    await page.getByRole("button", { name: "眼镜与连接设置" }).click();
     await page.getByRole("button", { name: "断开此书的眼镜" }).click();
     await page.getByRole("button", { name: "保留连接" }).click();
     await page.getByRole("button", { name: "断开此书的眼镜" }).click();
     await page.getByRole("button", { name: "确认断开" }).click();
-    await expect(
-      page.getByRole("button", { name: "使用眼镜？连接设备" }),
-    ).toBeVisible();
+    await expect(page.getByRole("dialog")).toContainText("未配对");
     expect(
       (
         await page.request.get(game + "/api/guided/device", { headers: hdr })
@@ -445,7 +445,7 @@ test("后台维护整本书，核对私有原稿，保存后发布指定段落",
 
 // Browser-only Android handoff contract. No microphone, native SDK or external provider.
 test.describe("安卓语音入口", () => {
-  test.use({ userAgent: "Mobile IslandReadingAndroid/2" });
+  test.use({ userAgent: "Mobile IslandReadingAndroid/4" });
   test("眼镜请求对应到正确段落，过时的语音和笔记交接会提示读者", async ({
     page,
   }) => {
@@ -480,6 +480,13 @@ test.describe("安卓语音入口", () => {
     );
     await page.goto("/read-along");
     await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
+    await expect(page.getByRole("button", { name: "眼镜与连接设置" })).toHaveCount(0);
+    expect(await page.evaluate(() => window.dispatchEvent(new Event("island-reading-settings", { cancelable: true })))).toBe(false);
+    await expect(page.getByRole("dialog")).toContainText("已配对 1 台");
+    await expect(page.getByRole("link", { name: "服务地址" })).toHaveAttribute("href", "island-reading://settings");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("button", { name: "确认通话请求" }).click();
     const native = page.getByRole("link", { name: "打开安卓语音对话" });
     await expect(native).toBeVisible();
     const url = new URL((await native.getAttribute("href"))!);
@@ -491,6 +498,7 @@ test.describe("安卓语音入口", () => {
       url.searchParams.get("version"),
       url.searchParams.get("request"),
     ]).toEqual(["island-reading:", "voice", id, "first", "1", "test-request"]);
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
     await page.evaluate(
       (book) =>
         window.dispatchEvent(
@@ -517,6 +525,7 @@ test.describe("安卓语音入口", () => {
     ).toBeVisible();
     target.passageId = "second";
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.getByRole("button", { name: "确认通话请求" }).click();
     await expect(page.getByText(/还有另一段的对话/)).toBeVisible();
     await expect(native).toHaveCount(0);
     await expect(
