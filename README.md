@@ -6,7 +6,7 @@
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
-当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261212-pdf-worker-v1`**，两个 API 和管理台为 **`20261212-guided-reading-v1`**。本版上线岛上精读：共读书架的「眼镜精读」入口、`/read-along`、配对与私人笔记的接口、管理台的精读段落编辑；实时语音的代码已上线，开关未开。前端随后更新一次，修复 PDF 阅读打不开。上一版上线场景底栏，再上一版上线书屋镜头、单排菜单、共读书架和小墨老师的新造型。[精读发布与修复记录](docs/110-guided-reading-production-release.md) · [场景底栏发布与验证](docs/107-scene-dock-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
+当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端、两个 API 和管理台为 **`20261212-naval-full-v1`**。《纳瓦尔宝典》全书导读已上线，后台编辑可直接打开私有原稿。[全书上线与验证](docs/112-naval-full-production-release.md) · [前一版精读与 PDF 阅读修复](docs/110-guided-reading-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
 
 岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
 
