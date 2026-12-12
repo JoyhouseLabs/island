@@ -11,6 +11,7 @@ import { ApiError } from "../core/errors.js";
 import { AgoraGateway, type VoiceContext } from "./agora.js";
 
 type Scope = { user: string; session: string; book: string };
+type Glasses = { device: string; revision: number };
 type Target = { version: number; passageId: string };
 const unavailable = () =>
   new ApiError(
@@ -46,35 +47,51 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
   async state(s: Scope) {
-    if (!this.gateway) return { enabled: false };
-    const { rows } = await this.db.pool.query(
-      "SELECT id,status,passage_id,edition FROM guided_voice_sessions WHERE user_id=$1 AND session_hash=$2 AND book_id=$3 AND status<>'ended' AND expires_at>now()",
-      [s.user, s.session, s.book],
-    );
-    const r = rows[0];
+    const r = this.gateway
+      ? (
+          await this.db.pool.query(
+            "SELECT id,status,passage_id,edition,glasses_device IS NOT NULL AS glasses FROM guided_voice_sessions WHERE user_id=$1 AND session_hash=$2 AND book_id=$3 AND status<>'ended' AND expires_at>now()",
+            [s.user, s.session, s.book],
+          )
+        ).rows[0]
+      : undefined;
     return {
-      enabled: true,
+      enabled: !!this.gateway,
+      glassesEnabled: !!this.gateway?.glassesEnabled,
       ...(r
         ? {
             id: r.id,
             status: r.status,
+            ...(r.glasses ? { transport: "glasses" } : {}),
             passageId: r.passage_id,
             version: r.edition,
           }
         : {}),
     };
   }
-  async request(s: Scope, t: Target) {
+  async request(s: Scope, t: Target, glasses?: Glasses) {
     if (!this.gateway) throw unavailable();
     const id = randomUUID();
+    const whip = glasses ? this.gateway.glassesTicket(id) : undefined;
     const { rows } = await this.db.pool.query(
-      `INSERT INTO guided_voice_sessions(id,user_id,session_hash,book_id,passage_id,edition,status,expires_at)
-      VALUES($1,$2,$3,$4,$5,$6,'requested',now()+interval '90 seconds') ON CONFLICT DO NOTHING RETURNING id`,
-      [id, s.user, s.session, s.book, t.passageId, t.version],
+      `INSERT INTO guided_voice_sessions(id,user_id,session_hash,book_id,passage_id,edition,status,expires_at,glasses_device,reading_revision)
+      VALUES($1,$2,$3,$4,$5,$6,'requested',now()+interval '90 seconds',$7,$8) ON CONFLICT DO NOTHING RETURNING id`,
+      [
+        id,
+        s.user,
+        s.session,
+        s.book,
+        t.passageId,
+        t.version,
+        glasses?.device,
+        glasses?.revision,
+      ],
     );
     if (!rows.length) {
       const existing = await this.state(s);
       if (
+        glasses ||
+        existing.transport ||
         existing.status !== "requested" ||
         existing.passageId !== t.passageId ||
         existing.version !== t.version
@@ -82,17 +99,36 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
         throw busy();
       return { id: existing.id };
     }
-    return { id };
+    return { id, ...(whip ? { whip } : {}) };
   }
-  // Only an authenticated phone can start a paid provider operation.
-  async start(s: Scope, t: Target, id: string, ctx: VoiceContext) {
+  // Bind the paid start to its reserved transport, login, book and current page.
+  async start(
+    s: Scope,
+    t: Target,
+    id: string,
+    ctx: VoiceContext,
+    glasses?: Glasses,
+  ) {
     const g = this.gateway;
     if (!g) throw unavailable();
     const r = await this.db.pool.query(
       `UPDATE guided_voice_sessions SET status='starting',started_at=now(),expires_at=now()+interval '5 minutes'
       WHERE id=$1 AND user_id=$2 AND session_hash=$3 AND book_id=$4 AND passage_id=$5 AND edition=$6 AND status='requested' AND expires_at>now()
+      AND glasses_device IS NOT DISTINCT FROM $7::text AND reading_revision IS NOT DISTINCT FROM $8::integer
+      AND ($7::text IS NULL OR (
+        EXISTS(SELECT 1 FROM guided_devices WHERE token_hash=$7 AND session_hash=$3 AND book_id=$4 AND expires_at>now())
+        AND COALESCE((SELECT revision FROM guided_positions WHERE user_id=$2 AND book_id=$4),0)=$8))
       AND (SELECT count(*) FROM guided_voice_sessions WHERE user_id=$2 AND started_at>now()-interval '24 hours')<12 RETURNING id`,
-      [id, s.user, s.session, s.book, t.passageId, t.version],
+      [
+        id,
+        s.user,
+        s.session,
+        s.book,
+        t.passageId,
+        t.version,
+        glasses?.device,
+        glasses?.revision,
+      ],
     );
     if (!r.rowCount)
       throw new ApiError(
@@ -102,20 +138,22 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
       );
     let agent: string | undefined;
     try {
-      agent = await g.join(id, ctx);
+      agent = await g.join(id, ctx, !!glasses);
       const attached = await this.db.pool.query(
         `UPDATE guided_voice_sessions SET agent_id=$2,status=CASE WHEN status='starting' AND expires_at>now() THEN 'active' ELSE 'closing' END WHERE id=$1 RETURNING status`,
         [id, agent],
       );
       if (attached.rows[0]?.status !== "active") throw busy();
-      return { id, ...g.ticket(id), seconds: 300 };
+      return glasses
+        ? { id, seconds: 300 }
+        : { id, ...g.ticket(id), seconds: 300 };
     } catch (e) {
       if (agent) {
         await this.db.pool.query(
           "UPDATE guided_voice_sessions SET agent_id=$2,status='closing' WHERE id=$1",
           [id, agent],
         );
-        await this.finish(id, agent);
+        await this.finish(id, agent, !!glasses);
       } else
         await this.db.pool.query(
           "UPDATE guided_voice_sessions SET status='ended' WHERE id=$1",
@@ -124,10 +162,10 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
       throw e;
     }
   }
-  private async finish(id: string, agent: string) {
+  private async finish(id: string, agent: string, glasses: boolean) {
     if (!this.gateway) return;
     try {
-      await this.gateway.leave(agent, id);
+      await this.gateway.leave(agent, id, glasses);
     } catch {
       return;
     } // Persist closing so a later sweep retries leave.
@@ -136,14 +174,21 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
       [id],
     );
   }
-  async stop(user: string, book: string, session?: string, id?: string) {
+  async stop(
+    user: string,
+    book: string,
+    session?: string,
+    id?: string,
+    beforeRevision?: number,
+  ) {
     if (!this.gateway) return { ok: true };
     const { rows } = await this.db.pool.query(
       `UPDATE guided_voice_sessions SET status=CASE WHEN status='requested' THEN 'ended' ELSE 'closing' END
-      WHERE user_id=$1 AND book_id=$2 AND ($3::text IS NULL OR session_hash=$3) AND ($4::uuid IS NULL OR id=$4) AND status<>'ended' RETURNING id,agent_id`,
-      [user, book, session ?? null, id ?? null],
+      WHERE user_id=$1 AND book_id=$2 AND ($3::text IS NULL OR session_hash=$3) AND ($4::uuid IS NULL OR id=$4) AND ($5::int IS NULL OR reading_revision<$5) AND status<>'ended' RETURNING id,agent_id,glasses_device`,
+      [user, book, session ?? null, id ?? null, beforeRevision ?? null],
     );
-    for (const r of rows) if (r.agent_id) await this.finish(r.id, r.agent_id);
+    for (const r of rows)
+      if (r.agent_id) await this.finish(r.id, r.agent_id, !!r.glasses_device);
     return { ok: true };
   }
   async sweep() {
@@ -153,11 +198,14 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
       await this.db.pool
         .query(`UPDATE guided_voice_sessions v SET status=CASE WHEN status='requested' OR (agent_id IS NULL AND started_at<now()-interval '30 seconds') THEN 'ended' ELSE 'closing' END
         WHERE status<>'ended' AND (expires_at<=now() OR NOT EXISTS(SELECT 1 FROM sessions s WHERE s.token_hash=v.session_hash AND s.expires_at>now())
+          OR (glasses_device IS NOT NULL AND NOT EXISTS(SELECT 1 FROM guided_devices d WHERE d.token_hash=v.glasses_device AND d.session_hash=v.session_hash AND d.expires_at>now()))
           OR (agent_id IS NULL AND started_at<now()-interval '30 seconds'))`);
       const { rows } = await this.db.pool.query(
-        "SELECT id,agent_id FROM guided_voice_sessions WHERE status='closing' AND agent_id IS NOT NULL LIMIT 30",
+        "SELECT id,agent_id,glasses_device FROM guided_voice_sessions WHERE status='closing' AND agent_id IS NOT NULL LIMIT 30",
       );
-      await Promise.all(rows.map((r) => this.finish(r.id, r.agent_id)));
+      await Promise.all(
+        rows.map((r) => this.finish(r.id, r.agent_id, !!r.glasses_device)),
+      );
       await this.db.pool.query(
         "DELETE FROM guided_voice_sessions WHERE status='ended' AND created_at<now()-interval '2 days'",
       );

@@ -197,11 +197,11 @@ export class GuidedReadingController {
       excerpt: current.unguided ? null : excerpt,
     };
   }
-  private async pageCard(sha: string | null | undefined, page: number) {
+  private async pageCard(sha: string | null | undefined, page: number, includeText = false) {
     if (!sha) return null;
     const result = await this.db.pool.query(
-      "SELECT page_count,explanation,question FROM guided_pdf_pages WHERE pdf_sha=$1 AND page=$2",
-      [sha,page]);
+      "SELECT page_count,explanation,question,CASE WHEN $3 THEN left(body,4000) END AS text FROM guided_pdf_pages WHERE pdf_sha=$1 AND page=$2",
+      [sha,page,includeText]);
     return result.rows[0];
   }
   private async current(userId: string, bookId: string) {
@@ -296,6 +296,8 @@ export class GuidedReadingController {
     if (!result.rowCount) throw changed();
     if (page === undefined || nextId !== current.passageId || current.unguided !== !passage)
       await this.voice.stop(user, bookId);
+    else if (nextPage !== current.pdfPage)
+      await this.voice.stop(user, bookId, undefined, undefined, result.rows[0].revision);
     return { revision: result.rows[0].revision };
   }
 
@@ -385,19 +387,27 @@ export class GuidedReadingController {
   private async voiceContext(
     user: string,
     book: string,
-    t: { version: number; passageId: string },
+    t: { version: number; passageId: string; revision?: number },
+    device?: { excerpt?: string; excerpt_version?: number; excerpt_passage?: string; excerpt_page?: number | null },
   ) {
     const now = await this.current(user, book);
-    if (now.unguided || !t || now.version !== t.version || now.passageId !== t.passageId)
+    if (!t || (device && now.revision !== t.revision) || now.version !== t.version || now.passageId !== t.passageId)
       throw changed();
     const p = now.passages.find((p) => p.id === t.passageId)!;
-    const card = await this.pageCard(now.readerPdf, now.pdfPage ?? p.page);
+    const page = now.pdfPage ?? p.page;
+    const card = await this.pageCard(now.readerPdf, page, true);
+    if (now.unguided && !card?.text) throw changed();
+    const usePassage = !now.unguided && page === p.page && !card?.text;
+    const selection = device && device.excerpt_version === now.version && device.excerpt_passage === p.id &&
+      device.excerpt_page === now.pdfPage ? device.excerpt : undefined;
     return {
       book: now.title,
-      title: p.title,
-      source: now.pdfPage ? p.source + " · PDF 第 " + now.pdfPage + " 页" : p.source,
-      guide: card?.explanation ?? p.guide,
-      question: card?.question ?? p.question,
+      title: usePassage ? p.title : now.title,
+      source: now.readerPdf ? "原书 PDF 第 " + page + " 页" : p.source,
+      pageText: card?.text || (usePassage ? p.text : undefined),
+      readerSelection: selection || undefined,
+      guide: card?.explanation || (usePassage ? p.guide : ""),
+      question: card?.question || (usePassage ? p.question : ""),
     };
   }
   @Get("books/:bookId/voice")
@@ -427,6 +437,30 @@ export class GuidedReadingController {
     this.limit("voice-request:" + s.user, 12);
     await this.voiceContext(s.user, book, t);
     return this.voice.request(s, t);
+  }
+  private async glassesVoice(req: FastifyRequest, book: string, t: { version: number; passageId: string; revision: number }) {
+    const device = await this.device(req);
+    if (!device.user_id || device.book_id !== book) throw unpaired();
+    if (!Number.isSafeInteger(t?.revision) || t.revision < 0) throw invalid();
+    const ctx = await this.voiceContext(device.user_id, book, t, device);
+    return {
+      scope: { user: device.user_id as string, session: device.session_hash as string, book },
+      binding: { device: device.token_hash as string, revision: t.revision }, ctx,
+    };
+  }
+  @Post("books/:bookId/voice/glasses")
+  async reserveGlassesVoice(@Req() req: FastifyRequest, @Param("bookId") book: string,
+    @Body() t: { version: number; passageId: string; revision: number }, @Res({ passthrough: true }) reply: FastifyReply) {
+    const { scope, binding } = await this.glassesVoice(req, book, t);
+    this.limit("voice-request:" + scope.user, 12);
+    reply.header("Cache-Control", "no-store");
+    return this.voice.request(scope, t, binding);
+  }
+  @Post("books/:bookId/voice/:id/glasses-start")
+  async startGlassesVoice(@Req() req: FastifyRequest, @Param("bookId") book: string, @Param("id") id: string,
+    @Body() t: { version: number; passageId: string; revision: number }) {
+    const { scope, binding, ctx } = await this.glassesVoice(req, book, t);
+    return this.voice.start(scope, t, uuid(id), ctx, binding);
   }
   @Post("books/:bookId/voice/:id/start")
   async startVoice(

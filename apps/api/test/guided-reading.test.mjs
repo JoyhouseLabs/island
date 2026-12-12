@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import pg from "pg";
 import { createApplication } from "../dist/app.js";
 import { migrateTestDatabase } from "../../../scripts/migrate-test-database.mjs";
@@ -122,6 +122,7 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
       {
         appId: "1".repeat(32),
         certificate: "2".repeat(32),
+        whipOrigin: "https://whip.example.test",
         llmUrl: "https://example.invalid/chat/completions",
         llmKey: "fixture-model-key",
         llmModel: "fixture",
@@ -197,6 +198,39 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
     assert.equal((await ok(call("GET", voice, phone))).status, "closing");
     failLeave = false;
     await service.sweep();
+    assert.equal((await ok(call("GET", voice, phone))).id, undefined);
+    const directTarget = { ...originalTarget, revision: 0 };
+    assert.equal((await call("POST", voice + "/glasses", phone, directTarget)).statusCode, 401);
+    const pairedAgain = await ok(call("POST", "/api/guided/devices"));
+    await ok(call("POST", base + "/pair", phone, { code: pairedAgain.code }));
+    const otherDevice = { authorization: "Bearer " + pairedAgain.token };
+    await ok(call("PUT", base + "/excerpt", phone, { ...originalTarget, text: "这一页选中的话" }));
+    const direct = await ok(call("POST", voice + "/glasses", glasses, directTarget));
+    assert.equal(direct.whip.uid, "reader");
+    assert.equal(direct.whip.baseURL, "https://whip.example.test");
+    const [header, payload, signature] = direct.whip.token.split(".");
+    assert.equal(signature, createHmac("sha256", "2".repeat(32)).update(header+"."+payload).digest("base64url"));
+    const claims = JSON.parse(Buffer.from(payload,"base64url"));
+    assert.equal(claims.streamID, direct.whip.channel);
+    assert.equal(claims.enableSubAuth,true);
+    assert.ok(claims.exp > Date.now()/1000 && claims.exp <= Date.now()/1000 + 300);
+    const startDirect = voice + "/" + direct.id + "/glasses-start";
+    assert.equal((await call("POST", startDirect, otherDevice, directTarget)).statusCode,409);
+    assert.equal((await call("POST", startDirect, glasses, {...directTarget, revision:1})).statusCode,409);
+    assert.equal((await call("POST", voice + "/" + direct.id + "/start", phone, originalTarget)).statusCode,409);
+    const result = await ok(call("POST", startDirect, glasses, directTarget));
+    assert.deepEqual(result,{id:direct.id,seconds:300});
+    assert.equal((await call("POST", startDirect, glasses, directTarget)).statusCode,409);
+    const directProps = JSON.parse(providerCalls.at(-1).init.body).properties;
+    assert.equal(directProps.channel, direct.whip.channel);
+    assert.equal(directProps.enable_string_uid, true);
+    assert.equal(directProps.agent_rtc_uid, "xiaomo");
+    assert.deepEqual(directProps.remote_rtc_uids, ["reader"]);
+    assert.ok(directProps.llm.system_messages[0].content.includes("这一页选中的话"));
+    const directState = await ok(call("GET", voice, phone));
+    assert.equal(directState.transport, "glasses");
+    assert.ok(!JSON.stringify(directState).includes(direct.whip.token));
+    await ok(call("DELETE", voice + "/" + direct.id, glasses));
     assert.equal((await ok(call("GET", voice, phone))).id, undefined);
     const expired = await reqVoice();
     await pool.query(
@@ -289,7 +323,15 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
       assert.equal(hud.pageCount,240);
       assert.equal(hud.passage.guide,"本页讲解");
       assert.equal(hud.passage.question,"本页问题？");
+      const atPage = {version:hud.version, passageId:hud.passage.id, revision:hud.revision};
+      const pageCall = await ok(call("POST", voice + "/glasses", glasses, atPage));
+      await ok(call("POST", voice + "/" + pageCall.id + "/glasses-start", glasses, atPage));
+      const pageProps = JSON.parse(providerCalls.at(-1).init.body).properties;
+      assert.ok(pageProps.llm.system_messages[0].content.includes("本页材料"));
+      assert.ok(!pageProps.llm.system_messages[0].content.includes("这一页选中的话"));
+      assert.equal(pageProps.llm.greeting_message, "本页问题？");
       await at(105);
+      assert.equal((await ok(call("GET", voice, phone))).id, undefined);
       assert.equal((await ok(call("GET", "/api/guided/device", glasses))).pagePrepared,false);
     } finally {
       await pool.query("DELETE FROM guided_pdf_pages WHERE pdf_sha=$1 AND page=104",[digest]);

@@ -13,9 +13,13 @@ console.log(
 );
 try {
   const cfg = loadAgora({ ...process.env, GUIDED_VOICE_ENABLED: "true" });
-  const ticket = new AgoraGateway(cfg).ticket(
-    "00000000-0000-4000-8000-000000000001",
-  );
+  const gateway = new AgoraGateway(cfg);
+  const id = "00000000-0000-4000-8000-000000000001";
+  const ticket = gateway.ticket(id);
+  if (gateway.glassesEnabled) {
+    gateway.glassesTicket(id);
+    console.log("眼镜双向 WHIP 地址与本地签名已检查，项目开通状态待联网验证。");
+  } else console.log("眼镜直连未配置 AGORA_WHIP_BASE_URL。");
   if (!ticket.token.startsWith("007"))
     throw Error("Unable to sign an RTC token");
   console.log(
@@ -23,7 +27,7 @@ try {
   );
 } catch (error) {
   const allowed =
-    /^(?:Missing AGORA_[A-Z_]+ for guided reading voice|Invalid Agora project credentials|Invalid AGORA_PIPELINE_ID|Invalid AGORA_TTS_JSON(?: vendor or params)?|AGORA_LLM_URL must be an HTTPS endpoint without credentials or query|Configure both AGORA_CUSTOMER_ID and AGORA_CUSTOMER_SECRET, or leave both unset)$/;
+    /^(?:Missing AGORA_[A-Z_]+ for guided reading voice|Invalid Agora project credentials|Invalid AGORA_PIPELINE_ID|AGORA_WHIP_BASE_URL must be an HTTPS origin|Invalid AGORA_TTS_JSON(?: vendor or params)?|AGORA_LLM_URL must be an HTTPS endpoint without credentials or query|Configure both AGORA_CUSTOMER_ID and AGORA_CUSTOMER_SECRET, or leave both unset)$/;
   console.error(
     allowed.test(error.message)
       ? error.message
