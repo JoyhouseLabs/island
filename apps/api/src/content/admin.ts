@@ -20,7 +20,7 @@ import { join, extname } from "node:path";
 import {
   lessonSchema,
   animalConfigSchema,
-  bookSchema,
+  bookDraftSchema,
   knowledgeCardSchema,
   placeSchema,
   type Lesson,
@@ -41,7 +41,7 @@ type ContentKind = "book" | "animal" | "place" | "card" | "lesson";
 const itemIdPattern = /^[a-z0-9-]{2,40}$/;
 const schemas = {
   lesson: lessonSchema,
-  book: bookSchema,
+  book: bookDraftSchema,
   animal: animalConfigSchema,
   place: placeSchema,
   card: knowledgeCardSchema,
@@ -224,6 +224,12 @@ export class AdminService {
       if (kind === "card") requireFeature("cards");
       if (kind === "animal") await checkAsset(this.db, parsed.data);
       if (kind === "card") await checkAsset(this.db, parsed.data);
+      // Only the editorial draft carries the private lesson plan.
+      let edition = parsed.data;
+      if ("readingDesign" in edition) {
+        const { readingDesign, ...readerBook } = edition;
+        edition = readerBook;
+      }
       const version = item.latest_version + 1;
       await c.query(
         "UPDATE content_items SET latest_version=$2, status='published', updated_at=now() WHERE id=$1",
@@ -231,7 +237,7 @@ export class AdminService {
       );
       await c.query(
         "INSERT INTO content_versions(item_id,version,definition) VALUES($1,$2,$3)",
-        [id, version, JSON.stringify(parsed.data)],
+        [id, version, JSON.stringify(edition)],
       );
       return { ok: true, version };
     });
@@ -254,7 +260,7 @@ export class AdminService {
     );
     if (!rows.length)
       throw new ApiError(404, "NO_BOOK", "先保存书稿，再上传编辑原稿。");
-    return { file: rows[0].sha256 ? rows[0] : null };
+    return { file: rows[0].sha256 ? rows[0] : null, voiceConfigured: !!this.auth.config.guidedVoice };
   }
   async saveBookSource(req: FastifyRequest, bookId: string) {
     await this.bookSourceInfo(req, bookId);

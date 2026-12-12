@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 type Source = { filename: string; bytes: number; sha256: string };
-type Result = { file: Source | null };
+type Result = { file: Source | null; voiceConfigured?: boolean };
 export function BookSourcePdf({
+  onVoiceConfig,
   bookId,
   page,
 }: {
+  onVoiceConfig: (enabled: boolean | undefined) => void;
   bookId: string;
   page: number;
 }) {
@@ -14,7 +16,7 @@ export function BookSourcePdf({
   const [file, choose] = useState<File>();
   const [busy, working] = useState(false);
   const [error, fail] = useState("");
-  const [inline, showInline] = useState(false);
+  const [inline, showInline] = useState(true);
   const [localUrl, setLocalUrl] = useState("");
   const [previewError, setPreviewError] = useState("");
   const fingerprint = stored?.sha256;
@@ -54,10 +56,14 @@ export function BookSourcePdf({
   useEffect(() => {
     let live = true;
     setStored(undefined);
+    onVoiceConfig(undefined);
     fail("");
     api<Result>(path)
       .then((r) => {
-        if (live) setStored(r.file);
+        if (live) {
+          setStored(r.file);
+          onVoiceConfig(r.voiceConfigured);
+        }
       })
       .catch((e) => {
         if (live) fail(e.message);
@@ -65,7 +71,7 @@ export function BookSourcePdf({
     return () => {
       live = false;
     };
-  }, [path, revision]);
+  }, [path, revision, onVoiceConfig]);
   async function remove() {
     if (!stored || busy) return;
     working(true);
@@ -141,12 +147,20 @@ export function BookSourcePdf({
               style={{
                 display: "block",
                 width: "100%",
-                height: "65vh",
+                height: "42vh",
                 border: "none",
               }}
             />
           )}
         </div>
+      )}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button type="button" onClick={() => reload((n) => n + 1)}>
+            重新查看原稿状态
+          </button>
+        </p>
       )}
       <details>
         <summary>维护编辑原稿</summary>
@@ -190,14 +204,6 @@ export function BookSourcePdf({
           >
             {busy ? "正在保存…" : stored ? "确认替换编辑原稿" : "保存编辑原稿"}
           </button>
-        )}
-        {error && (
-          <p role="alert">
-            {error}{" "}
-            <button type="button" onClick={() => reload((n) => n + 1)}>
-              重新查看原稿状态
-            </button>
-          </p>
         )}
       </details>
     </section>
