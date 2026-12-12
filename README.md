@@ -6,11 +6,11 @@
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
-当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261212-shutong-v1`**，管理台为 **`20261212-reading-dictation-v1`**，两个 API 为 **`20261212-shutong-v1`**。[眼镜口述与手机私人笔记](docs/120-reading-dictation-release.md) · [原书入口与摘选](docs/119-reader-source-release.md) · [安卓整书阅读与手机共读布局](docs/118-mobile-full-book-reading.md) · [手机精读目录上线](docs/117-mobile-reading-directory-release.md) · 后台可对照《纳瓦尔宝典》原稿，维护全书 59 段编排说明并试玩眼镜导读。[精读工作台上线与验证](docs/114-reading-workbench-production-release.md) · [全书上线与验证](docs/112-naval-full-production-release.md) · [前一版精读与 PDF 阅读修复](docs/110-guided-reading-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
+当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261212-glasses-voice-v1`**，管理台为 **`20261212-reading-dictation-v1`**，两个 API 为 **`20261212-glasses-voice-v1`**。[眼镜直连语音发布与验证](docs/130-glasses-voice-release.md) · [眼镜口述与手机私人笔记](docs/120-reading-dictation-release.md) · [原书入口与摘选](docs/119-reader-source-release.md) · [安卓整书阅读与手机共读布局](docs/118-mobile-full-book-reading.md) · [手机精读目录上线](docs/117-mobile-reading-directory-release.md) · 后台可对照《纳瓦尔宝典》原稿，维护全书 59 段编排说明并试玩眼镜导读。[精读工作台上线与验证](docs/114-reading-workbench-production-release.md) · [全书上线与验证](docs/112-naval-full-production-release.md) · [前一版精读与 PDF 阅读修复](docs/110-guided-reading-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
 
 精读语音支持声网 AI Studio 已发布的智能体，服务端按当前段落发起对话。安卓 0.3 在通话页显示当前段落，可选择蓝牙眼镜或手机后开始，结束后可回到本段写感想。[小墨的声网配置和验证](docs/122-agora-studio-reading.md)
 
-眼镜直连语音已在开发分支接入。首次用手机选书配对，之后点眼镜上的「在眼镜上和小墨聊」即可用眼镜收音和播放。「工具」里的「用安卓通话」保留手机接听。服务端按 PDF 版本和当前页取原文，并带入本次选句。眼镜直连需要为该声网项目配置已开通的双向 WHIP 网关。[配置与真机验证范围](docs/122-agora-studio-reading.md#眼镜直连语音)
+眼镜直连语音已在生产启用。首次用手机选书配对，之后点眼镜上的「在眼镜上和小墨聊」即可用眼镜收音和播放。「工具」里的「用安卓通话」保留手机接听。服务端按 PDF 版本和当前页取原文，并带入本次选句。眼镜直连需要为该声网项目配置已开通的双向 WHIP 网关。[配置与真机验证范围](docs/122-agora-studio-reading.md#眼镜直连语音)
 
 小墨书童安卓 0.6 和网页版在读书时共用一行导航，展示返回、书名、本书笔记和眼镜设置。书架和登录页保留各自的导航。安卓读书页以原书、目录和私人笔记为主，手机与眼镜均可翻原书。眼镜优先显示该页预先准备的解释和问题；上下屏只切换当前页内容，其他页沿用已有段落导读。阅读中的麦克风位于右下角，点击后选择通话设备。[阅读工具入口](docs/123-reader-tools.md) · [单行导航发布与真机验证](docs/126-book-navigation.md) · [安卓原书阅读页](docs/127-android-original-reading.md) · [页码同步](docs/128-guided-page-sync.md) · [小墨书童首批十页与眼镜翻屏](docs/129-xiaomo-shutong.md)
 
