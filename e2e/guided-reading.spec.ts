@@ -569,3 +569,44 @@ test.describe("安卓语音入口", () => {
     await expect(native).toHaveAttribute("href", /passage=second/);
   });
 });
+
+test("主岛游戏窗口把可恢复的向导视野发送给已配对眼镜", async ({ page }) => {
+  test.slow();
+  const headers = { origin: game };
+  const login = await page.request.post(game + "/api/auth/development", {
+    headers,
+    data: { name: "view-" + randomUUID().slice(0, 8) },
+  });
+  expect(login.status()).toBe(201);
+  const created = await page.request.post(game + "/api/worlds", {
+    headers,
+    data: { name: "向导浏览器测试", seed: 180 },
+  });
+  expect(created.status()).toBe(201);
+  const world = await created.json();
+  const pair = await (
+    await page.request.post(game + "/api/guided/devices", { headers, data: {} })
+  ).json();
+  const read = async () =>
+    (
+      await page.request.get(game + "/api/guided/island/device", {
+        headers: { authorization: "Bearer " + pair.token },
+      })
+    ).json();
+  await page.goto("/island?world=" + world.id);
+  await page.getByRole("button", { name: "岛上向导", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "岛上向导" });
+  await panel.getByLabel("向导配对码").fill(pair.code);
+  await panel.getByRole("button", { name: "配对并跟随" }).click();
+  await expect(panel.getByText("眼镜正在跟随这个游戏窗口。")).toBeVisible();
+  await expect
+    .poll(async () => (await read()).observation?.view.area, { timeout: 45000 })
+    .toBeTruthy();
+  expect((await read()).world).toBe(world.id);
+  await panel.getByRole("button", { name: "停止跟随" }).click();
+  await expect.poll(async () => (await read()).observation).toBeNull();
+  await panel.getByRole("button", { name: "已配对，跟随此窗口" }).click();
+  await expect
+    .poll(async () => (await read()).observation?.view.area, { timeout: 45000 })
+    .toBeTruthy();
+});
