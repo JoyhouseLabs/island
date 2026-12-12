@@ -664,9 +664,180 @@ test("stars come from tasks alone: however many right answers, five stars is the
   assert.equal(flooded.json().error.code, "STUDY_BUSY");
 });
 
+/* ------------------------------ a course, from the first line ------------------------------ */
+
+const courseRequest = { animalId: "island-course-fox", species: "fox", intent: "course" };
+const courseRow = (id) =>
+  pool.query("SELECT step FROM study_courses WHERE user_id=$1 AND course='qianziwen'", [id]).then((r) => r.rows[0]?.step ?? null);
+/** The right option of an offer, worked out from the stored question. */
+async function keyOfOffer(offerId) {
+  const contracts = await import("../../../open/packages/contracts/dist/index.js");
+  const row = (await pool.query("SELECT item, theme_id FROM study_offers WHERE id=$1", [offerId])).rows[0];
+  return { key: contracts.studyPresent(row.item, () => 0).key, item: row.item, theme: row.theme_id };
+}
+/** A reader who has already got `step` steps in, as the server records it:
+ *  the course row, the counts, and the stars of every task those steps earned. */
+async function readerAt(label, step) {
+  const me = await signedIn(label);
+  const { starterTasks } = await import("../../../open/packages/world-core/dist/index.js");
+  const counts = { "study.course:qianziwen": step, "study.correct": step };
+  const earned = starterTasks.filter(
+    (t) => (t.goal.event === "study.correct" || t.goal.event === "study.course") && t.goal.count <= step,
+  );
+  await pool.query("INSERT INTO study_courses(user_id,course,step) VALUES($1,'qianziwen',$2)", [me.id, step]);
+  await pool.query(
+    "INSERT INTO growth_journals(user_id,stars,counts,done,deeds) VALUES($1,$2,$3::jsonb,$4::jsonb,'[]')",
+    [
+      me.id,
+      earned.reduce((n, t) => n + t.stars, 0),
+      JSON.stringify(counts),
+      JSON.stringify(Object.fromEntries(earned.map((t) => [t.id, true]))),
+    ],
+  );
+  return { ...me, stars: earned.reduce((n, t) => n + t.stars, 0) };
+}
+
+test("a course starts at the first line, goes on one line at a time, and only forward", async () => {
+  const me = await signedIn("stu_course");
+  const contracts = await import("../../../open/packages/contracts/dist/index.js");
+  const phrases = contracts.classicTexts.qianziwen;
+  assert.deepEqual(ok(await call("GET", "/study/courses", undefined, me.cookie)).courses, [
+    { course: "qianziwen", title: "千字文", step: 0, total: phrases.length - 1, marks: [] },
+  ]);
+  // The first question asks what follows the first phrase, and carries no answer.
+  const first = ok(await offer(me.cookie, courseRequest));
+  assert.equal(first.question.given, phrases[0]);
+  assert.equal(first.course.step, 0);
+  assert.equal(first.greeting, "我们从头读起。");
+  assert.ok(first.question.options.includes(phrases[1]));
+  assert.equal(JSON.stringify(first).includes("answer"), false, "the offer says nothing of the answer");
+  // A wrong answer leaves the reader where they were, and says so.
+  const wrongChoice = first.question.options.find((o) => o !== phrases[1]);
+  const missed = ok(await answer(me.cookie, first.offerId, wrongChoice));
+  assert.equal(missed.correct, false);
+  assert.equal(missed.course, undefined);
+  assert.equal(await courseRow(me.id), null);
+  // The next question for the course is the same step, asked at once.
+  const again = ok(await offer(me.cookie, courseRequest));
+  assert.equal(again.question.given, phrases[0]);
+  const right = ok(await answer(me.cookie, again.offerId, phrases[1]));
+  assert.equal(right.correct, true);
+  assert.deepEqual(right.course, { course: "qianziwen", title: "千字文", step: 1, total: phrases.length - 1, marks: [] });
+  assert.equal(await courseRow(me.id), 1);
+  // And now the second line is asked, with the first as its given line.
+  const second = ok(await offer(me.cookie, courseRequest));
+  assert.equal(second.question.given, phrases[1]);
+  assert.equal(second.course.step, 1);
+  assert.equal(second.greeting, "我们接着往下读。");
+  const j = await journal(me.id);
+  assert.equal(j.counts["study.course:qianziwen"], 1);
+  assert.equal(j.counts["study.correct"], 1, "a right answer is counted once, as any other");
+  // Reading is progress, not a bank for stars: one step earns the first lesson star and no more.
+  assert.equal(j.stars, 1);
+  assert.deepEqual(ok(await call("GET", "/study/courses", undefined, me.cookie)).courses[0].step, 1);
+  // Asking for a course question is not held back by the cooldown, but a pat is.
+  assert.equal(ok(await offer(me.cookie, { animalId: courseRequest.animalId, species: "fox" })), null);
+});
+
+test("two questions for the same step move the course on once", async () => {
+  const me = await signedIn("stu_c_twice");
+  const a = ok(await offer(me.cookie, courseRequest));
+  const b = ok(await offer(me.cookie, { ...courseRequest, animalId: "island-course-other" }));
+  assert.notEqual(a.offerId, b.offerId);
+  const ra = ok(await answer(me.cookie, a.offerId, (await keyOfOffer(a.offerId)).key));
+  const rb = ok(await answer(me.cookie, b.offerId, (await keyOfOffer(b.offerId)).key));
+  assert.equal(ra.correct, true);
+  assert.equal(rb.correct, true, "the answer is right, and said to be");
+  assert.equal(ra.course.step, 1);
+  assert.equal(rb.course, undefined, "but the step was already passed");
+  assert.equal(await courseRow(me.id), 1);
+  const j = await journal(me.id);
+  assert.equal(j.counts["study.course:qianziwen"], 1);
+  assert.equal(j.counts["study.correct"], 1, "and it is not counted a second time");
+});
+
+test("a question from the themes never moves a course", async () => {
+  const me = await signedIn("stu_c_theme");
+  const found = await collect(me.cookie, (f) => f.some((o) => o.question.kind === "recite"));
+  const recite = found.find((o) => o.question.kind === "recite");
+  assert.ok(recite, "a recite question came from the themes");
+  assert.equal(recite.course, undefined);
+  const result = ok(await answer(me.cookie, recite.offerId, (await keyOfOffer(recite.offerId)).key));
+  assert.equal(result.correct, true);
+  assert.equal(result.course, undefined);
+  assert.equal(await courseRow(me.id), null);
+  assert.equal((await journal(me.id)).counts["study.course:qianziwen"], undefined);
+});
+
+test("the course's stars come at its marks, and its last mark is its last line", async () => {
+  const contracts = await import("../../../open/packages/contracts/dist/index.js");
+  const last = contracts.courseLength("qianziwen");
+  const marks = [
+    { from: 49, id: "qianziwen-50", stars: 2 },
+    { from: 124, id: "qianziwen-125", stars: 3 },
+    { from: last - 1, id: "qianziwen-end", stars: 5 },
+  ];
+  for (const mark of marks) {
+    const me = await readerAt(`stu_mark_${mark.from}`, mark.from);
+    const o = ok(await offer(me.cookie, courseRequest));
+    assert.equal(o.course.step, mark.from);
+    const r = ok(await answer(me.cookie, o.offerId, (await keyOfOffer(o.offerId)).key));
+    assert.equal(r.course.step, mark.from + 1);
+    assert.deepEqual(r.completed.map((t) => t.id), [mark.id], `at step ${mark.from + 1}`);
+    assert.equal(r.completed[0].stars, mark.stars);
+    const j = await journal(me.id);
+    assert.equal(j.done[mark.id], true);
+    assert.equal(j.stars, me.stars + mark.stars, "only this mark's stars were paid on top");
+  }
+});
+
+test("a finished course says so, and asks nothing more", async () => {
+  const contracts = await import("../../../open/packages/contracts/dist/index.js");
+  const me = await readerAt("stu_c_done", contracts.courseLength("qianziwen"));
+  assert.deepEqual(ok(await offer(me.cookie, courseRequest)), { reason: "finished" });
+  const rows = await pool.query("SELECT count(*)::int AS n FROM study_offers WHERE user_id=$1", [me.id]);
+  assert.equal(rows.rows[0].n, 0, "no question was made for it");
+  const progress = ok(await call("GET", "/study/courses", undefined, me.cookie)).courses[0];
+  assert.deepEqual([progress.step, progress.total], [progress.total, progress.total]);
+  assert.equal(progress.marks.length, 3);
+  // Questions from the themes still come, for a pat or a request to practise.
+  assert.ok(ok(await offer(me.cookie, { animalId: "island-after", species: "fox", intent: "practice" })));
+});
+
+test("the course is the owner's own: visitors and guests have none", async () => {
+  const owner = await signedIn("stu_c_host");
+  const world = ok(await call("POST", "/worlds", { seed: 778, name: "读书参观" }, owner.cookie), 201);
+  const visitor = await signedIn("stu_c_visitor");
+  assert.equal(ok(await offer(visitor.cookie, courseRequest, world.id)), null);
+  assert.equal(await courseRow(visitor.id), null);
+  const guest = cookieOf(await call("POST", "/auth/guest", { name: "小石头" }, ""));
+  assert.equal((await offer(guest, courseRequest)).statusCode, 403);
+  assert.equal((await call("GET", "/study/courses", undefined, guest)).statusCode, 403);
+  assert.equal((await call("GET", "/study/courses", undefined, "")).statusCode, 401);
+  // Unknown intents are not made up as courses.
+  assert.equal((await offer(owner.cookie, { ...courseRequest, intent: "everything" })).statusCode, 400);
+});
+
+test("the browser cannot import or forge course progress", async () => {
+  const me = await signedIn("stu_c_import");
+  const importOf = (state) =>
+    call("POST", "/inventory/import", state, me.cookie);
+  const empty = { stars: 0, counts: {}, done: {}, deeds: [], owned: {}, collected: {} };
+  for (const state of [
+    { ...empty, counts: { "study.course:qianziwen": 249 } },
+    { ...empty, done: { "qianziwen-end": true } },
+  ]) {
+    const refused = await importOf(state);
+    assert.equal(refused.statusCode, 403, refused.body);
+    assert.equal(refused.json().error.code, "EVENT_NOT_YOURS");
+  }
+  assert.equal(await courseRow(me.id), null);
+  assert.equal(await journal(me.id), null);
+});
+
 test("the browser may not report a study deed itself", async () => {
   const me = await signedIn("stu_forged");
-  for (const type of ["study.correct", "study.anything"]) {
+  for (const type of ["study.correct", "study.course", "study.anything"]) {
     const forged = await call(
       "POST",
       "/inventory/act",

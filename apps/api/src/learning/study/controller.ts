@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Inject,
   Post,
@@ -37,5 +38,10 @@ export class StudyController {
   @HttpCode(200)
   answer(@Req() req: FastifyRequest, @Body() body: unknown) {
     return this.study.answer(req, body);
+  }
+  /** How far the signed-in reader has got through the courses. */
+  @Get("courses")
+  courses(@Req() req: FastifyRequest) {
+    return this.study.courses(req);
   }
 }
