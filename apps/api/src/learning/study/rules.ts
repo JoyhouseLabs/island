@@ -10,6 +10,8 @@ import {
   arithmeticResult,
   classicHasEvenLines,
   classicTexts,
+  courseItem,
+  courseStep,
   recitePhrases,
   shapeNameIds,
   shapeNames,
@@ -17,8 +19,10 @@ import {
   studyItemSchema,
   studyIssues,
   STUDY_RULES,
+  type CourseStep,
   type ShapeFigure,
   type StudyAnswer,
+  type StudyCourseId,
   type StudyItem,
   type StudyKind,
   type StudyLevel,
@@ -102,6 +106,12 @@ export function studyRefusal(raw: unknown): string | null {
 /** Whether a pack may be asked of a given animal. */
 export function packAsksTo(pack: StudyPack, species: string): boolean {
   return pack.species.length === 0 || pack.species.includes(species);
+}
+
+/** A course step as the recite question the island already knows how to ask. */
+export function courseQuestion(source: StudyCourseId, index: number): StudyItem | null {
+  const step: CourseStep | null = courseStep(source, index);
+  return step ? courseItem(step) : null;
 }
 
 /** A question the animal may ask now. `asked` is every question this

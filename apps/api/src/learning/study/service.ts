@@ -20,9 +20,13 @@ import {
   studyOfferSchema,
   studyResultSchema,
   studySubmitSchema,
+  studyCourseIds,
+  courseProgress,
   STUDY_RULES,
   arithmeticResult,
   type StudyAnswer,
+  type StudyCourseId,
+  type StudyCourseProgress,
   type StudyItem,
   type StudyOffer,
   type StudyResult,
@@ -37,7 +41,9 @@ import { InventoryService } from "../../content/inventory.js";
 import { SlidingWindow } from "../../core/llm.js";
 import {
   chooseQuestion,
+  courseQuestion,
   studyGreeting,
+  studyItemKey,
   studyIsCorrect,
   studyRemark,
   studyRefusal,
@@ -51,8 +57,11 @@ const OFFER_LIMIT = { count: 20, windowMs: 60_000 };
 const ANSWER_LIMIT = { count: 20, windowMs: 60_000 };
 /** How far back the cooldown and the no-repeat rule look. */
 const LOOKBACK_MS = Math.max(STUDY_RULES.cooldownMs, STUDY_RULES.repeatMs);
-/** The journal's event for a right answer; the study tasks are made of it. */
+/** The journal's events for a right answer. `study.correct` counts every one;
+ *  `study.course` counts the phrases of one course read in order, and the
+ *  course tasks are made of it. */
 const CORRECT_EVENT = "study.correct";
+const COURSE_EVENT = "study.course";
 const studyTasks = starterTasks.filter((t) => t.goal.event === CORRECT_EVENT);
 
 type PackRow = { id: string; definition: unknown };
@@ -110,6 +119,19 @@ export class StudyService {
     return user;
   }
 
+  /** How far this person has read one course, counting from none. */
+  private async courseStepOf(
+    user: string,
+    course: StudyCourseId,
+    c: { query: (text: string, values: unknown[]) => Promise<{ rows: { step?: number }[] }> } = this.db.pool,
+  ): Promise<number> {
+    const { rows } = await c.query(
+      "SELECT step FROM study_courses WHERE user_id=$1 AND course=$2",
+      [user, course],
+    );
+    return rows[0]?.step ?? 0;
+  }
+
   /** A question for the child who just patted an animal, or null when none
    *  comes of the pat. Asked for (`intent: "practice"`), it is a question
    *  at once — the cooldown is for pats — or why none came. */
@@ -153,13 +175,21 @@ export class StudyService {
       // only came to pat it. A child who asks for a question — from the
       // details card, or with "继续学习" under the last answer — is asked at
       // once, whatever this animal asked a moment ago.
-      if (intent !== "practice" && recent.some((offer) => offer.in_cooldown)) return null;
+      if (!intent && recent.some((offer) => offer.in_cooldown)) return null;
       const { rows } = await c.query(
         `SELECT t.id, v.definition FROM study_themes t
          JOIN study_versions v ON v.theme_id=t.id AND v.version=t.latest_version
          WHERE t.status='published'`,
       );
-      const chosen = chooseQuestion(packsFrom(rows as PackRow[]), species, recent.map((offer) => offer.item));
+      const courseId: StudyCourseId = "qianziwen";
+      const step = intent === "course" ? await this.courseStepOf(user.id, courseId, c) : null;
+      const fromCourse = step === null ? null : courseQuestion(courseId, step);
+      // Read to the end: there is no next step to ask, and a question from
+      // the themes would not be what was asked for.
+      if (intent === "course" && !fromCourse) return { reason: "finished" };
+      const chosen = fromCourse
+        ? { pack: { id: `course-${courseId}` }, item: fromCourse }
+        : chooseQuestion(packsFrom(rows as PackRow[]), species, recent.map((offer) => offer.item));
       if (!chosen) return intent === "practice" ? { reason: "empty" } : null;
       const presented = studyPresent(chosen.item);
       const offerId = randomUUID();
@@ -178,11 +208,20 @@ export class StudyService {
       );
       return studyOfferSchema.parse({
         offerId,
-        greeting: studyGreeting(),
+        greeting: fromCourse ? (step ? "我们接着往下读。" : "我们从头读起。") : studyGreeting(),
         question: presented.shown,
         expiresAt: inserted[0]!.created_at.getTime() + STUDY_RULES.expiresS * 1000,
+        ...(step !== null ? { course: courseProgress(courseId, step) } : {}),
       });
     });
+  }
+
+  /** How far the signed-in reader has got through every course. */
+  async courses(req: FastifyRequest): Promise<{ courses: StudyCourseProgress[] }> {
+    const user = await this.asker(req);
+    const courses: StudyCourseProgress[] = [];
+    for (const course of studyCourseIds) courses.push(courseProgress(course, await this.courseStepOf(user.id, course)));
+    return { courses };
   }
 
   /** Judges one answer and records it. A right answer is written to the
@@ -206,6 +245,7 @@ export class StudyService {
         // Read under the journal's lock a moment ago, in `judge`.
         nextStar: judged.nextStar,
       },
+      ...(judged.course ? { course: judged.course } : {}),
     });
   }
 
@@ -223,13 +263,13 @@ export class StudyService {
       await this.inventory.lockJournal(c, user);
       const row = (
         await c.query(
-          `SELECT id, item, options, answered_at,
+          `SELECT id, item, options, answered_at, theme_id,
                   created_at + $3 * interval '1 second' < statement_timestamp() AS expired
            FROM study_offers WHERE id=$1 AND user_id=$2 FOR UPDATE`,
           [uuid(offerId), user, STUDY_RULES.expiresS],
         )
       ).rows[0] as
-        | { id: string; item: StudyItem; options: StudyAnswer[]; expired: boolean; answered_at: Date | null }
+        | { id: string; item: StudyItem; options: StudyAnswer[]; expired: boolean; answered_at: Date | null; theme_id: string }
         | undefined;
       if (!row) throw new ApiError(404, "STUDY_NO_QUESTION", "这道题已经不在了。");
       if (row.answered_at)
@@ -248,9 +288,15 @@ export class StudyService {
       // database's clock that says whether it has gone.
       const offered = row.options.some((o) => studyIsCorrect(o, answer));
       const correct = !row.expired && offered && studyIsCorrect(key, answer);
-      const completed = correct
-        ? await this.inventory.recordEventIn(c, user, { type: CORRECT_EVENT })
-        : [];
+      const completed: TaskDef[] = [];
+      // A step of a course moves the course on, once: a second question for a
+      // step the course has already passed (two asked before either was
+      // answered) is still right, but earns nothing more.
+      const courseId = studyCourseIds.find((id) => row.theme_id === `course-${id}`);
+      const course = correct && courseId ? await this.advanceCourse(c, user, courseId, item) : null;
+      if (correct && (!courseId || course))
+        completed.push(...(await this.inventory.recordEventIn(c, user, { type: CORRECT_EVENT })));
+      if (course) completed.push(...course.completed);
       await c.query(
         `UPDATE study_offers
          SET answered_at=now(), chosen=$2::jsonb, correct=$3, completed=$4::jsonb
@@ -283,8 +329,32 @@ export class StudyService {
             stars: next.stars,
           }
         : null;
-      return { offerId: row.id, item: row.item, key, correct, completed, nextStar };
+      return { offerId: row.id, item: row.item, key, correct, completed, nextStar, course: course?.progress ?? null };
     });
+  }
+
+  /** Moves a course on by one when this question was its current step, and
+   *  records the step. The course only ever goes forward, and only one step
+   *  at a time: a question for a step it has already passed changes nothing. */
+  private async advanceCourse(
+    c: import("@island/database").PoolClient,
+    user: string,
+    course: StudyCourseId,
+    item: StudyItem,
+  ): Promise<{ progress: StudyCourseProgress; completed: TaskDef[] } | null> {
+    const reached = await this.courseStepOf(user, course, c);
+    const current = courseQuestion(course, reached);
+    // By what is asked and answered, not by the stored text: the database
+    // keeps a question's fields in its own order.
+    if (!current || studyItemKey(current) !== studyItemKey(item)) return null;
+    const step = reached + 1;
+    await c.query(
+      `INSERT INTO study_courses(user_id, course, step) VALUES($1,$2,$3)
+       ON CONFLICT (user_id, course) DO UPDATE SET step=$3`,
+      [user, course, step],
+    );
+    const completed = await this.inventory.recordEventIn(c, user, { type: COURSE_EVENT, detail: course });
+    return { progress: courseProgress(course, step), completed };
   }
 
   /** The account's answers so far: counted from the record of questions. */
