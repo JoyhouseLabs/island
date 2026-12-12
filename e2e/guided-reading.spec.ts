@@ -1,3 +1,4 @@
+import { pickCreationGround } from "./creation-helpers";
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -762,4 +763,115 @@ test("主岛游戏窗口把可恢复的向导视野发送给已配对眼镜", as
   await guide.click();
   await expect(panel.getByRole("button", { name: "已配对，跟随此窗口" })).toBeVisible();
   await copy.close();
+});
+
+test("迎客灯旅程跟随、刷新、保存及真实家园摆放", async ({ page }) => {
+  test.slow();
+  const headers = { origin: game };
+  const login = await page.request.post(game + "/api/auth/development", {
+    headers,
+    data: { name: "view-" + randomUUID().slice(0, 8) },
+  });
+  expect(login.status()).toBe(201);
+  const created = await page.request.post(game + "/api/worlds", {
+    headers,
+    data: { name: "向导浏览器测试", seed: 180 },
+  });
+  expect(created.status()).toBe(201);
+  const world = await created.json();
+  const pair = await (
+    await page.request.post(game + "/api/guided/devices", { headers, data: {} })
+  ).json();
+  const read = async () =>
+    (
+      await page.request.get(game + "/api/guided/island/device", {
+        headers: { authorization: "Bearer " + pair.token },
+      })
+    ).json();
+  await page.goto("/island?world=" + world.id);
+  await page.getByRole("button", { name: "岛上向导", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "岛上向导" });
+  await panel.getByLabel("向导配对码").fill(pair.code);
+  await panel.getByRole("button", { name: "配对并跟随" }).click();
+  await expect(panel.getByText("眼镜正在跟随这个游戏窗口。")).toBeVisible();
+  await expect
+    .poll(async () => (await read()).observation?.view.area, { timeout: 45000 })
+    .toBeTruthy();
+  expect((await read()).world).toBe(world.id);
+  await panel.getByRole("button", { name: "关闭" }).click();
+  const press = async (name: RegExp) =>
+    page.getByRole("button", { name }).click();
+  const shot = async (label: string) => {
+    if (process.env.LAMP_SHOTS)
+      await page.screenshot({ path: ".local/lamp/" + label + ".png" });
+  };
+  const view = async () => (await read()).observation?.view;
+  await shot("entry");
+  await press(/给远方的朋友留一盏灯/);
+  await expect(page).toHaveURL(/journey\/lamp/);
+  await expect.poll(async () => (await view())?.spot).toBe("小狐狸的来信");
+  await shot("intro");
+  await press(/给我提示/);
+  await expect.poll(async () => (await view())?.hint).toContain("从很远的地方来");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "给我提示" })).toBeVisible();
+  await press(/去林间书屋/);
+  await press(/人不知而不愠/);
+  await expect(page.getByText("去做一盏灯")).toHaveCount(0);
+  await press(/有朋自远方来/);
+  await expect
+    .poll(async () => (await view())?.reading)
+    .toEqual({ book: "lunyu-xueer", page: 1 });
+  await shot("page");
+  await press(/去做一盏灯/);
+  await press(/薄荷青/);
+  await press(/看看夜晚/);
+  await page.reload();
+  await expect.poll(async () => (await view())?.spot).toContain("薄荷青");
+  await shot("night2");
+  await press(/带回主岛/);
+  await shot("map2");
+  await press(/家门口/);
+  await press(/换到小狐狸/);
+  await expect.poll(async () => (await view())?.hint).toContain("树挡住");
+  await press(/再试试右边路口/);
+  await expect.poll(async () => (await view())?.hint).toContain("右边能看到");
+  await shot("fork2");
+  await press(/放在家门口/);
+  await expect(page.getByText(/门前亮了/)).toBeVisible();
+  await press(/放在右边路口/);
+  await expect.poll(async () => (await view())?.spot).toContain("到家");
+  const items = async () =>
+    (await (await page.request.get("/api/creations")).json()).items;
+  expect(await items()).toHaveLength(0);
+  await shot("finish2");
+  // Simulate a response lost after the database committed the creation.
+  let sent = false;
+  await page.route("**/api/creations", async (route) => {
+    if (sent || route.request().method() !== "POST") return route.continue();
+    sent = true;
+    const response = await route.fetch();
+    expect(response.ok()).toBeTruthy();
+    return route.abort();
+  });
+  await press(/保存迎客灯/);
+  await expect(page.getByRole("alert")).toContainText("保存未确认");
+  await page.reload();
+  await press(/保存迎客灯/);
+  await expect(page.getByRole("region", { name: "摆放造物" })).toContainText(
+    "薄荷青迎客灯",
+  );
+  await expect.poll(async () => (await view())?.spot).toBe("摆放小灯");
+  expect(await items()).toHaveLength(1);
+  const saved = async () =>
+    (await (await page.request.get("/api/worlds")).json()).find(
+      (w: { id: string }) => w.id === world.id,
+    )?.snapshot.creations ?? [];
+  expect(await saved()).toHaveLength(0);
+  await pickCreationGround(page);
+  await press(/确认摆放造物/);
+  await expect.poll(async () => (await saved()).length).toBe(1);
+  expect((await saved())[0].blueprint.parts.at(-1).light.color).toEqual(
+    "#87f5cc",
+  );
 });
