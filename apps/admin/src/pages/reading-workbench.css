@@ -1,0 +1,151 @@
+.content:has(.reading-workbench) {
+  max-width: 1650px;
+}
+.book-panels {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+.book-panels [aria-pressed="true"],
+.passage-tree [aria-current] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+.reading-workbench {
+  display: grid;
+  grid-template-columns: minmax(165px, 0.8fr) minmax(270px, 1.85fr) minmax(
+      215px,
+      1fr
+    );
+  gap: 1rem;
+  align-items: start;
+}
+.reading-workbench > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reading-workbench h2 {
+  margin: 0 0 0.65rem;
+  font-size: 1.15rem;
+}
+.reading-workbench small {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.passage-nav,
+.passage-preview,
+.passage-content > section {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 1rem;
+}
+.passage-tree {
+  max-height: 62vh;
+  overflow: auto;
+  margin: 0.75rem 0;
+}
+.passage-tree summary {
+  padding: 0.35rem 0;
+}
+.passage-tree strong {
+  display: block;
+  margin: 0.7rem 0 0.25rem;
+  font-size: 0.86rem;
+}
+.passage-tree button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.45rem;
+  margin: 0.2rem 0;
+}
+.passage-tree button small {
+  display: block;
+}
+.passage-content fieldset {
+  min-width: 0;
+  margin: 0.8rem 0;
+}
+.passage-content .form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+.passage-content .form-grid label:has(textarea) {
+  grid-column: 1 / -1;
+}
+.passage-content input,
+.passage-nav input,
+.passage-preview textarea {
+  width: 100%;
+  min-width: 0;
+}
+.glasses-screen {
+  background: #0c1611;
+  color: #8cffb4;
+  border-radius: var(--radius);
+  padding: 1rem;
+  margin: 0.65rem 0;
+  font-size: 1.05rem;
+}
+.glasses-screen h3 {
+  color: inherit;
+  margin: 0.5rem 0;
+}
+.glasses-screen p {
+  white-space: pre-wrap;
+}
+.glasses-screen label,
+.glasses-screen small {
+  color: inherit;
+}
+.glasses-screen button {
+  margin: 0.2rem;
+}
+.passage-preview details {
+  margin-top: 1rem;
+}
+@media (max-width: 1050px) {
+  .reading-workbench {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+  .passage-nav {
+    grid-column: 1 / -1;
+  }
+  .passage-tree {
+    max-height: 24vh;
+  }
+}
+@media (max-width: 700px) {
+  .reading-workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .passage-preview {
+    grid-row: 2;
+  }
+}
+
+.reading-focus {
+  padding: 0.35rem 0.15rem 1rem;
+}
+.reading-focus small {
+  color: var(--muted);
+}
+.reading-focus h2 {
+  margin: 0.25rem 0;
+}
+.reading-focus p {
+  margin: 0.35rem 0;
+}
+#reading-design {
+  scroll-margin-top: 7rem;
+}
+@media (min-width: 1051px) and (min-height: 650px) {
+  .passage-nav,
+  .passage-preview {
+    position: sticky;
+    top: 6rem;
+    max-height: calc(100vh - 7rem);
+    overflow: auto;
+  }
+}

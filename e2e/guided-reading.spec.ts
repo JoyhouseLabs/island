@@ -122,9 +122,25 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await desk.goto(admin + "/books/" + id);
     await desk.getByRole("button", { name: "移除段落" }).last().click();
     await desk.getByRole("button", { name: "撤销移除" }).click();
-    await desk.getByLabel("预览眼镜内容").check();
+    const hud = desk.getByRole("complementary", { name: "眼镜预览" });
+    await hud.getByRole("button", { name: "从本段开始试玩" }).click();
+    await hud.getByRole("button", { name: "模拟口述" }).click();
+    await hud.getByLabel("模拟口述内容").fill("试玩记录仅留在这次预览");
+    await hud.getByRole("button", { name: "核对笔记" }).click();
     await expect(
-      desk.getByText("你看到了什么？", { exact: true }),
+      hud.getByRole("region", { name: "试玩笔记" }),
+    ).not.toContainText("试玩记录仅留在这次预览");
+    await hud.getByRole("button", { name: "确认保存" }).click();
+    await expect(hud.getByRole("region", { name: "试玩笔记" })).toContainText(
+      "试玩记录仅留在这次预览",
+    );
+    await hud.getByRole("button", { name: "下一段", exact: true }).click();
+    await expect(desk.getByLabel("PDF 起始页")).toHaveValue("2");
+    await hud.getByRole("button", { name: "上一段", exact: true }).click();
+    await hud.getByRole("button", { name: "结束试玩" }).click();
+    await expect(hud.getByText("试玩记录仅留在这次预览")).toHaveCount(0);
+    await expect(
+      hud.getByText("你看到了什么？", { exact: true }),
     ).toBeVisible();
     await desk.getByRole("button", { name: "保存并发布新版" }).click();
     await expect
@@ -260,6 +276,7 @@ test("后台维护整本书，核对私有原稿，保存后发布指定段落",
       (b: { id: string }) => b.id === "naval-reading",
     ).definition;
     expect(original.passages).toHaveLength(59);
+    expect(Object.keys(original.readingDesign)).toHaveLength(59);
     const definition = {
       ...original,
       id: instance,
@@ -275,10 +292,15 @@ test("后台维护整本书，核对私有原稿，保存后发布指定段落",
       ).ok(),
     ).toBe(true);
     await desk.goto(admin + "/books/" + instance);
+    await desk.getByLabel("查找精读段落").fill("43");
+    await expect(desk.getByLabel("本段阅读意图")).toHaveValue(/外部视角/);
     await desk.getByLabel("查找精读段落").fill("240");
     await expect(desk.getByLabel("PDF 起始页")).toHaveValue("231");
     await expect(desk.getByLabel("PDF 结束页")).toHaveValue("240");
     await desk.getByLabel("思考问题").fill("你准备先实践哪一条？");
+    await expect(
+      desk.getByRole("complementary", { name: "眼镜预览" }),
+    ).toContainText("你准备先实践哪一条？");
     await desk.getByText("维护编辑原稿", { exact: true }).click();
     await desk.getByLabel("选择编辑原稿 PDF").setInputFiles({
       name: "editor-copy.pdf",
@@ -290,11 +312,17 @@ test("后台维护整本书，核对私有原稿，保存后发布指定段落",
       name: "查看原书全文（第 231 页）",
     });
     await expect(sourceLink).toBeVisible();
-    await desk.getByRole("button", { name: "在此页阅读原书" }).click();
+    await desk.getByLabel("本段阅读意图").fill("编辑内部的结尾设计");
     await expect(desk.locator("iframe[title='原书全文预览']")).toHaveAttribute(
       "src",
-      /^blob:/,
+      /^blob:.*#page=231$/,
     );
+    await desk.getByLabel("查找精读段落").fill("43");
+    await expect(desk.locator("iframe[title='原书全文预览']")).toHaveAttribute(
+      "src",
+      /#page=43$/,
+    );
+    await desk.getByLabel("查找精读段落").fill("240");
     await desk.getByRole("button", { name: "收起全文预览" }).click();
     const source = adminPath + "/source";
     const read = await deskContext.request.get(source + "/pdf", options);
@@ -329,6 +357,9 @@ test("后台维护整本书，核对私有原稿，保存后发布指定段落",
       .toBe("你准备先实践哪一条？");
     await desk.reload();
     await desk.getByLabel("查找精读段落").fill("240");
+    await expect(desk.getByLabel("本段阅读意图")).toHaveValue(
+      "编辑内部的结尾设计",
+    );
     await expect(desk.getByLabel("思考问题")).toHaveValue(
       "你准备先实践哪一条？",
     );
@@ -350,6 +381,18 @@ test("后台维护整本书，核对私有原稿，保存后发布指定段落",
     ).json();
     expect(published.passages.at(-1).question).toBe("你准备先实践哪一条？");
     expect(JSON.stringify(published)).not.toContain("editor-copy.pdf");
+    const pool = new pg.Pool({
+      connectionString: process.env.TEST_DATABASE_URL,
+    });
+    try {
+      const { rows } = await pool.query(
+        "SELECT definition FROM content_versions WHERE item_id=$1 ORDER BY version DESC LIMIT 1",
+        [instance],
+      );
+      expect(rows[0].definition).not.toHaveProperty("readingDesign");
+    } finally {
+      await pool.end();
+    }
     await desk.getByText("维护编辑原稿", { exact: true }).click();
     await desk.getByRole("button", { name: "移除编辑原稿" }).click();
     await desk.getByRole("button", { name: "确认移除原稿" }).click();

@@ -3,7 +3,7 @@ import type {
   AnimalConfig,
   AssetInfo,
   AuthConfig,
-  Book,
+  BookDraft,
   KnowledgeCard,
   PlaceConfig,
   User,
@@ -61,12 +61,17 @@ export const devLogin = (name: string) =>
 export const logout = () =>
   api<{ ok: boolean }>("/auth/logout", { method: "POST" });
 
-export const listBooks = () => api<ContentItem<Book>[]>("/admin/books");
-export const saveBook = (book: Book) =>
-  api<{ ok: boolean }>(`/admin/books/${book.id}`, {
+export const listBooks = () => api<ContentItem<BookDraft>[]>("/admin/books");
+export const saveBook = (book: BookDraft) => {
+  const ids = new Set(book.passages?.map(p => p.id));
+  const readingDesign = book.readingDesign && Object.fromEntries(
+    Object.entries(book.readingDesign).filter(([id]) => ids.has(id)),
+  );
+  return api<{ ok: boolean }>(`/admin/books/${book.id}`, {
     method: "PUT",
-    body: JSON.stringify({ definition: book }),
+    body: JSON.stringify({ definition: { ...book, readingDesign } }),
   });
+};
 export const publishBook = (id: string) =>
   api<{ ok: boolean; version: number }>(`/admin/books/${id}/publish`, {
     method: "POST",
