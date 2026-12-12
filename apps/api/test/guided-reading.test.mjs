@@ -96,6 +96,17 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
       true,
     );
     const originalTarget = { version: 1, passageId: first.id };
+    const transferId = randomUUID(), transfer = base + "/dictations/" + transferId;
+    const dictated = { ...originalTarget, text: "在眼镜上口述" };
+    for (let i = 0; i < 2; i++) await ok(call("PUT", transfer, glasses, dictated));
+    const waiting = await ok(call("GET", base, phone));
+    assert.deepEqual(waiting.dictations, [{ id: transferId, ...dictated }]);
+    assert.equal(waiting.notes.length, 0);
+    assert.deepEqual((await ok(call("GET", base, secondLogin))).dictations, []);
+    await ok(call("DELETE", transfer, secondLogin));
+    assert.equal((await ok(call("GET", base, phone))).dictations.length, 1);
+    await ok(call("DELETE", transfer, phone));
+    assert.deepEqual((await ok(call("GET", base, phone))).dictations, []);
     assert.equal(
       (await call("POST", base + "/voice/request", glasses, originalTarget))
         .statusCode,

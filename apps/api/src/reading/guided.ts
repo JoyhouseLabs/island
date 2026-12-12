@@ -10,7 +10,7 @@ import {
   Req,
   Res,
 } from "@nestjs/common";
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { AuthService, sessionToken } from "../auth/auth.js";
 import { ContentService } from "../content/content.js";
@@ -140,7 +140,7 @@ export class GuidedReadingController {
     const match = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? "");
     if (!match) throw unpaired();
     const r = await this.db.pool.query(
-      `SELECT s.user_id, d.book_id, d.session_hash,
+      `SELECT s.user_id, d.book_id, d.session_hash, d.token_hash,
       CASE WHEN excerpt_until>now() THEN excerpt END AS excerpt, excerpt_version, excerpt_passage
       FROM guided_devices d LEFT JOIN sessions s ON d.session_hash=s.token_hash AND s.expires_at>now()
       WHERE d.token_hash=$1 AND d.expires_at>now()`,
@@ -174,6 +174,7 @@ export class GuidedReadingController {
         book: device.book_id,
       }),
       paired: true,
+      noteId: randomUUID(),
       bookId: device.book_id,
       version: current.version,
       revision: current.revision,
@@ -204,7 +205,7 @@ export class GuidedReadingController {
   async state(@Req() req: FastifyRequest, @Param("bookId") bookId: string) {
     const user = await this.owner(req);
     const session = hash(sessionToken(req)!);
-    const [current, notes, devices, voice] = await Promise.all([
+    const [current, notes, devices, voice, dictations] = await Promise.all([
       this.current(user, bookId),
       this.db.pool.query(
         "SELECT id,passage_id,version,title,body FROM guided_notes WHERE user_id=$1 AND book_id=$2 ORDER BY created_at DESC",
@@ -215,10 +216,17 @@ export class GuidedReadingController {
         [session, bookId],
       ),
       this.voice.state({ user, session, book: bookId }),
+      this.db.pool.query(
+        `SELECT t.id,t.version,t.passage_id AS "passageId",t.body AS text FROM guided_dictations t
+         JOIN guided_devices d ON t.device_hash=d.token_hash
+         WHERE d.session_hash=$1 AND d.book_id=$2 AND d.expires_at>now() AND t.expires_at>now()
+         ORDER BY t.expires_at,t.id`, [session, bookId],
+      ),
     ]);
     return {
       ...current,
       notes: notes.rows,
+      dictations: dictations.rows,
       pairedDevices: devices.rows[0].count,
       voice,
     };
@@ -259,6 +267,37 @@ export class GuidedReadingController {
     if (!result.rowCount) throw changed();
     await this.voice.stop(user, bookId);
     return { revision: result.rows[0].revision };
+  }
+
+  @Put("books/:bookId/dictations/:id")
+  async sendDictation(@Req() req: FastifyRequest, @Param("bookId") book: string,
+    @Param("id") id: string, @Body() body: {version: number; passageId: string; text: string}) {
+    const device = await this.device(req);
+    if (!device.user_id || device.book_id !== book) throw unpaired();
+    await this.target(device.user_id, book, body);
+    if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 1000) throw invalid();
+    this.limit("dictation:" + device.user_id, 30);
+    await this.db.pool.query("DELETE FROM guided_dictations WHERE expires_at<=now()");
+    const result = await this.db.pool.query(
+      `INSERT INTO guided_dictations(device_hash,id,version,passage_id,body)
+       SELECT token_hash,$2,$3,$4,$5 FROM guided_devices WHERE token_hash=$1 AND expires_at>now()
+       ON CONFLICT(device_hash,id) DO UPDATE SET id=EXCLUDED.id
+       WHERE (guided_dictations.version,guided_dictations.passage_id,guided_dictations.body)=
+             (EXCLUDED.version,EXCLUDED.passage_id,EXCLUDED.body)`,
+      [device.token_hash, uuid(id), body.version, body.passageId, body.text.trim()],
+    );
+    if (!result.rowCount) throw changed();
+    return { ok: true };
+  }
+
+  @Delete("books/:bookId/dictations/:id")
+  async clearDictation(@Req() req: FastifyRequest, @Param("bookId") book: string, @Param("id") id: string) {
+    await this.owner(req);
+    await this.db.pool.query(
+      `DELETE FROM guided_dictations t USING guided_devices d WHERE t.device_hash=d.token_hash
+       AND d.session_hash=$1 AND d.book_id=$2 AND t.id=$3`, [hash(sessionToken(req)!), book, uuid(id)],
+    );
+    return { ok: true };
   }
 
   @Post("books/:bookId/notes")

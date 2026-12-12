@@ -247,8 +247,14 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     const input = page.getByRole("textbox", { name: "这一段让我想到" });
     await expect(input).toBeFocused();
     await input.fill("这周试一次");
+    const transfer = await page.request.put(game + "/api/guided/books/" + id + "/dictations/" + randomUUID(), {
+      headers: hdr, data: { version: current.version, passageId: current.next, text: "眼镜口述的想法" },
+    });
+    expect(transfer.ok()).toBe(true);
+    await page.getByRole("button", { name: "追加到草稿" }).click();
+    await expect(input).toHaveValue("这周试一次\n眼镜口述的想法");
     await page.reload();
-    await expect(input).toHaveValue("这周试一次");
+    await expect(input).toHaveValue("这周试一次\n眼镜口述的想法");
     await page.route(
       "**/api/guided/books/" + id + "/notes",
       async (route) => {
@@ -262,7 +268,7 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await expect(
       page.getByRole("alert").filter({ hasText: "请检查网络后重试" }),
     ).toBeVisible();
-    await expect(input).toHaveValue("这周试一次");
+    await expect(input).toHaveValue("这周试一次\n眼镜口述的想法");
     await page.getByRole("button", { name: "保存感想" }).click();
     await expect(input).toHaveValue("");
     await page.reload();
@@ -271,7 +277,7 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await expect(
       page.getByRole("heading", { name: "本书笔记 · 1 条" }),
     ).toBeVisible();
-    await expect(page.getByText("这周试一次", { exact: true })).toBeVisible();
+    await expect(page.getByText("这周试一次 眼镜口述的想法", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "继续阅读当前段" }).click();
     await page.getByRole("button", { name: "眼镜已配对 · 管理连接" }).click();
     await page.getByRole("button", { name: "断开此书的眼镜" }).click();
