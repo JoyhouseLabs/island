@@ -265,6 +265,23 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
         changedTarget,
       ),
     );
+    const at = async (page) => {
+      const { revision, version } = await ok(call("GET", base, phone));
+      return ok(call("PUT", base + "/position", phone, { revision, version, page }));
+    };
+    await at(second.page);
+    assert.equal((await ok(call("GET", voice, phone))).id, beforeRevoke.id);
+    for (const page of [104, 105, 111, 112]) {
+      await at(page);
+      const hud = await ok(call("GET", "/api/guided/device", glasses));
+      const expected = book.passages.find(p => p.page <= page && page <= (p.endPage ?? p.page));
+      assert.equal(hud.passage.page, page);
+      assert.equal(hud.passage.title, expected.title);
+      assert.equal((await ok(call("GET", base, phone))).pdfPage, page);
+    }
+    const state = await ok(call("GET", base, phone));
+    await ok(call("PUT", base + "/position", glasses, { ...changedTarget, revision: state.revision }));
+    assert.equal((await ok(call("GET", base, phone))).pdfPage, second.page);
     await ok(call("DELETE", base + "/devices", phone));
     assert.equal(
       (await call("GET", "/api/guided/device", glasses)).statusCode,

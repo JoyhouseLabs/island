@@ -471,11 +471,13 @@ test.describe("安卓语音入口", () => {
       r.fulfill({ json: { books: [{ ...book, count: 2 }] } }),
     );
     let passageId = "first";
+    let pdfPage: number | null = null;
     await page.route("**/api/guided/books/" + id + "/pdf", r =>
       r.fulfill({ contentType: "application/pdf", body: demoPdf() }),
     );
     await page.route("**/api/guided/books/" + id + "/position", r => {
-      passageId = r.request().postDataJSON().passageId;
+      pdfPage = r.request().postDataJSON().page;
+      passageId = pdfPage === 2 ? "second" : "first";
       return r.fulfill({ json: {} });
     });
     await page.route("**/api/guided/books/" + id, (r) =>
@@ -484,6 +486,7 @@ test.describe("安卓语音入口", () => {
           ...book,
           version: 1,
           readerPdf: "test-pdf",
+          pdfPage,
           passageId,
           revision: 1,
           notes: [],
@@ -553,9 +556,6 @@ test.describe("安卓语音入口", () => {
     await page.getByRole("button", { name: "关闭", exact: true }).click();
     const pdf = page.getByRole("region", { name: "原书全文" });
     await pdf.getByRole("button", { name: "下一页" }).click();
-    const usePage = pdf.getByRole("button", { name: /将本页设为当前段落/ });
-    await usePage.click();
-    await expect(usePage).toHaveCount(0);
     await expect(pdf.getByLabel("跳到原书页码")).toHaveValue("2");
     expect(passageId).toBe("second");
     await page.getByRole("button", { name: "确认通话请求" }).click();

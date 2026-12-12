@@ -141,7 +141,7 @@ export class GuidedReadingController {
     if (!match) throw unpaired();
     const r = await this.db.pool.query(
       `SELECT s.user_id, d.book_id, d.session_hash, d.token_hash,
-      CASE WHEN excerpt_until>now() THEN excerpt END AS excerpt, excerpt_version, excerpt_passage
+      CASE WHEN excerpt_until>now() THEN excerpt END AS excerpt, excerpt_version, excerpt_passage, excerpt_page
       FROM guided_devices d LEFT JOIN sessions s ON d.session_hash=s.token_hash AND s.expires_at>now()
       WHERE d.token_hash=$1 AND d.expires_at>now()`,
       [hash(match[1]!)],
@@ -163,7 +163,7 @@ export class GuidedReadingController {
     const current = await this.current(device.user_id, device.book_id);
     const excerpt =
       current.version === device.excerpt_version &&
-      current.passageId === device.excerpt_passage
+      current.passageId === device.excerpt_passage && current.pdfPage === device.excerpt_page
         ? device.excerpt
         : null;
     const index = current.passages.findIndex((p) => p.id === current.passageId);
@@ -178,25 +178,33 @@ export class GuidedReadingController {
       bookId: device.book_id,
       version: current.version,
       revision: current.revision,
-      passage: current.passages[index],
+      // The installed glasses display passage.page in their HUD.
+      passage: {
+        ...current.passages[index],
+        page: current.pdfPage ?? current.passages[index]!.page,
+        ...(current.unguided ? { title: "阅读原书", guide: "本页暂无导读。", question: "", text: "" } : {}),
+      },
       index,
       count: current.passages.length,
       previous: current.passages[index - 1]?.id,
       next: current.passages[index + 1]?.id,
-      excerpt,
+      excerpt: current.unguided ? null : excerpt,
     };
   }
   private async current(userId: string, bookId: string) {
     const edition = await this.edition(userId, bookId);
     const { rows } = await this.db.pool.query(
-      "SELECT passage_id,revision FROM guided_positions WHERE user_id=$1 AND book_id=$2",
+      "SELECT passage_id,revision,pdf_page,page_version FROM guided_positions WHERE user_id=$1 AND book_id=$2",
       [userId, bookId],
     );
     const current =
       edition.passages.find((p) => p.id === rows[0]?.passage_id) ??
       edition.passages[0]!;
+    const pdfPage: number | null = rows[0]?.page_version === edition.version ? rows[0].pdf_page : null;
     return {
       ...edition,
+      pdfPage,
+      unguided: pdfPage !== null && (pdfPage < current.page || pdfPage > (current.endPage ?? current.page)),
       passageId: current.id,
       revision: rows[0]?.revision ?? 0,
     };
@@ -248,24 +256,29 @@ export class GuidedReadingController {
   async position(
     @Req() req: FastifyRequest,
     @Param("bookId") bookId: string,
-    @Body() body: { version: number; passageId: string; revision: number },
+    @Body() body: { version: number; passageId?: string; revision: number; page?: number },
   ) {
     const user = await this.user(req, bookId);
-    await this.target(user, bookId, body);
-    if (!Number.isSafeInteger(body.revision) || body.revision < 0)
+    const current = await this.current(user, bookId);
+    if (body?.version !== current.version || body.revision !== current.revision) throw changed();
+    const page = body.page;
+    if (page !== undefined && (!current.readerPdf || !Number.isSafeInteger(page) || page <= 0 || page > 20000))
       throw invalid();
-    const result =
-      body.revision === 0
-        ? await this.db.pool.query(
-            "INSERT INTO guided_positions VALUES ($1,$2,$3,1) ON CONFLICT DO NOTHING RETURNING revision",
-            [user, bookId, body.passageId],
-          )
-        : await this.db.pool.query(
-            "UPDATE guided_positions SET passage_id=$3,revision=revision+1 WHERE user_id=$1 AND book_id=$2 AND revision=$4 RETURNING revision",
-            [user, bookId, body.passageId, body.revision],
-          );
+    const passage = page === undefined
+      ? current.passages.find(p => p.id === body.passageId)
+      : current.passages.find(p => p.page <= page && page <= (p.endPage ?? p.page));
+    if (!passage && page === undefined) throw invalid();
+    const nextId = passage?.id ?? current.passageId;
+    const nextPage = current.readerPdf ? page ?? passage!.page : null;
+    const result = await this.db.pool.query(body.revision === 0
+      ? `INSERT INTO guided_positions (user_id, book_id, passage_id, pdf_page, page_version, revision)
+         VALUES ($1,$2,$3,$4,$5,1) ON CONFLICT DO NOTHING RETURNING revision`
+      : `UPDATE guided_positions SET passage_id=$3,pdf_page=$4,page_version=$5,revision=revision+1
+         WHERE user_id=$1 AND book_id=$2 AND revision=$6 RETURNING revision`,
+      [user, bookId, nextId, nextPage, current.version, ...(body.revision ? [body.revision] : [])]);
     if (!result.rowCount) throw changed();
-    await this.voice.stop(user, bookId);
+    if (page === undefined || nextId !== current.passageId || current.unguided !== !passage)
+      await this.voice.stop(user, bookId);
     return { revision: result.rows[0].revision };
   }
 
@@ -358,13 +371,13 @@ export class GuidedReadingController {
     t: { version: number; passageId: string },
   ) {
     const now = await this.current(user, book);
-    if (!t || now.version !== t.version || now.passageId !== t.passageId)
+    if (now.unguided || !t || now.version !== t.version || now.passageId !== t.passageId)
       throw changed();
     const p = now.passages.find((p) => p.id === t.passageId)!;
     return {
       book: now.title,
       title: p.title,
-      source: p.source,
+      source: now.pdfPage ? p.source + " · PDF 第 " + now.pdfPage + " 页" : p.source,
       guide: p.guide,
       question: p.question,
     };
@@ -430,7 +443,8 @@ export class GuidedReadingController {
     @Body() body: { version: number; passageId: string; text: string },
   ) {
     const user = await this.owner(req);
-    await this.target(user, bookId, body);
+    const current = await this.current(user, bookId);
+    if (current.version !== body?.version || current.passageId !== body.passageId || current.unguided) throw changed();
     if (
       typeof body.text !== "string" ||
       !body.text.trim() ||
@@ -438,7 +452,7 @@ export class GuidedReadingController {
     )
       throw invalid();
     const result = await this.db.pool.query(
-      `UPDATE guided_devices SET excerpt=$1,excerpt_version=$2,excerpt_passage=$3,
+      `UPDATE guided_devices SET excerpt=$1,excerpt_version=$2,excerpt_passage=$3,excerpt_page=$6,
       excerpt_until=now()+interval '10 minutes' WHERE session_hash=$4 AND book_id=$5 AND expires_at>now()`,
       [
         body.text.trim(),
@@ -446,6 +460,7 @@ export class GuidedReadingController {
         body.passageId,
         hash(sessionToken(req)!),
         bookId,
+        current.pdfPage,
       ],
     );
     if (!result.rowCount) throw unpaired();
