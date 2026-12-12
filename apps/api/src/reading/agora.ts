@@ -36,8 +36,9 @@ export function loadAgora(env: NodeJS.ProcessEnv): AgoraConfig | null {
       "AGORA_LLM_URL must be an HTTPS endpoint without credentials or query",
     );
   let tts;
+  const ttsJson = required("AGORA_TTS_JSON");
   try {
-    tts = JSON.parse(required("AGORA_TTS_JSON"));
+    tts = JSON.parse(ttsJson);
   } catch {
     throw Error("Invalid AGORA_TTS_JSON");
   }

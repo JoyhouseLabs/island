@@ -191,7 +191,7 @@ function BookEditor({ id }: { id: string }) {
           发布后放上全岛共读书架
         </label>
         <label className="wide">
-          PDF 整本书（选了以后按页阅读，可以不写章节）
+          提供给读者的 PDF（仅选择可发布的素材）
           <select
             value={book.pdf ?? ""}
             onChange={(e) => set({ pdf: e.target.value || undefined })}
@@ -205,7 +205,7 @@ function BookEditor({ id }: { id: string }) {
           </select>
         </label>
       </div>
-      <ReadingPassages passages={book.passages ?? []} change={(passages) => set({ passages })} />
+      <ReadingPassages key={book.id || "new"} savedBookId={item?.id} passages={book.passages ?? []} change={(passages) => set({ passages })} />
       <h3>章节</h3>
       {book.chapters.map((chapter, i) => (
         <fieldset key={i}>

@@ -112,11 +112,12 @@ export class GuidedReadingController {
   @Delete("books/:bookId/devices")
   async revoke(@Req() req: FastifyRequest, @Param("bookId") bookId: string) {
     const userId = await this.owner(req);
+    const session = hash(sessionToken(req)!);
     await this.db.pool.query(
-      "DELETE FROM guided_devices d USING sessions s WHERE d.session_hash=s.token_hash AND s.user_id=$1 AND d.book_id=$2",
-      [userId, bookId],
+      "DELETE FROM guided_devices WHERE session_hash=$1 AND book_id=$2",
+      [session, bookId],
     );
-    await this.voice.stop(userId, bookId);
+    await this.voice.stop(userId, bookId, session);
     return { ok: true };
   }
 
@@ -187,19 +188,24 @@ export class GuidedReadingController {
   @Get("books/:bookId")
   async state(@Req() req: FastifyRequest, @Param("bookId") bookId: string) {
     const user = await this.owner(req);
-    const current = await this.current(user, bookId);
-    const { rows: notes } = await this.db.pool.query(
-      "SELECT id,passage_id,version,title,body FROM guided_notes WHERE user_id=$1 AND book_id=$2 ORDER BY created_at DESC",
-      [user, bookId],
-    );
+    const session = hash(sessionToken(req)!);
+    const [current, notes, devices, voice] = await Promise.all([
+      this.current(user, bookId),
+      this.db.pool.query(
+        "SELECT id,passage_id,version,title,body FROM guided_notes WHERE user_id=$1 AND book_id=$2 ORDER BY created_at DESC",
+        [user, bookId],
+      ),
+      this.db.pool.query(
+        "SELECT count(*)::int AS count FROM guided_devices WHERE session_hash=$1 AND book_id=$2 AND expires_at>now()",
+        [session, bookId],
+      ),
+      this.voice.state({ user, session, book: bookId }),
+    ]);
     return {
       ...current,
-      notes,
-      voice: await this.voice.state({
-        user,
-        session: hash(sessionToken(req)!),
-        book: bookId,
-      }),
+      notes: notes.rows,
+      pairedDevices: devices.rows[0].count,
+      voice,
     };
   }
 

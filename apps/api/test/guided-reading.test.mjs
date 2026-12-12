@@ -80,6 +80,14 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
         .statusCode,
       404,
     );
+    const secondLogin = await login(name);
+    assert.equal((await ok(call("GET", base, phone))).pairedDevices, 1);
+    assert.equal((await ok(call("GET", base, secondLogin))).pairedDevices, 0);
+    await ok(call("DELETE", base + "/devices", secondLogin));
+    assert.equal(
+      (await ok(call("GET", "/api/guided/device", glasses))).paired,
+      true,
+    );
     const originalTarget = { version: 1, passageId: first.id };
     assert.equal(
       (await call("POST", base + "/voice/request", glasses, originalTarget))

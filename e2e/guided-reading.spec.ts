@@ -1,0 +1,437 @@
+import { test, expect, type APIRequestContext } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+const game = "http://127.0.0.1:5206",
+  admin = "http://127.0.0.1:5207";
+const prefix = "flow-" + randomUUID().slice(0, 8),
+  id = "book-" + prefix,
+  bookTitle = "精读流程测试 " + prefix;
+const book = {
+  id,
+  title: bookTitle,
+  author: "测试编辑",
+  note: "原创测试文本",
+  sharedOnShelf: true,
+  chapters: [{ id: "ch", title: "观察", lines: ["打开本地书页。"] }],
+  passages: [
+    {
+      id: "first",
+      page: 1,
+      source: "测试章",
+      title: "留意细节",
+      guide: "找出今天的一个细节。",
+      question: "你看到了什么？",
+    },
+    {
+      id: "second",
+      page: 2,
+      source: "测试章",
+      title: "做一次尝试",
+      guide: "再想一想。",
+      question: "你会怎么做？",
+    },
+  ],
+};
+async function login(http: APIRequestContext, name: string, origin = game) {
+  const r = await http.post(origin + "/api/auth/development", {
+    data: { name },
+    headers: { origin },
+  });
+  expect(r.ok()).toBe(true);
+  return r.json();
+}
+function demoPdf() {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>",
+    ...[5, 6].map(
+      (i) =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 180] /Resources << /Font << /F1 7 0 R >> >> /Contents ${i} 0 R >>`,
+    ),
+    ...["A line to notice", "A second thought"].map((t) => {
+      const v = "BT /F1 14 Tf 10 90 Td (" + t + ") Tj ET";
+      return `<< /Length ${v.length} >>\nstream\n${v}\nendstream`;
+    }),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets = [0];
+  objects.forEach((s, i) => {
+    offsets.push(out.length);
+    out += i + 1 + " 0 obj\n" + s + "\nendobj\n";
+  });
+  const x = out.length;
+  out +=
+    "xref\n0 8\n0000000000 65535 f \n" +
+    offsets
+      .slice(1)
+      .map((n) => String(n).padStart(10, "0") + " 00000 n \n")
+      .join("") +
+    "trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n" +
+    x +
+    "\n%%EOF";
+  return Buffer.from(out);
+}
+let ownerId: string | undefined;
+test.afterAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) process.loadEnvFile(".env");
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url || !new URL(url).pathname.endsWith("_test"))
+    throw Error("test database required");
+  const db = new pg.Pool({ connectionString: url });
+  try {
+    await db.query(
+      "DELETE FROM content_versions WHERE item_id=ANY($1::text[])",
+      [[id, "full-" + id]],
+    );
+    await db.query("DELETE FROM content_items WHERE id=ANY($1::text[])", [
+      [id, "full-" + id],
+    ]);
+    if (ownerId) {
+      await db.query("DELETE FROM sessions WHERE user_id=$1", [ownerId]);
+      await db.query("DELETE FROM auth_identities WHERE user_id=$1", [ownerId]);
+      await db.query("DELETE FROM users WHERE id=$1", [ownerId]);
+    }
+  } finally {
+    await db.end();
+  }
+});
+test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复、确认和读后回顾", async ({
+  browser,
+  page,
+}) => {
+  const editor = await browser.newContext();
+  const desk = await editor.newPage();
+  try {
+    await login(editor.request, "guided_flow_editor", admin);
+    const draft = await editor.request.put(admin + "/api/admin/books/" + id, {
+      data: { definition: book },
+      headers: { origin: admin },
+    });
+    expect(draft.ok()).toBe(true);
+    await page.goto("/read-along");
+    await expect(
+      page.getByRole("heading", { name: "读一段，记下自己的想法" }),
+    ).toBeVisible();
+    ownerId = (await login(page.request, prefix)).id;
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "精读书架" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: new RegExp(bookTitle) }),
+    ).toHaveCount(0);
+    await desk.goto(admin + "/books/" + id);
+    await desk.getByRole("button", { name: "移除段落" }).last().click();
+    await desk.getByRole("button", { name: "撤销移除" }).click();
+    await desk.getByLabel("预览眼镜内容").check();
+    await expect(
+      desk.getByText("你看到了什么？", { exact: true }),
+    ).toBeVisible();
+    await desk.getByRole("button", { name: "保存并发布新版" }).click();
+    await expect
+      .poll(async () =>
+        (
+          await (await page.request.get(game + "/api/guided/books")).json()
+        ).books.some((b: { id: string }) => b.id === id),
+      )
+      .toBe(true);
+    await page.reload();
+    await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
+    await expect(page.getByRole("heading", { name: "留意细节" })).toBeVisible();
+    await expect(page.getByText(/实时语音暂未开放/)).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.getByRole("button", { name: "使用眼镜？连接设备" }).click();
+    const device = await (
+      await page.request.post(game + "/api/guided/devices", { data: {} })
+    ).json();
+    const hdr = { authorization: "Bearer " + device.token };
+    await page.getByRole("textbox", { name: "配对码" }).fill("0000 0000");
+    await page.getByRole("button", { name: "确认配对" }).click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: /配对码/ }),
+    ).toBeVisible();
+    await page
+      .getByRole("textbox", { name: "配对码" })
+      .fill(device.code.slice(0, 4) + " " + device.code.slice(4));
+    await page.getByRole("button", { name: "确认配对" }).click();
+    await expect(
+      page.getByRole("button", { name: "眼镜已配对 · 管理连接" }),
+    ).toBeVisible();
+    await page.locator("summary").filter({ hasText: "对照原书" }).click();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "demo.pdf",
+      mimeType: "application/pdf",
+      buffer: demoPdf(),
+    });
+    await expect(page.getByText(/当前第 1 页，共 2 页/)).toBeVisible();
+    await page
+      .getByLabel("逐行加入摘选")
+      .selectOption({ label: "A line to notice" });
+    await page.getByRole("button", { name: "发送到我的眼镜" }).click();
+    const getGlasses = async () =>
+      await (
+        await page.request.get(game + "/api/guided/device", { headers: hdr })
+      ).json();
+    await expect
+      .poll(async () => (await getGlasses()).excerpt)
+      .toBe("A line to notice");
+    const current = await getGlasses();
+    expect(
+      (
+        await page.request.put(game + "/api/guided/books/" + id + "/position", {
+          headers: hdr,
+          data: {
+            version: current.version,
+            revision: current.revision,
+            passageId: current.next,
+          },
+        })
+      ).ok(),
+    ).toBe(true);
+    await expect(
+      page.getByRole("heading", { name: "做一次尝试" }),
+    ).toBeVisible();
+    await expect(page.getByText(/当前第 2 页，共 2 页/)).toBeVisible();
+    await page.getByRole("button", { name: "记下我的想法" }).click();
+    const input = page.getByRole("textbox", { name: "这一段让我想到" });
+    await expect(input).toBeFocused();
+    await input.fill("这周试一次");
+    await page.reload();
+    await expect(input).toHaveValue("这周试一次");
+    await page.route(
+      "**/api/guided/books/" + id + "/notes",
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        await route.abort("failed");
+      },
+      { times: 1 },
+    );
+    await page.getByRole("button", { name: "保存感想" }).click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: "请检查网络后重试" }),
+    ).toBeVisible();
+    await expect(input).toHaveValue("这周试一次");
+    await page.getByRole("button", { name: "保存感想" }).click();
+    await expect(input).toHaveValue("");
+    await page.reload();
+    await expect(input).toHaveValue("");
+    await page.getByRole("button", { name: "回顾本书笔记" }).click();
+    await expect(
+      page.getByRole("heading", { name: "本书笔记 · 1 条" }),
+    ).toBeVisible();
+    await expect(page.getByText("这周试一次", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "继续阅读当前段" }).click();
+    await page.getByRole("button", { name: "眼镜已配对 · 管理连接" }).click();
+    await page.getByRole("button", { name: "断开此书的眼镜" }).click();
+    await page.getByRole("button", { name: "保留连接" }).click();
+    await page.getByRole("button", { name: "断开此书的眼镜" }).click();
+    await page.getByRole("button", { name: "确认断开" }).click();
+    await expect(
+      page.getByRole("button", { name: "使用眼镜？连接设备" }),
+    ).toBeVisible();
+    expect(
+      (
+        await page.request.get(game + "/api/guided/device", { headers: hdr })
+      ).status(),
+    ).toBe(401);
+  } finally {
+    await editor.close();
+  }
+});
+
+test("后台维护整本书，核对私有原稿，保存后发布指定段落", async ({
+  browser,
+  page,
+}) => {
+  const instance = "full-" + id;
+  const deskContext = await browser.newContext();
+  const desk = await deskContext.newPage();
+  try {
+    await login(deskContext.request, "guided_flow_editor", admin);
+    const options = { headers: { origin: admin } };
+    const books = await (
+      await deskContext.request.get(admin + "/api/admin/books", options)
+    ).json();
+    const original = books.find(
+      (b: { id: string }) => b.id === "naval-reading",
+    ).definition;
+    expect(original.passages).toHaveLength(59);
+    const definition = {
+      ...original,
+      id: instance,
+      title: "整本书测试 " + prefix,
+    };
+    const adminPath = admin + "/api/admin/books/" + instance;
+    expect(
+      (
+        await deskContext.request.put(adminPath, {
+          ...options,
+          data: { definition },
+        })
+      ).ok(),
+    ).toBe(true);
+    await desk.goto(admin + "/books/" + instance);
+    await desk.getByLabel("查找精读段落").fill("240");
+    await expect(desk.getByLabel("PDF 起始页")).toHaveValue("231");
+    await expect(desk.getByLabel("PDF 结束页")).toHaveValue("240");
+    await desk.getByLabel("思考问题").fill("你准备先实践哪一条？");
+    await desk.getByLabel("选择编辑原稿 PDF").setInputFiles({
+      name: "editor-copy.pdf",
+      mimeType: "application/pdf",
+      buffer: demoPdf(),
+    });
+    await desk.getByRole("button", { name: "保存编辑原稿" }).click();
+    const sourceLink = desk.getByRole("link", {
+      name: "打开已存原稿第 231 页",
+    });
+    await expect(sourceLink).toBeVisible();
+    const source = adminPath + "/source";
+    const read = await deskContext.request.get(source + "/pdf", options);
+    expect(read.ok()).toBe(true);
+    expect(await read.body()).toEqual(demoPdf());
+    const stale = await deskContext.request.post(source, {
+      ...options,
+      multipart: {
+        file: {
+          name: "other.pdf",
+          mimeType: "application/pdf",
+          buffer: Buffer.concat([demoPdf(), Buffer.from("\n")]),
+        },
+      },
+    });
+    expect(stale.status()).toBe(409);
+    expect(
+      (
+        await page.request.get(source + "/pdf", { headers: { origin: admin } })
+      ).ok(),
+    ).toBe(false);
+    await desk.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await expect
+      .poll(async () => {
+        const items = await (
+          await deskContext.request.get(admin + "/api/admin/books", options)
+        ).json();
+        return items
+          .find((b: { id: string }) => b.id === instance)
+          .definition.passages.at(-1).question;
+      })
+      .toBe("你准备先实践哪一条？");
+    await desk.reload();
+    await desk.getByLabel("查找精读段落").fill("240");
+    await expect(desk.getByLabel("思考问题")).toHaveValue(
+      "你准备先实践哪一条？",
+    );
+    await desk.getByRole("button", { name: "保存并发布新版" }).click();
+    const viewer = deskContext.request;
+    await expect
+      .poll(async () => {
+        const response = await viewer.get(
+          game + "/api/guided/books/" + instance,
+          { headers: { origin: game } },
+        );
+        return response.ok() ? (await response.json()).passages.length : 0;
+      })
+      .toBe(59);
+    const published = await (
+      await viewer.get(game + "/api/guided/books/" + instance, {
+        headers: { origin: game },
+      })
+    ).json();
+    expect(published.passages.at(-1).question).toBe("你准备先实践哪一条？");
+    expect(JSON.stringify(published)).not.toContain("editor-copy.pdf");
+    await desk.getByRole("button", { name: "移除编辑原稿" }).click();
+    await desk.getByRole("button", { name: "确认移除原稿" }).click();
+    await expect(desk.getByText("尚未录入原稿。")).toBeVisible();
+    expect(
+      (await deskContext.request.get(source + "/pdf", options)).status(),
+    ).toBe(404);
+  } finally {
+    await deskContext.close();
+  }
+});
+
+// Browser-only Android handoff contract. No microphone, native SDK or external provider.
+test.describe("安卓语音入口", () => {
+  test.use({ userAgent: "Mobile IslandReadingAndroid/2" });
+  test("眼镜请求对应到正确段落，过时的语音和笔记交接会提示读者", async ({
+    page,
+  }) => {
+    const target = {
+      passageId: "first",
+      version: 1,
+      id: "test-request",
+      status: "requested",
+      enabled: true,
+    };
+    await page.route("**/api/auth/config", (r) =>
+      r.fulfill({ json: { development: true } }),
+    );
+    await page.route("**/api/auth/me", (r) =>
+      r.fulfill({ json: { id: "test-reader", provider: "development" } }),
+    );
+    await page.route("**/api/guided/books", (r) =>
+      r.fulfill({ json: { books: [{ ...book, count: 2 }] } }),
+    );
+    await page.route("**/api/guided/books/" + id, (r) =>
+      r.fulfill({
+        json: {
+          ...book,
+          version: 1,
+          passageId: "first",
+          revision: 1,
+          notes: [],
+          pairedDevices: 1,
+          voice: target,
+        },
+      }),
+    );
+    await page.goto("/read-along");
+    await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
+    const native = page.getByRole("link", { name: "打开安卓语音对话" });
+    await expect(native).toBeVisible();
+    const url = new URL((await native.getAttribute("href"))!);
+    expect([
+      url.protocol,
+      url.host,
+      url.searchParams.get("book"),
+      url.searchParams.get("passage"),
+      url.searchParams.get("version"),
+      url.searchParams.get("request"),
+    ]).toEqual(["island-reading:", "voice", id, "first", "1", "test-request"]);
+    await page.evaluate(
+      (book) =>
+        window.dispatchEvent(
+          new CustomEvent("island-reading-note", {
+            detail: { book, passage: "first", version: 1 },
+          }),
+        ),
+      id,
+    );
+    await expect(
+      page.getByRole("textbox", { name: "这一段让我想到" }),
+    ).toBeFocused();
+    await page.evaluate(
+      (book) =>
+        window.dispatchEvent(
+          new CustomEvent("island-reading-note", {
+            detail: { book, passage: "second", version: 1 },
+          }),
+        ),
+      id,
+    );
+    await expect(
+      page.getByRole("alert").filter({ hasText: "阅读位置已经改变" }),
+    ).toBeVisible();
+    target.passageId = "second";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByText(/还有另一段的对话/)).toBeVisible();
+    await expect(native).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "取消对话请求" }),
+    ).toBeVisible();
+  });
+});

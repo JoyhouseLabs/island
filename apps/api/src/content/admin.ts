@@ -10,8 +10,9 @@ import {
   Put,
   Query,
   Req,
+  Res,
 } from "@nestjs/common";
-import type { FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
@@ -244,6 +245,91 @@ export class AdminService {
     if (!rowCount) throw new ApiError(404, "NOT_FOUND", "内容不存在。");
     return { ok: true };
   }
+  async bookSourceInfo(req: FastifyRequest, bookId: string) {
+    await this.requireEditor(req);
+    const { rows } = await this.db.pool.query(
+      `SELECT f.filename, f.sha256, octet_length(f.pdf) AS bytes FROM content_items i
+       LEFT JOIN book_editor_sources f ON f.book_id=i.id WHERE i.kind='book' AND i.id=$1`,
+      [bookId],
+    );
+    if (!rows.length)
+      throw new ApiError(404, "NO_BOOK", "先保存书稿，再上传编辑原稿。");
+    return { file: rows[0].sha256 ? rows[0] : null };
+  }
+  async saveBookSource(req: FastifyRequest, bookId: string) {
+    await this.bookSourceInfo(req, bookId);
+    const file = await req.file();
+    if (!file) throw new ApiError(400, "NO_FILE", "请选择 PDF 文件。");
+    const bytes = await file.toBuffer();
+    if (
+      bytes.subarray(0, 5).toString("ascii") !== "%PDF-" ||
+      !bytes.subarray(-2048).includes(Buffer.from("%%EOF"))
+    )
+      throw new ApiError(415, "INVALID_PDF", "请选择完整的 PDF 文件。");
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const filename =
+      (file.filename || "原稿.pdf")
+        .split(/[\\/]/)
+        .pop()!
+        .replace(/[\x00-\x1f\x7f]/g, "")
+        .slice(0, 160) || "原稿.pdf";
+    const previous = req.headers["if-match"];
+    const fields = [bookId, filename, sha256, bytes];
+    const returning = " RETURNING filename,sha256,octet_length(pdf) AS bytes";
+    const { rows } =
+      typeof previous === "string"
+        ? await this.db.pool.query(
+            `UPDATE book_editor_sources SET filename=$2,sha256=$3,pdf=$4,updated_at=now()
+           WHERE book_id=$1 AND (sha256=$5 OR sha256=$3)` + returning,
+            [...fields, previous.replace(/^"|"$/g, "")],
+          )
+        : await this.db.pool.query(
+            `INSERT INTO book_editor_sources(book_id,filename,sha256,pdf) VALUES($1,$2,$3,$4)
+           ON CONFLICT(book_id) DO UPDATE SET filename=EXCLUDED.filename
+           WHERE book_editor_sources.sha256=EXCLUDED.sha256` + returning,
+            fields,
+          );
+    if (!rows.length)
+      throw new ApiError(
+        409,
+        "SOURCE_CHANGED",
+        "另一位编辑已更新原稿。请重新查看后再替换。",
+      );
+    return { file: rows[0] };
+  }
+  async removeBookSource(req: FastifyRequest, bookId: string) {
+    await this.requireEditor(req);
+    const previous = req.headers["if-match"];
+    const { rowCount } = await this.db.pool.query(
+      "DELETE FROM book_editor_sources WHERE book_id=$1 AND sha256=$2",
+      [
+        bookId,
+        typeof previous === "string" ? previous.replace(/^"|"$/g, "") : null,
+      ],
+    );
+    if (!rowCount)
+      throw new ApiError(409, "SOURCE_CHANGED", "原稿已改变，请刷新后再操作。");
+    return { file: null };
+  }
+  async bookSourceFile(
+    req: FastifyRequest,
+    bookId: string,
+    reply: FastifyReply,
+  ) {
+    await this.requireEditor(req);
+    const { rows } = await this.db.pool.query(
+      "SELECT pdf FROM book_editor_sources WHERE book_id=$1",
+      [bookId],
+    );
+    if (!rows.length) throw new ApiError(404, "NO_SOURCE", "尚未录入原稿。");
+    return reply
+      .header("Cache-Control", "private, no-store")
+      .header("Content-Security-Policy", "sandbox")
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Content-Disposition", 'inline; filename="source.pdf"')
+      .type("application/pdf")
+      .send(rows[0].pdf);
+  }
   async saveAsset(req: FastifyRequest): Promise<AssetInfo> {
     await this.requireAdmin(req);
     const file = await req.file();
@@ -394,6 +480,31 @@ export class AdminController {
   @Get("cards") async cards(@Req() req: FastifyRequest) {
     await this.admin.requireEditor(req);
     return this.admin.list("card");
+  }
+  @Get("books/:id/source") bookSourceInfo(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+  ) {
+    return this.admin.bookSourceInfo(req, id);
+  }
+  @Post("books/:id/source") saveBookSource(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+  ) {
+    return this.admin.saveBookSource(req, id);
+  }
+  @Delete("books/:id/source") removeBookSource(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+  ) {
+    return this.admin.removeBookSource(req, id);
+  }
+  @Get("books/:id/source/pdf") bookSourceFile(
+    @Req() req: FastifyRequest,
+    @Param("id") id: string,
+    @Res() reply: FastifyReply,
+  ) {
+    return this.admin.bookSourceFile(req, id, reply);
   }
   @Put("books/:id") saveBook(
     @Req() req: FastifyRequest,
