@@ -480,6 +480,7 @@ test.describe("安卓语音入口", () => {
     );
     await page.goto("/read-along");
     await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
+    await expect(page.getByRole("button", { name: "确认通话请求" })).toBeVisible();
     await expect(page.getByRole("button", { name: "眼镜与连接设置" })).toHaveCount(0);
     expect(await page.evaluate(() => window.dispatchEvent(new Event("island-reading-settings", { cancelable: true })))).toBe(false);
     await expect(page.getByRole("dialog")).toContainText("已配对 1 台");
