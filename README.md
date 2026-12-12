@@ -26,7 +26,7 @@
 
 2026-12-03 上线的 `20261203-catch-all-v1` 让主岛每位常住居民都能用精灵球收服、跟着岛主走、最多带 5 个、可在伙伴档案里放生，并带上题卡的「继续学习不用等」；邮箱注册登录的代码和迁移仍在，**开关尚未打开**。见 [发布记录](docs/77-catch-all-production-release.md)。上一版 `20261202-email-login-v1`（2026-12-02）带上邮箱注册登录的代码和迁移，开关未开，见 [发布记录](docs/75-email-login-production-release.md)。上一版 `20261201-experience-v1`（2026-12-01）：伙伴档案新增「学一学」，地图可标记阅读、实验、做灯和山顶探索等活动；书屋做好的灯可从「背包 → 我的作品」带回主岛摆放。见 [生产发布记录](docs/73-island-experience-production-release.md)。上一版上线了随行伙伴与学习小题，首发题库含《千字文》、加减乘和认图形共 18 道。见 [学习小题与随行伙伴发布](docs/71-study-and-companions-production-release.md)。野鸟与精灵球保持开放：山顶的闪电鸟和绕风眠草地奔跑的格斗闪电鸟，岛主走近后投球，是否收服由服务端决定；同版上线微信桌面快捷登录（岛内登录页内嵌微信官方控件）、断线重连后的位置补发修复，以及叶子伊布靠近时消失的修复。该版还沿用了主岛动物讨论功能，讨论已于 2026-12-08 暂停对玩家开放。保留由人主持的云端/本地 Harness 跨居民讨论，保留 BSC 主网合约状态入口；具体动物 NFT 铸造、钱包绑定和持有人权限同步尚未开放。包含最新水伊布、几何小猫方方、动物属性卡、独立短期/长期记忆、后台居民配置、受限在线自主决策与动态 MCP 技能框架。生产入口为 [island.joyhouse.chat](https://island.joyhouse.chat)，统一微信授权沿用 auth.joyhouse.chat，管理台为 joy-admin.joyhouse.chat。此前域名迁移见 [docs/33](docs/33-island-domain.md)。保留既有装置、Credit/微信支付能力；物理测试版已暂停。
 
-《纳瓦尔宝典》精读按 240 页中文 PDF 编排成 59 个单元，覆盖五章全部 36 个正文小节及卷首、书后材料。生产后台可查看私有全文、按页码维护导读并发布。新版精读工作台可对照原书、逐段维护阅读意图和练习，并模拟眼镜朗读、切段与笔记确认。[工作台操作与验证范围](docs/113-guided-reading-workbench.md) · [全书维护与自动测试](docs/111-guided-reading-flow.md) · [比赛方案](docs/108-guided-reading.md) · [声网接入](docs/109-guided-voice.md)
+《纳瓦尔宝典》精读按 240 页中文 PDF 编排成 59 个单元，覆盖五章全部 36 个正文小节及卷首、书后材料。生产后台可查看私有全文、按页码维护导读并发布。新版精读工作台可对照原书、逐段维护阅读意图和练习，并模拟眼镜朗读、切段与笔记确认。[精读开发交接](docs/116-guided-reading-developer-handoff.md) · [全流程验收计划](docs/115-guided-reading-acceptance-plan.md) · [工作台操作与验证范围](docs/113-guided-reading-workbench.md) · [全书维护与自动测试](docs/111-guided-reading-flow.md) · [比赛方案](docs/108-guided-reading.md) · [声网接入](docs/109-guided-voice.md)
 
 ## 仓库组成：服务端 + 开源客户端
 
