@@ -1,6 +1,16 @@
 // Run after the API build, with the target service's environment loaded.
 // Does not contact the provider, create sessions, or print credentials.
 import { loadAgora, AgoraGateway } from "../apps/api/dist/reading/agora.js";
+import { readiness } from "./guided-voice-readiness.mjs";
+const stages = readiness(process.env);
+for (const { label, missing } of stages)
+  console.log(
+    label + (missing.length ? "缺少 " + missing.join("、") : "所需字段已填写"),
+  );
+console.log(
+  "当前服务开关" +
+    (process.env.GUIDED_VOICE_ENABLED === "true" ? "已开启" : "已关闭"),
+);
 try {
   const cfg = loadAgora({ ...process.env, GUIDED_VOICE_ENABLED: "true" });
   const ticket = new AgoraGateway(cfg).ticket(

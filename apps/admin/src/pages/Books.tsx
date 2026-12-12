@@ -8,6 +8,7 @@ import {
   retireBook,
   saveBook,
 } from "../api";
+import { BookSourcePdf } from "./BookSourcePdf";
 import { ReadingPassages } from "./ReadingPassages";
 import { formatTime } from "../lib/format";
 import { useContentEditor } from "../lib/useContentEditor";
@@ -42,7 +43,7 @@ const withChapters = (book: Book): Book => ({
 
 export default function Books() {
   const { id } = useParams();
-  return id === undefined ? <BookList /> : <BookEditor id={id} />;
+  return id === undefined ? <BookList /> : <BookEditor key={id} id={id} />;
 }
 
 function BookList() {
@@ -104,6 +105,7 @@ function BookList() {
 
 function BookEditor({ id }: { id: string }) {
   const [emptyBook] = useState(blank);
+  const [sourcePage, setSourcePage] = useState(1);
   const [pdfAssets, setPdfAssets] = useState<
     Awaited<ReturnType<typeof listAssets>>
   >([]);
@@ -158,6 +160,7 @@ function BookEditor({ id }: { id: string }) {
           />
         }
       />
+      {item && <BookSourcePdf bookId={item.id} page={sourcePage} />}
       {error && <ErrorNotice>{error}</ErrorNotice>}
       {message && <OkNotice>{message}</OkNotice>}
       <div className="form-grid">
@@ -191,7 +194,7 @@ function BookEditor({ id }: { id: string }) {
           发布后放上全岛共读书架
         </label>
         <label className="wide">
-          PDF 整本书（选了以后按页阅读，可以不写章节）
+          提供给读者的 PDF（仅选择可发布的素材）
           <select
             value={book.pdf ?? ""}
             onChange={(e) => set({ pdf: e.target.value || undefined })}
@@ -205,8 +208,8 @@ function BookEditor({ id }: { id: string }) {
           </select>
         </label>
       </div>
-      <ReadingPassages passages={book.passages ?? []} change={(passages) => set({ passages })} />
-      <h3>章节</h3>
+      <ReadingPassages key={book.id || "new"} onSourcePage={setSourcePage} passages={book.passages ?? []} change={(passages) => set({ passages })} />
+      <h3>读者书架的文字章节</h3>
       {book.chapters.map((chapter, i) => (
         <fieldset key={i}>
           <legend>{chapter.title || `第 ${i + 1} 章`}</legend>
