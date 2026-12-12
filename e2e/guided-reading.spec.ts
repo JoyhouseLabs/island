@@ -150,6 +150,16 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
         ).books.some((b: { id: string }) => b.id === id),
       )
       .toBe(true);
+    await page.reload();
+    await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
+    await page.locator("summary").filter({ hasText: "对照原书" }).click();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "demo.pdf",
+      mimeType: "application/pdf",
+      buffer: demoPdf(),
+    });
+    await expect(page.getByText(/当前第 1 页，共 2 页/)).toBeVisible();
+    await page.getByRole("button", { name: "‹ 精读书架" }).click();
     const pdfDb = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
     try {
       await pdfDb.query("INSERT INTO book_reader_pdfs(book_id,sha256,pdf) VALUES ($1,encode(sha256($2),'hex'),$2)", [id, demoPdf()]);
@@ -203,13 +213,8 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await expect(
       page.getByRole("button", { name: "眼镜已配对 · 管理连接" }),
     ).toBeVisible();
-    await page.locator("summary").filter({ hasText: "对照原书" }).click();
-    await page.locator('input[type="file"]').setInputFiles({
-      name: "demo.pdf",
-      mimeType: "application/pdf",
-      buffer: demoPdf(),
-    });
-    await expect(page.getByText(/当前第 1 页，共 2 页/)).toBeVisible();
+    await expect(page.locator('input[type=file]')).toHaveCount(0);
+    await original.getByText("摘选本页文字给眼镜", { exact: true }).click();
     await page
       .getByLabel("逐行加入摘选")
       .selectOption({ label: "A line to notice" });
@@ -237,7 +242,7 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await expect(
       page.getByRole("heading", { name: "做一次尝试" }),
     ).toBeVisible();
-    await expect(page.getByText(/当前第 2 页，共 2 页/)).toBeVisible();
+    await expect(original.getByText("摘选本页文字给眼镜", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "记下我的想法" }).click();
     const input = page.getByRole("textbox", { name: "这一段让我想到" });
     await expect(input).toBeFocused();
