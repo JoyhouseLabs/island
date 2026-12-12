@@ -285,3 +285,28 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
     await pool.end();
   }
 });
+
+test("published Studio pipeline inherits hosted resources and receives only the current guide", async () => {
+  const { AgoraGateway, loadAgora } = await import("../dist/reading/agora.js");
+  const config = loadAgora({
+    GUIDED_VOICE_ENABLED: "true",
+    AGORA_APP_ID: "1".repeat(32),
+    AGORA_APP_CERTIFICATE: "2".repeat(32),
+    AGORA_PIPELINE_ID: "published-reading-pipeline",
+  });
+  let request;
+  const client = new AgoraGateway(config, async (_url, init) => {
+    request = JSON.parse(init.body);
+    return Response.json({ agent_id: "agent" });
+  });
+  await client.join(randomUUID(), {
+    book: "书", title: "当前段", source: "第 2 页", guide: "本段导读", question: "为什么？",
+  });
+  assert.equal(request.pipeline_id, config.pipelineId);
+  assert.equal(request.properties.tts, undefined);
+  assert.equal(request.properties.asr, undefined);
+  assert.equal(request.properties.llm.api_key, undefined);
+  assert.match(request.properties.llm.system_messages[0].content, /本段导读/);
+  assert.deepEqual(request.properties.remote_rtc_uids, ["2"]);
+  assert.equal(request.properties.parameters.enable_dump, false);
+});

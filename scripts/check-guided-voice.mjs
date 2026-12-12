@@ -23,7 +23,7 @@ try {
   );
 } catch (error) {
   const allowed =
-    /^(?:Missing AGORA_[A-Z_]+ for guided reading voice|Invalid Agora project credentials|Invalid AGORA_TTS_JSON(?: vendor or params)?|AGORA_LLM_URL must be an HTTPS endpoint without credentials or query|Configure both AGORA_CUSTOMER_ID and AGORA_CUSTOMER_SECRET, or leave both unset)$/;
+    /^(?:Missing AGORA_[A-Z_]+ for guided reading voice|Invalid Agora project credentials|Invalid AGORA_PIPELINE_ID|Invalid AGORA_TTS_JSON(?: vendor or params)?|AGORA_LLM_URL must be an HTTPS endpoint without credentials or query|Configure both AGORA_CUSTOMER_ID and AGORA_CUSTOMER_SECRET, or leave both unset)$/;
   console.error(
     allowed.test(error.message)
       ? error.message

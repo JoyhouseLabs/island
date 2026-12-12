@@ -1,16 +1,20 @@
 import tokens from "agora-token";
 import { ApiError } from "../core/errors.js";
 
-export interface AgoraConfig {
+interface AgoraProject {
   appId: string;
   certificate: string;
   customerId?: string;
   customerSecret?: string;
+}
+type ProviderConfig = {
   llmUrl: string;
   llmKey: string;
   llmModel: string;
   tts: { vendor: string; params: Record<string, unknown> };
-}
+};
+export type AgoraConfig = AgoraProject &
+  (ProviderConfig | { pipelineId: string });
 export const voiceSeconds = 300;
 export function loadAgora(env: NodeJS.ProcessEnv): AgoraConfig | null {
   if (env.GUIDED_VOICE_ENABLED !== "true") return null;
@@ -24,6 +28,19 @@ export function loadAgora(env: NodeJS.ProcessEnv): AgoraConfig | null {
     certificate = required("AGORA_APP_CERTIFICATE");
   if (![appId, certificate].every((s) => /^[0-9a-f]{32}$/i.test(s)))
     throw Error("Invalid Agora project credentials");
+  const customerId = env.AGORA_CUSTOMER_ID?.trim(),
+    customerSecret = env.AGORA_CUSTOMER_SECRET?.trim();
+  if (Boolean(customerId) !== Boolean(customerSecret))
+    throw Error(
+      "Configure both AGORA_CUSTOMER_ID and AGORA_CUSTOMER_SECRET, or leave both unset",
+    );
+  const project = { appId, certificate, customerId, customerSecret };
+  const pipelineId = env.AGORA_PIPELINE_ID?.trim();
+  if (pipelineId) {
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(pipelineId))
+      throw Error("Invalid AGORA_PIPELINE_ID");
+    return { ...project, pipelineId };
+  }
   const url = new URL(required("AGORA_LLM_URL"));
   if (
     url.protocol !== "https:" ||
@@ -51,17 +68,8 @@ export function loadAgora(env: NodeJS.ProcessEnv): AgoraConfig | null {
     Array.isArray(tts.params)
   )
     throw Error("Invalid AGORA_TTS_JSON vendor or params");
-  const customerId = env.AGORA_CUSTOMER_ID?.trim(),
-    customerSecret = env.AGORA_CUSTOMER_SECRET?.trim();
-  if (Boolean(customerId) !== Boolean(customerSecret))
-    throw Error(
-      "Configure both AGORA_CUSTOMER_ID and AGORA_CUSTOMER_SECRET, or leave both unset",
-    );
   return {
-    appId,
-    certificate,
-    customerId,
-    customerSecret,
+    ...project,
     llmUrl: url.href,
     llmKey: required("AGORA_LLM_KEY"),
     llmModel: required("AGORA_LLM_MODEL"),
@@ -155,19 +163,26 @@ export class AgoraGateway {
     return result;
   }
   async join(id: string, ctx: VoiceContext) {
+    const cfg = this.config;
+    const studio = "pipelineId" in cfg;
     const result = await this.post("/join", this.channel(id), {
       name: this.channel(id),
+      ...(studio ? { pipeline_id: cfg.pipelineId } : {}),
       properties: {
         channel: this.channel(id),
         agent_rtc_uid: "1",
         remote_rtc_uids: ["2"],
         token: this.token(id, 1),
         idle_timeout: 30,
-        asr: { language: "zh-CN" },
+        ...(studio ? {} : { asr: { language: "zh-CN" }, tts: cfg.tts }),
         llm: {
-          url: this.config.llmUrl,
-          api_key: this.config.llmKey,
-          params: { model: this.config.llmModel },
+          ...(studio
+            ? {}
+            : {
+                url: cfg.llmUrl,
+                api_key: cfg.llmKey,
+                params: { model: cfg.llmModel },
+              }),
           max_history: 6,
           system_messages: [
             {
@@ -180,7 +195,7 @@ export class AgoraGateway {
           greeting_message:
             "我是小墨，我们来聊聊「" + ctx.title + "」。你读到这里想到了什么？",
         },
-        tts: this.config.tts,
+        parameters: { enable_dump: false },
       },
     });
     const json = (await result!.json().catch(() => null)) as {

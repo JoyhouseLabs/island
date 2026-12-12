@@ -8,6 +8,8 @@
 
 当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端、两个 API 和管理台为 **`20261212-reading-dictation-v1`**。[眼镜口述与手机私人笔记](docs/120-reading-dictation-release.md) · [原书入口与摘选](docs/119-reader-source-release.md) · [安卓整书阅读与手机共读布局](docs/118-mobile-full-book-reading.md) · [手机精读目录上线](docs/117-mobile-reading-directory-release.md) · 后台可对照《纳瓦尔宝典》原稿，维护全书 59 段编排说明并试玩眼镜导读。[精读工作台上线与验证](docs/114-reading-workbench-production-release.md) · [全书上线与验证](docs/112-naval-full-production-release.md) · [前一版精读与 PDF 阅读修复](docs/110-guided-reading-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
 
+精读语音支持声网 AI Studio 已发布的智能体，服务端按当前段落发起对话。[小墨的声网配置和验证](docs/122-agora-studio-reading.md)
+
 岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
 
 官网首屏已采用亲子游戏化学习定位。[官网文案发布记录](docs/99-playful-learning-website-release.md)
