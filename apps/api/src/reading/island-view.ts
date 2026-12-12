@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Inject,
@@ -23,6 +24,8 @@ import { Database } from "../core/database.js";
 import { ApiError, uuid } from "../core/errors.js";
 import { LlmService, SlidingWindow } from "../core/llm.js";
 
+import { IslandVoice } from "./island-voice.js";
+
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const expired = () => new ApiError(401, "DEVICE_EXPIRED", "眼镜配对已过期。");
 const changed = () =>
@@ -37,6 +40,7 @@ export class IslandViewController {
   constructor(
     @Inject(Database) private db: Database,
     @Inject(AuthService) private auth: AuthService,
+    @Inject(IslandVoice) private voice: IslandVoice,
     @Inject(LlmService) private llm: LlmService,
   ) {}
   private async owner(req: FastifyRequest, world: string) {
@@ -140,7 +144,7 @@ export class IslandViewController {
     )?.[1];
     if (!token) throw expired();
     const r = await this.db.pool.query(
-      `SELECT d.session_hash,s.user_id,l.world_id,l.revision,l.snapshot,
+      `SELECT d.session_hash,d.token_hash AS device_hash,s.user_id,l.world_id,l.revision,l.snapshot,l.producer_hash,
       (l.updated_at > now()-interval '18 seconds') AS fresh
       FROM guided_devices d LEFT JOIN sessions s ON s.token_hash=d.session_hash AND s.expires_at>now()
       LEFT JOIN companion_island_links l ON l.device_hash=d.token_hash AND l.user_id=s.user_id
@@ -174,7 +178,25 @@ export class IslandViewController {
       revision: r.revision,
       observation,
       canAsk: this.llm.available,
+      voice: this.voice.state(r),
     };
+  }
+  @Post("voice/glasses")
+  @Header("Cache-Control", "private, no-store")
+  async reserveVoice(@Req() req: FastifyRequest) {
+    const link = await this.deviceView(req);
+    if (!link.world_id) throw expired();
+    if (!this.limits.allow("voice:" + link.user_id, 6, 60000))
+      throw new ApiError(429, "BUSY", "请稍后再试。");
+    return this.voice.reserve(link);
+  }
+  @Post("voice/:id/glasses-start")
+  async startVoice(@Req() req: FastifyRequest, @Param("id") id: string) {
+    return this.voice.start(await this.deviceView(req), uuid(id));
+  }
+  @Delete("voice/:id")
+  async stopVoice(@Req() req: FastifyRequest, @Param("id") id: string) {
+    return this.voice.stop(await this.deviceView(req), uuid(id));
   }
   @Post("question")
   async ask(

@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { CONFIG, type Config } from "../core/config.js";
 import { Database } from "../core/database.js";
 import { ApiError } from "../core/errors.js";
-import { AgoraGateway, type VoiceContext } from "./agora.js";
+import { AgoraGateway, type VoiceContext, type IslandVoiceContext } from "./agora.js";
 
 type Scope = { user: string; session: string; book: string };
 type Glasses = { device: string; revision: number; focusRevision?: number };
@@ -145,6 +145,18 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
         "VOICE_START",
         "请求已过期、已经启动或已达每日 12 次测试上限。",
       );
+    await this.attach(id, ctx, !!glasses);
+    return glasses ? {id,seconds:300} : {id,...g.ticket(id),seconds:300};
+  }
+
+  get islandGateway() {
+    return this.gateway?.glassesEnabled ? this.gateway : null;
+  }
+
+  // Both modes reserve the same per-user slot before starting a paid agent.
+  async attach(id: string, ctx: VoiceContext | IslandVoiceContext, glasses: boolean) {
+    const g = this.gateway;
+    if (!g) throw unavailable();
     let agent: string | undefined;
     try {
       agent = await g.join(id, ctx, !!glasses);
@@ -153,9 +165,7 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
         [id, agent],
       );
       if (attached.rows[0]?.status !== "active") throw busy();
-      return glasses
-        ? { id, seconds: 300 }
-        : { id, ...g.ticket(id), seconds: 300 };
+      return {agent};
     } catch (e) {
       if (agent) {
         await this.db.pool.query(

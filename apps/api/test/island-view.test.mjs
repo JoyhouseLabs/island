@@ -150,7 +150,108 @@ test("island guide follows its chosen window, recovers the latest view and pins 
     assert.ok(moved.revision > entered.revision);
     await ok(publish(newKey, 5, room, second));
     assert.equal((await snapshot()).observation.title, "私家花园 · 温室旁");
-    await ok(publish(newKey, 7, null, second));
+    const { GuidedVoice } = await import("../dist/reading/guided-voice.js");
+    const { AgoraGateway } = await import("../dist/reading/agora.js");
+    const { ContentService } = await import("../dist/content/content.js");
+    const provider = [];
+    app.get(GuidedVoice).gateway = new AgoraGateway(
+      {
+        appId: "a".repeat(32),
+        certificate: "b".repeat(32),
+        pipelineId: "studio",
+        whipOrigin: "https://whip.example.test",
+      },
+      async (url, init) => {
+        provider.push({ url, body: init.body, method: init.method });
+        if (url.endsWith("/history"))
+          return Response.json({
+            contents: [
+              { role: "user", content: "私人问题" },
+              { role: "assistant", content: "试着对比两页。" },
+            ],
+          });
+        return Response.json(
+          url.endsWith("/join") ? { agent_id: "test-agent" } : {},
+        );
+      },
+    );
+    app.get(ContentService).bookEdition = async (user, book) => {
+      assert.equal(user, users[0]);
+      assert.equal(book, "test-book");
+      return {
+        book: {
+          title: "例书",
+          chapters: [{ lines: ["第一句"] }, { lines: ["第二句"] }],
+        },
+      };
+    };
+    const voice = base + "/voice";
+    assert.equal(
+      (await call("POST", voice + "/glasses", owner, {})).statusCode,
+      401,
+    );
+    const reservation = await ok(call("POST", voice + "/glasses", glasses, {}));
+    assert.ok(reservation.whip.token);
+    const pathVoice = voice + "/" + reservation.id;
+    assert.equal(
+      (await call("POST", voice + "/glasses", glasses, {})).statusCode,
+      409,
+    );
+    const start = () => call("POST", pathVoice + "/glasses-start", glasses, {});
+    const started = await ok(start());
+    assert.equal(started.agent, undefined);
+    assert.equal((await start()).statusCode, 409);
+    assert.match(provider[0].body, /温室旁/);
+    const waitFor = async (predicate) => {
+      for (let i = 0; i < 60; i++) {
+        if (await predicate()) return;
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      assert.fail("guide did not sync");
+    };
+    await ok(
+      publish(
+        newKey,
+        7,
+        { ...room, reading: { book: "test-book", page: 1 } },
+        second,
+      ),
+    );
+    await waitFor(() =>
+      provider.some(
+        (p) => p.url.endsWith("/update") && p.body.includes("第一句"),
+      ),
+    );
+    await waitFor(
+      async () => (await snapshot()).voice.caption?.text === "试着对比两页。",
+    );
+    assert.ok(!JSON.stringify(await snapshot()).includes("私人问题"));
+    await ok(
+      publish(
+        newKey,
+        8,
+        { ...room, reading: { book: "test-book", page: 2 } },
+        second,
+      ),
+    );
+    assert.equal((await snapshot()).voice.caption, undefined);
+    await waitFor(() =>
+      provider.some(
+        (p) => p.url.endsWith("/update") && p.body.includes("第二句"),
+      ),
+    );
+    assert.equal(provider.filter((p) => p.url.endsWith("/join")).length, 1);
+    assert.equal(provider.filter((p) => p.url.endsWith("/update")).length, 2);
+    assert.ok(
+      provider.some((p) => p.url.endsWith("/history") && p.method === "GET"),
+    );
+    await ok(call("DELETE", pathVoice, glasses));
+    assert.ok(provider.at(-1).url.endsWith("/leave"));
+    await ok(publish(newKey, 9, null, second));
+    assert.equal(
+      (await call("POST", voice + "/glasses", glasses, {})).statusCode,
+      409,
+    );
     assert.equal((await snapshot()).observation, null);
   } finally {
     await app?.close();

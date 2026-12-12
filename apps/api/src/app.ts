@@ -60,6 +60,7 @@ import { VoiceBilling } from "./learning/voice/billing.js";
 import { VoiceChatController, VoiceAdminController } from "./learning/voice/controller.js";
 import { TutorService, TutorController } from "./learning/tutor.js";
 import { GuidedVoice } from "./reading/guided-voice.js";
+import { IslandVoice } from "./reading/island-voice.js";
 import { IslandViewController } from "./reading/island-view.js";
 import { GuidedReadingController } from "./reading/guided.js";
 import { ReadingService, ReadingController } from "./reading/reading.js";
@@ -196,7 +197,7 @@ export async function createApplication(config: Config = loadConfig()) {
       AdminService,
       LlmService, AgentRuntime,
       NpcService,
-      ReadingService, GuidedVoice,
+      ReadingService, GuidedVoice, IslandVoice,
       StudioService, StoriesService,
       SocietyService,
       StudyService, StudyAdminService, StudyGenerateService,
