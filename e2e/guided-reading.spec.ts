@@ -343,6 +343,16 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await expect.poll(readHint).toBe(book.passages[0].question);
     await original.getByRole("button", { name: "下一页" }).click();
     await expect.poll(readHint).toBe(book.passages[1].question);
+    // After reload the visible PDF must keep publishing without pairing again.
+    let claims = 0;
+    page.on("request", (req) => {
+      if (req.url().endsWith("/follow")) claims++;
+    });
+    await page.reload();
+    await expect(original.getByLabel("跳到原书页码")).toHaveValue("2");
+    await original.getByRole("button", { name: "上一页" }).click();
+    await expect.poll(readHint).toBe(book.passages[0].question);
+    expect(claims).toBe(0);
   } finally {
     await editor.close();
   }
@@ -720,8 +730,36 @@ test("主岛游戏窗口把可恢复的向导视野发送给已配对眼镜", as
   await page.getByRole("button", { name: "岛上向导", exact: true }).click();
   await panel.getByRole("button", { name: "停止跟随" }).click();
   await expect.poll(async () => (await read()).observation).toBeNull();
+  const guide = page.getByRole("button", { name: "岛上向导", exact: true });
+  await page.reload();
+  await guide.click();
+  await expect(panel.getByRole("button", { name: "停止跟随" })).toHaveCount(0);
   await panel.getByRole("button", { name: "已配对，跟随此窗口" }).click();
   await expect
     .poll(async () => (await read()).observation?.view.area, { timeout: 45000 })
     .toBeTruthy();
+
+  // A duplicate tab inherits sessionStorage, but must not publish until asked.
+  const [copy] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.evaluate(() => { window.open("/books", "_blank"); }),
+  ]);
+  const copyGuide = copy.getByRole("button", { name: "岛上向导", exact: true });
+  await copyGuide.click();
+  const copyDialog = copy.getByRole("dialog", { name: "岛上向导" });
+  await expect(copyDialog.getByRole("button", { name: "已配对，跟随此窗口" })).toBeVisible();
+  // Simulate the original tab losing its network before the other takes over.
+  await page.route("**/guided/island/*/events", (route) => route.abort());
+  await copyDialog.getByRole("button", { name: "已配对，跟随此窗口" }).click();
+  await expect.poll(async () => (await read()).observation?.view.spot).toBe("书架");
+
+  // An old window cannot steal the new source by reloading its saved lease.
+  await page.unroute("**/guided/island/*/events");
+  await page.reload();
+  await guide.click();
+  await expect(panel.getByText("跟随已切换窗口或配对已到期，请检查连接。")).toBeVisible();
+  await page.reload();
+  await guide.click();
+  await expect(panel.getByRole("button", { name: "已配对，跟随此窗口" })).toBeVisible();
+  await copy.close();
 });
