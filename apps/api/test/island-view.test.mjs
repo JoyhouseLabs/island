@@ -125,7 +125,32 @@ test("island guide follows its chosen window, recovers the latest view and pins 
       title: "花圃旁",
       view,
     });
-    await ok(publish(newKey, 3, null, second));
+    const room = {
+      area: "room",
+      room: "library",
+      spot: "阅读角",
+      hint: "看看桌上的书",
+      facing: null,
+      nearby: null,
+    };
+    const entered = await ok(publish(newKey, 3, room, second));
+    assert.equal((await snapshot()).observation.title, "林间书屋 · 阅读角");
+    assert.deepEqual(await ok(publish(newKey, 4, room, second)), {
+      revision: entered.revision,
+      events: [],
+    });
+    assert.equal(
+      (await publish(newKey, 5, { ...room, room: "unknown" }, second))
+        .statusCode,
+      400,
+    );
+    const moved = await ok(
+      publish(newKey, 6, { ...room, room: "garden", spot: "温室旁" }, second),
+    );
+    assert.ok(moved.revision > entered.revision);
+    await ok(publish(newKey, 5, room, second));
+    assert.equal((await snapshot()).observation.title, "私家花园 · 温室旁");
+    await ok(publish(newKey, 7, null, second));
     assert.equal((await snapshot()).observation, null);
   } finally {
     await app?.close();

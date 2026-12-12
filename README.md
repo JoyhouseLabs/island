@@ -14,7 +14,7 @@
 
 小墨书童安卓 0.6 和网页版在读书时共用一行导航，展示返回、书名、本书笔记和眼镜设置。书架和登录页保留各自的导航。安卓读书页以原书、目录和私人笔记为主，手机与眼镜均可翻原书。眼镜优先显示该页预先准备的解释和问题，长段每屏约四行正文。上下屏只切换当前页内容，其他页沿用已有段落导读。阅读中的麦克风位于右下角，点击后选择通话设备。[阅读工具入口](docs/123-reader-tools.md) · [单行导航发布与真机验证](docs/126-book-navigation.md) · [安卓原书阅读页](docs/127-android-original-reading.md) · [页码同步](docs/128-guided-page-sync.md) · [小墨书童首批十页与眼镜翻屏](docs/129-xiaomo-shutong.md) · [眼镜阅读排版](docs/133-rokid-reading-lines.md) · [小墨跨场景架构与书页、实体卡试点](docs/134-xiaomo-context-architecture.md)
 
-小墨书童增加了「岛上向导」。岛主可以选择一个行走中的游戏窗口，让眼镜显示化身所在区域、镜头对准的伙伴和身边可以交谈的对象。读书和向导可在眼镜内切换。[架构、配对与验证范围](docs/135-island-guide.md) · [主岛向导生产发布](docs/136-island-guide-release.md)
+小墨书童增加了「岛上向导」。岛主可让眼镜跟随同一游戏窗口跨场景移动。书屋选句、伙伴档案、附近地标和部分游戏活动按优先级更新提示。前台每秒同步，短暂断网后自动重试。[事件流与重连设计](docs/137-island-guide-events.md) · 读书和向导可在眼镜内切换。[架构、配对与验证范围](docs/135-island-guide.md) · [主岛向导生产发布](docs/136-island-guide-release.md)
 
 眼镜上的「口述感想」把本次口述作为临时草稿交到手机，由读者在手机核对、修改和保存。手机仅在收到本段口述时显示接收操作。[眼镜口述与手机草稿](docs/124-rokid-phone-drafts.md) · [手机私人笔记简化发布记录](docs/125-private-notes-release.md)
 

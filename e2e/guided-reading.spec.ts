@@ -603,6 +603,78 @@ test("主岛游戏窗口把可恢复的向导视野发送给已配对眼镜", as
     .poll(async () => (await read()).observation?.view.area, { timeout: 45000 })
     .toBeTruthy();
   expect((await read()).world).toBe(world.id);
+  await panel.getByRole("button", { name: "关闭" }).click();
+  async function travel(name: string) {
+    await page
+      .locator(".game-nav")
+      .getByRole("button", { name: "地图", exact: true })
+      .click();
+    await page
+      .locator(".nav-grid")
+      .getByRole("button", { name: new RegExp("^" + name) })
+      .first()
+      .click();
+  }
+  await travel("林间书屋");
+  await expect
+    .poll(async () => (await read()).observation?.view.room, { timeout: 45000 })
+    .toBe("library");
+  const library = await read();
+  expect(library.observation.title).toContain("林间书屋");
+  expect(library.observation.view.hint).toBeTruthy();
+  await page.getByRole("button", { name: "书屋活动", exact: true }).click();
+  await page.getByRole("button", { name: "读书", exact: true }).click();
+  await page.locator(".shelf-book").filter({ hasText: "学而" }).first().click();
+  const line = page.locator(".reader-page p").first();
+  await line.click();
+  const selected = await line.innerText();
+  await expect
+    .poll(async () => (await read()).observation?.view.hint)
+    .toContain(selected.slice(0, 12));
+  await page.getByRole("button", { name: "下一页", exact: true }).click();
+  await expect
+    .poll(async () => (await read()).observation?.title)
+    .toContain("第2页");
+  const shelf = page.getByRole("dialog", { name: "林间书屋的书架" });
+  await shelf.getByRole("button", { name: "书架", exact: true }).click();
+  await shelf
+    .locator(".shelf-book")
+    .filter({ hasText: "千字文" })
+    .first()
+    .click();
+  const secondLine = shelf.locator(".reader-page p").nth(1);
+  await secondLine.click();
+  const expectedLine = await secondLine.innerText();
+  await expect
+    .poll(async () => (await read()).observation?.view.hint)
+    .toContain(expectedLine);
+  await page.getByRole("button", { name: "合上书架" }).click();
+  await expect
+    .poll(async () => (await read()).observation?.view.spot ?? "")
+    .not.toContain("第2页");
+  let attempts = 0,
+    blocked = true;
+  await page.route("**/guided/island/*/events", (route) => {
+    attempts++;
+    return blocked ? route.abort() : route.continue();
+  });
+  await expect.poll(() => attempts).toBeGreaterThanOrEqual(2);
+  await travel("恐龙公园");
+  await expect(page).toHaveURL(/dinosaur/);
+  blocked = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect
+    .poll(async () => (await read()).observation?.view.room, { timeout: 45000 })
+    .toBe("dinosaur");
+  await travel("外围探索");
+  await expect
+    .poll(async () => (await read()).observation?.view.area, { timeout: 45000 })
+    .toBe("wilderness");
+  await travel("主岛");
+  await expect
+    .poll(async () => (await read()).observation?.source, { timeout: 45000 })
+    .toBe("主岛");
+  await page.getByRole("button", { name: "岛上向导", exact: true }).click();
   await panel.getByRole("button", { name: "停止跟随" }).click();
   await expect.poll(async () => (await read()).observation).toBeNull();
   await panel.getByRole("button", { name: "已配对，跟随此窗口" }).click();
