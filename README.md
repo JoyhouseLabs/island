@@ -6,13 +6,13 @@
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
-当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261212-reader-tools-v1`**，管理台为 **`20261212-reading-dictation-v1`**，两个 API 为 **`20261212-reading-studio-v1`**。[眼镜口述与手机私人笔记](docs/120-reading-dictation-release.md) · [原书入口与摘选](docs/119-reader-source-release.md) · [安卓整书阅读与手机共读布局](docs/118-mobile-full-book-reading.md) · [手机精读目录上线](docs/117-mobile-reading-directory-release.md) · 后台可对照《纳瓦尔宝典》原稿，维护全书 59 段编排说明并试玩眼镜导读。[精读工作台上线与验证](docs/114-reading-workbench-production-release.md) · [全书上线与验证](docs/112-naval-full-production-release.md) · [前一版精读与 PDF 阅读修复](docs/110-guided-reading-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
+当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261212-rokid-drafts-v1`**，管理台为 **`20261212-reading-dictation-v1`**，两个 API 为 **`20261212-reading-studio-v1`**。[眼镜口述与手机私人笔记](docs/120-reading-dictation-release.md) · [原书入口与摘选](docs/119-reader-source-release.md) · [安卓整书阅读与手机共读布局](docs/118-mobile-full-book-reading.md) · [手机精读目录上线](docs/117-mobile-reading-directory-release.md) · 后台可对照《纳瓦尔宝典》原稿，维护全书 59 段编排说明并试玩眼镜导读。[精读工作台上线与验证](docs/114-reading-workbench-production-release.md) · [全书上线与验证](docs/112-naval-full-production-release.md) · [前一版精读与 PDF 阅读修复](docs/110-guided-reading-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
 
 精读语音支持声网 AI Studio 已发布的智能体，服务端按当前段落发起对话。安卓 0.3 在通话页显示当前段落，可选择蓝牙眼镜或手机后开始，结束后可回到本段写感想。[小墨的声网配置和验证](docs/122-agora-studio-reading.md)
 
 安卓 0.4 把本书的眼镜配对、断开和服务地址统一到顶部「连接设置」。阅读中的麦克风入口位于右下角，点击后选择通话设备。网页版可从书名上方的「设备」管理眼镜。[阅读工具入口与发布验证](docs/123-reader-tools.md)
 
-眼镜上的「口述感想」把本次口述作为临时草稿交到手机，由读者在手机核对、修改和保存。[眼镜口述与手机草稿](docs/124-rokid-phone-drafts.md)
+眼镜上的「口述感想」把本次口述作为临时草稿交到手机，由读者在手机核对、修改和保存。手机仅在收到本段口述时显示接收操作。[眼镜口述与手机草稿](docs/124-rokid-phone-drafts.md)
 
 岛主登录自己的主岛后可从「建造 → 搭房子」开始搭墙、铺地、装楼梯和木门。书屋建造面板可用「铲子」点选拆除和撤销。[宅地发布与验证](docs/94-homestead-production-release.md)
 

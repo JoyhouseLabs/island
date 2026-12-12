@@ -248,6 +248,7 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await page.getByRole("button", { name: "记下我的想法" }).click();
     const input = page.getByRole("textbox", { name: "这一段让我想到" });
     await expect(input).toBeFocused();
+    await expect(page.getByText("用眼镜口述", { exact: true })).toHaveCount(0);
     await input.fill("这周试一次");
     const transfer = await page.request.put(game + "/api/guided/books/" + id + "/dictations/" + randomUUID(), {
       headers: hdr, data: { version: current.version, passageId: current.next, text: "眼镜口述的想法" },
