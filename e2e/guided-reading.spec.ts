@@ -470,12 +470,21 @@ test.describe("安卓语音入口", () => {
     await page.route("**/api/guided/books", (r) =>
       r.fulfill({ json: { books: [{ ...book, count: 2 }] } }),
     );
+    let passageId = "first";
+    await page.route("**/api/guided/books/" + id + "/pdf", r =>
+      r.fulfill({ contentType: "application/pdf", body: demoPdf() }),
+    );
+    await page.route("**/api/guided/books/" + id + "/position", r => {
+      passageId = r.request().postDataJSON().passageId;
+      return r.fulfill({ json: {} });
+    });
     await page.route("**/api/guided/books/" + id, (r) =>
       r.fulfill({
         json: {
           ...book,
           version: 1,
-          passageId: "first",
+          readerPdf: "test-pdf",
+          passageId,
           revision: 1,
           notes: [],
           pairedDevices: 1,
@@ -486,6 +495,10 @@ test.describe("安卓语音入口", () => {
     await page.goto("/read-along");
     await page.getByRole("button", { name: new RegExp(bookTitle) }).click();
     await expect(page.getByRole("button", { name: "确认通话请求" })).toBeVisible();
+    await expect(page.locator(".reading-card")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "小墨问" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "阅读目录" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "私人笔记" })).toBeVisible();
     await expect(page.getByRole("button", { name: "眼镜与连接设置" })).toHaveCount(0);
     expect(await page.evaluate(() => window.dispatchEvent(new Event("island-reading-settings", { cancelable: true })))).toBe(false);
     await expect(page.getByRole("dialog")).toContainText("已配对 1 台");
@@ -537,5 +550,15 @@ test.describe("安卓语音入口", () => {
     await expect(
       page.getByRole("button", { name: "取消对话请求" }),
     ).toBeVisible();
+    await page.getByRole("button", { name: "关闭", exact: true }).click();
+    const pdf = page.getByRole("region", { name: "原书全文" });
+    await pdf.getByRole("button", { name: "下一页" }).click();
+    const usePage = pdf.getByRole("button", { name: /将本页设为当前段落/ });
+    await usePage.click();
+    await expect(usePage).toHaveCount(0);
+    await expect(pdf.getByLabel("跳到原书页码")).toHaveValue("2");
+    expect(passageId).toBe("second");
+    await page.getByRole("button", { name: "确认通话请求" }).click();
+    await expect(native).toHaveAttribute("href", /passage=second/);
   });
 });
