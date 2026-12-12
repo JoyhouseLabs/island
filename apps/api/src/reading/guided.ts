@@ -167,7 +167,12 @@ export class GuidedReadingController {
         ? device.excerpt
         : null;
     const index = current.passages.findIndex((p) => p.id === current.passageId);
+    const original = current.passages[index]!;
+    const page = current.pdfPage ?? original.page;
+    const card = await this.pageCard(current.readerPdf, page);
     return {
+      pageCount: card?.page_count ?? null,
+      pagePrepared: !!card?.explanation,
       voice: await this.voice.state({
         user: device.user_id,
         session: device.session_hash,
@@ -181,8 +186,9 @@ export class GuidedReadingController {
       // The installed glasses display passage.page in their HUD.
       passage: {
         ...current.passages[index],
-        page: current.pdfPage ?? current.passages[index]!.page,
+        page,
         ...(current.unguided ? { title: "阅读原书", guide: "本页暂无导读。", question: "", text: "" } : {}),
+        ...(card?.explanation ? { title: current.title, guide: card.explanation, question: card.question ?? "", text: "" } : {}),
       },
       index,
       count: current.passages.length,
@@ -190,6 +196,13 @@ export class GuidedReadingController {
       next: current.passages[index + 1]?.id,
       excerpt: current.unguided ? null : excerpt,
     };
+  }
+  private async pageCard(sha: string | null | undefined, page: number) {
+    if (!sha) return null;
+    const result = await this.db.pool.query(
+      "SELECT page_count,explanation,question FROM guided_pdf_pages WHERE pdf_sha=$1 AND page=$2",
+      [sha,page]);
+    return result.rows[0];
   }
   private async current(userId: string, bookId: string) {
     const edition = await this.edition(userId, bookId);
@@ -264,6 +277,10 @@ export class GuidedReadingController {
     const page = body.page;
     if (page !== undefined && (!current.readerPdf || !Number.isSafeInteger(page) || page <= 0 || page > 20000))
       throw invalid();
+    if (page !== undefined) {
+      const first = await this.pageCard(current.readerPdf, 1);
+      if (first && page > first.page_count) throw invalid();
+    }
     const passage = page === undefined
       ? current.passages.find(p => p.id === body.passageId)
       : current.passages.find(p => p.page <= page && page <= (p.endPage ?? p.page));
@@ -374,12 +391,13 @@ export class GuidedReadingController {
     if (now.unguided || !t || now.version !== t.version || now.passageId !== t.passageId)
       throw changed();
     const p = now.passages.find((p) => p.id === t.passageId)!;
+    const card = await this.pageCard(now.readerPdf, now.pdfPage ?? p.page);
     return {
       book: now.title,
       title: p.title,
       source: now.pdfPage ? p.source + " · PDF 第 " + now.pdfPage + " 页" : p.source,
-      guide: p.guide,
-      question: p.question,
+      guide: card?.explanation ?? p.guide,
+      question: card?.question ?? p.question,
     };
   }
   @Get("books/:bookId/voice")

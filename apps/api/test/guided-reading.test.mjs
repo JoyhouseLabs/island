@@ -279,6 +279,21 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
       assert.equal(hud.passage.title, expected.title);
       assert.equal((await ok(call("GET", base, phone))).pdfPage, page);
     }
+    const {readerPdf: digest} = await ok(call("GET", base, phone));
+    await pool.query(`INSERT INTO guided_pdf_pages(pdf_sha,page,page_count,body,explanation,question)
+      VALUES ($1,104,240,'本页材料','本页讲解','本页问题？') ON CONFLICT DO NOTHING`, [digest]);
+    try {
+      await at(104);
+      const hud = await ok(call("GET", "/api/guided/device", glasses));
+      assert.equal(hud.pagePrepared,true);
+      assert.equal(hud.pageCount,240);
+      assert.equal(hud.passage.guide,"本页讲解");
+      assert.equal(hud.passage.question,"本页问题？");
+      await at(105);
+      assert.equal((await ok(call("GET", "/api/guided/device", glasses))).pagePrepared,false);
+    } finally {
+      await pool.query("DELETE FROM guided_pdf_pages WHERE pdf_sha=$1 AND page=104",[digest]);
+    }
     const state = await ok(call("GET", base, phone));
     await ok(call("PUT", base + "/position", glasses, { ...changedTarget, revision: state.revision }));
     assert.equal((await ok(call("GET", base, phone))).pdfPage, second.page);
