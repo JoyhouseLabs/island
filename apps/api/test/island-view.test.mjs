@@ -100,7 +100,7 @@ test("island guide follows its chosen window, recovers the latest view and pins 
       assert.ok(opts.messages[1].content.includes("水伊布"));
       return "镜头对着水伊布。";
     };
-    assert.equal((await ok(ask())).answer, "镜头对着水伊布。");
+    for (let i = 0; i < 8; i++) assert.equal((await ok(ask())).answer, "镜头对着水伊布。");
     model.completion = async () => {
       await ok(publish(producer, 5, { ...view, area: "garden" }));
       return "旧视野回答";
@@ -200,6 +200,11 @@ test("island guide follows its chosen window, recovers the latest view and pins 
     const start = () => call("POST", pathVoice + "/glasses-start", glasses, {});
     const started = await ok(start());
     assert.equal(started.agent, undefined);
+    assert.equal(started.seconds, undefined);
+    await pool.query(
+      "UPDATE guided_voice_sessions SET started_at=now()-interval '7 minutes',expires_at=now()+interval '45 seconds' WHERE id=$1",
+      [reservation.id],
+    );
     assert.equal((await start()).statusCode, 409);
     assert.match(provider[0].body, /温室旁/);
     const waitFor = async (predicate) => {
@@ -247,6 +252,18 @@ test("island guide follows its chosen window, recovers the latest view and pins 
     );
     await ok(call("DELETE", pathVoice, glasses));
     assert.ok(provider.at(-1).url.endsWith("/leave"));
+    const renewed = await pool.query(
+      "SELECT expires_at>now()+interval '3 minutes' AS renewed FROM guided_voice_sessions WHERE id=$1",
+      [reservation.id],
+    );
+    assert.equal(renewed.rows[0].renewed, true);
+    // Exercise both the former per-minute and rolling account limits.
+    for (let i = 0; i < 13; i++) {
+      const again = await ok(call("POST", voice + "/glasses", glasses, {}));
+      const path = voice + "/" + again.id;
+      await ok(call("POST", path + "/glasses-start", glasses, {}));
+      await ok(call("DELETE", path, glasses));
+    }
     await ok(publish(newKey, 9, null, second));
     assert.equal(
       (await call("POST", voice + "/glasses", glasses, {})).statusCode,

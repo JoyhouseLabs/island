@@ -46,15 +46,27 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() {
     clearInterval(this.timer);
   }
-  async state(s: Scope) {
+  // Only an active foreground call may renew its own lease. A lost DELETE,
+  // process restart or stalled client cannot leave an account busy indefinitely.
+  async renew(id: string, device: string | null) {
+    await this.db.pool.query(
+      `UPDATE guided_voice_sessions SET expires_at=now()+interval '6 minutes'
+       WHERE id=$1 AND status='active' AND glasses_device IS NOT DISTINCT FROM $2::text
+       AND expires_at>now() AND expires_at<now()+interval '3 minutes'`,
+      [id, device],
+    );
+  }
+  async state(s: Scope, heartbeat?: { id: unknown; device: string | null }) {
     const r = this.gateway
       ? (
           await this.db.pool.query(
-            "SELECT id,status,passage_id,edition,glasses_device IS NOT NULL AS glasses FROM guided_voice_sessions WHERE user_id=$1 AND session_hash=$2 AND book_id=$3 AND status<>'ended' AND expires_at>now()",
+            "SELECT id,status,passage_id,edition,expires_at<now()+interval '3 minutes' AS needs_renewal,glasses_device IS NOT NULL AS glasses FROM guided_voice_sessions WHERE user_id=$1 AND session_hash=$2 AND book_id=$3 AND status<>'ended' AND expires_at>now()",
             [s.user, s.session, s.book],
           )
         ).rows[0]
       : undefined;
+    if (heartbeat && r?.status === "active" && r.needs_renewal && heartbeat.id === r.id)
+      await this.renew(r.id, heartbeat.device);
     return {
       enabled: !!this.gateway,
       glassesEnabled: !!this.gateway?.glassesEnabled,
@@ -119,14 +131,14 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
     const g = this.gateway;
     if (!g) throw unavailable();
     const r = await this.db.pool.query(
-      `UPDATE guided_voice_sessions SET status='starting',started_at=now(),expires_at=now()+interval '5 minutes'
+      `UPDATE guided_voice_sessions SET status='starting',started_at=now(),expires_at=now()+interval '6 minutes'
       WHERE id=$1 AND user_id=$2 AND session_hash=$3 AND book_id=$4 AND passage_id=$5 AND edition=$6 AND status='requested' AND expires_at>now()
       AND focus_revision=$9 AND COALESCE((SELECT revision FROM companion_focus WHERE session_hash=$3 AND book_id=$4),0)=$9
       AND glasses_device IS NOT DISTINCT FROM $7::text AND reading_revision IS NOT DISTINCT FROM $8::integer
       AND ($7::text IS NULL OR (
         EXISTS(SELECT 1 FROM guided_devices WHERE token_hash=$7 AND session_hash=$3 AND book_id=$4 AND expires_at>now())
         AND COALESCE((SELECT revision FROM guided_positions WHERE user_id=$2 AND book_id=$4),0)=$8))
-      AND (SELECT count(*) FROM guided_voice_sessions WHERE user_id=$2 AND started_at>now()-interval '24 hours')<12 RETURNING id`,
+      RETURNING id`,
       [
         id,
         s.user,
@@ -143,10 +155,10 @@ export class GuidedVoice implements OnModuleInit, OnModuleDestroy {
       throw new ApiError(
         409,
         "VOICE_START",
-        "请求已过期、已经启动或已达每日 12 次测试上限。",
+        "通话请求已失效或阅读位置已改变，请重新开始。",
       );
     await this.attach(id, ctx, !!glasses);
-    return glasses ? {id,seconds:300} : {id,...g.ticket(id),seconds:300};
+    return glasses ? { id } : { id, ...g.ticket(id) };
   }
 
   get islandGateway() {

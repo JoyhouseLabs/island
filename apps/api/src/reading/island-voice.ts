@@ -7,8 +7,7 @@ import { ContentService } from "../content/content.js";
 import { GuidedVoice } from "./guided-voice.js";
 import type { IslandVoiceContext } from "./agora.js";
 
-// Outside the book-id grammar. Use the same account lock, expiry, sweep and
-// daily allowance as reading. passage_id identifies the island in this scope.
+// Outside the book-id grammar. Use the same account lock and disconnect cleanup as reading. passage_id identifies the island in this scope.
 const scope = "@island";
 const unavailable = () =>
   new ApiError(
@@ -113,7 +112,7 @@ export class IslandVoice implements OnModuleDestroy {
       throw unavailable();
     const context = await this.context(link);
     const r = await this.db.pool.query(
-      `UPDATE guided_voice_sessions v SET status='starting',started_at=now(),expires_at=now()+interval '5 minutes'
+      `UPDATE guided_voice_sessions v SET status='starting',started_at=now(),expires_at=now()+interval '6 minutes'
        FROM companion_island_links l JOIN guided_devices d ON l.device_hash=d.token_hash
        JOIN sessions s ON s.token_hash=d.session_hash
        WHERE v.id=$1 AND v.user_id=$2 AND v.session_hash=$3 AND v.book_id=$4 AND v.passage_id=$5
@@ -121,7 +120,6 @@ export class IslandVoice implements OnModuleDestroy {
        AND s.user_id=v.user_id AND s.token_hash=v.session_hash AND d.token_hash=v.glasses_device
        AND d.expires_at>now() AND s.expires_at>now() AND l.world_id::text=v.passage_id AND l.user_id=v.user_id
        AND l.revision=$7 AND l.producer_hash=$8 AND l.updated_at>now()-interval '18 seconds' AND l.snapshot IS NOT NULL
-       AND (SELECT count(*) FROM guided_voice_sessions WHERE user_id=$2 AND started_at>now()-interval '24 hours')<12
        RETURNING v.id`,
       [
         id,
@@ -154,7 +152,7 @@ export class IslandVoice implements OnModuleDestroy {
     };
     call.timer.unref();
     this.calls.set(device, call);
-    return { id, seconds: 300 };
+    return { id };
   }
 
   // One update at a time per live agent. Always sample the newest committed
@@ -165,8 +163,8 @@ export class IslandVoice implements OnModuleDestroy {
     try {
       const g = this.voice.islandGateway;
       if (!g || Date.now() - c.lastSeen > 18000) throw unavailable();
-      const { rows } = await this.db.pool.query<Link>(
-        `SELECT l.*, (l.updated_at>now()-interval '18 seconds') AS fresh
+      const { rows } = await this.db.pool.query<Link & { needs_renewal: boolean }>(
+        `SELECT l.*, v.expires_at<now()+interval '3 minutes' AS needs_renewal, (l.updated_at>now()-interval '18 seconds') AS fresh
         FROM guided_voice_sessions v JOIN companion_island_links l ON l.device_hash=v.glasses_device
         JOIN guided_devices d ON d.token_hash=l.device_hash AND d.session_hash=v.session_hash
         JOIN sessions s ON s.token_hash=d.session_hash AND s.user_id=v.user_id
@@ -176,6 +174,7 @@ export class IslandVoice implements OnModuleDestroy {
       );
       const link = rows[0];
       if (!link || !link.fresh) throw unavailable();
+      if (link.needs_renewal) await this.voice.renew(c.id, device);
       if (link.revision !== c.revision) {
         c.caption = undefined;
         const context = await this.context(link);

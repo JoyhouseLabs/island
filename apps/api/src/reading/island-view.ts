@@ -186,8 +186,6 @@ export class IslandViewController {
   async reserveVoice(@Req() req: FastifyRequest) {
     const link = await this.deviceView(req);
     if (!link.world_id) throw expired();
-    if (!this.limits.allow("voice:" + link.user_id, 6, 60000))
-      throw new ApiError(429, "BUSY", "请稍后再试。");
     return this.voice.reserve(link);
   }
   @Post("voice/:id/glasses-start")
@@ -218,8 +216,6 @@ export class IslandViewController {
       b.question.length > 240
     )
       throw invalid();
-    if (!this.limits.allow("ask:" + r.user_id, 6, 60000))
-      throw new ApiError(429, "BUSY", "请稍后再问。");
     const answer = await this.llm.completion({
       maxTokens: 160,
       messages: [

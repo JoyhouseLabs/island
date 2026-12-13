@@ -17,7 +17,8 @@ type ProviderConfig = {
 };
 export type AgoraConfig = AgoraProject &
   (ProviderConfig | { pipelineId: string });
-export const voiceSeconds = 300;
+// Credential lifetime only. Live calls use a renewable database lease.
+const credentialSeconds = 24 * 60 * 60;
 export function loadAgora(env: NodeJS.ProcessEnv): AgoraConfig | null {
   if (env.GUIDED_VOICE_ENABLED !== "true") return null;
   function required(name: string) {
@@ -137,8 +138,8 @@ export class AgoraGateway {
       this.channel(id),
       uid,
       tokens.RtcRole.PUBLISHER,
-      voiceSeconds,
-      voiceSeconds,
+      credentialSeconds,
+      credentialSeconds,
     );
   }
   ticket(id: string) {
@@ -160,7 +161,7 @@ export class AgoraGateway {
       version: "1.0",
       appID: this.config.appId,
       streamID: channel,
-      exp: Math.floor(Date.now() / 1000) + voiceSeconds,
+      exp: Math.floor(Date.now() / 1000) + credentialSeconds,
       action: "pub",
       enableSubAuth: true,
     };
@@ -257,8 +258,8 @@ export class AgoraGateway {
                 cfg.certificate,
                 this.channel(id),
                 agentUid,
-                voiceSeconds,
-                voiceSeconds,
+                credentialSeconds,
+                credentialSeconds,
               )
             : this.token(id, 1),
           idle_timeout: 30,

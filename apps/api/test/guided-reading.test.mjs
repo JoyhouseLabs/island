@@ -178,6 +178,15 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
     const ticket = starts.find((r) => r.statusCode === 201).json();
     assert.match(ticket.token, /^007/);
     assert.equal(ticket.uid, 2);
+    const ageCall = id => pool.query(
+      "UPDATE guided_voice_sessions SET started_at=now()-interval '7 minutes',expires_at=now()+interval '45 seconds' WHERE id=$1", [id]);
+    const renewed = async id => (await pool.query(
+      "SELECT expires_at>now()+interval '3 minutes' AS renewed FROM guided_voice_sessions WHERE id=$1", [id])).rows[0].renewed;
+    await ageCall(v.id);
+    await ok(call("GET", voice, phone));
+    assert.equal(await renewed(v.id),false);
+    await ok(call("GET", voice, {...phone,"x-island-voice":v.id}));
+    assert.equal(await renewed(v.id),true);
     assert.equal(providerCalls.length, 1);
     assert.match(
       providerCalls[0].init.headers.Authorization,
@@ -213,13 +222,18 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
     const claims = JSON.parse(Buffer.from(payload,"base64url"));
     assert.equal(claims.streamID, direct.whip.channel);
     assert.equal(claims.enableSubAuth,true);
-    assert.ok(claims.exp > Date.now()/1000 && claims.exp <= Date.now()/1000 + 300);
+    assert.ok(claims.exp > Date.now()/1000 + 300 && claims.exp <= Date.now()/1000 + 86400);
     const startDirect = voice + "/" + direct.id + "/glasses-start";
     assert.equal((await call("POST", startDirect, otherDevice, directTarget)).statusCode,409);
     assert.equal((await call("POST", startDirect, glasses, {...directTarget, revision:1})).statusCode,409);
     assert.equal((await call("POST", voice + "/" + direct.id + "/start", phone, originalTarget)).statusCode,409);
     const result = await ok(call("POST", startDirect, glasses, directTarget));
-    assert.deepEqual(result,{id:direct.id,seconds:300});
+    assert.deepEqual(result,{id:direct.id});
+    await ageCall(direct.id);
+    await ok(call("GET", "/api/guided/device", {...otherDevice,"x-island-voice":direct.id}));
+    assert.equal(await renewed(direct.id), false);
+    await ok(call("GET", "/api/guided/device", {...glasses,"x-island-voice":direct.id}));
+    assert.equal(await renewed(direct.id), true);
     assert.equal((await call("POST", startDirect, glasses, directTarget)).statusCode,409);
     const directProps = JSON.parse(providerCalls.at(-1).init.body).properties;
     assert.equal(directProps.channel, direct.whip.channel);
@@ -232,6 +246,11 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
     assert.ok(!JSON.stringify(directState).includes(direct.whip.token));
     await ok(call("DELETE", voice + "/" + direct.id, glasses));
     assert.equal((await ok(call("GET", voice, phone))).id, undefined);
+    for (let i=0; i<13; i++) {
+      const next = await reqVoice();
+      await ok(call("POST", voice + "/" + next.id + "/start", phone, originalTarget));
+      await ok(call("DELETE", voice + "/" + next.id, phone));
+    }
     const expired = await reqVoice();
     await pool.query(
       "UPDATE guided_voice_sessions SET expires_at=now()-interval '1 second' WHERE id=$1",

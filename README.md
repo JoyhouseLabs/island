@@ -6,6 +6,8 @@
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
+小墨语音进入密集测试，岛上向导与伴读取消每分钟、每日启动次数和单次五分钟限制。新版眼镜和安卓端在线时续期，离开前请主动挂断。[操作与连接状态](docs/142-guide-conversation.md)
+
 主岛新增[小墨带我玩 · 给远方的朋友留一盏灯](https://island.joyhouse.chat/journey/lamp)。在互动绘本中读《论语》、做灯、替小狐狸试走夜路，最后可把作品保存到自己的三维家园。网页可单独玩，已跟随的眼镜同步每一步。[演示步骤与实现范围](docs/144-lamp-journey.md) · [上线与验证](docs/145-lamp-journey-release.md)
 
 当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261213-lamp-journey-v1`**，管理台为 **`20261212-study-course-v1`**，两个 API 为 **`20261212-guide-call-v1`**。[眼镜直连语音发布与验证](docs/130-glasses-voice-release.md) · [眼镜口述与手机私人笔记](docs/120-reading-dictation-release.md) · [原书入口与摘选](docs/119-reader-source-release.md) · [安卓整书阅读与手机共读布局](docs/118-mobile-full-book-reading.md) · [手机精读目录上线](docs/117-mobile-reading-directory-release.md) · 后台可对照《纳瓦尔宝典》原稿，维护全书 59 段编排说明并试玩眼镜导读。[精读工作台上线与验证](docs/114-reading-workbench-production-release.md) · [全书上线与验证](docs/112-naval-full-production-release.md) · [前一版精读与 PDF 阅读修复](docs/110-guided-reading-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)

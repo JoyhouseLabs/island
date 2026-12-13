@@ -220,7 +220,7 @@ export class GuidedReadingController {
         user: device.user_id,
         session: device.session_hash,
         book: device.book_id,
-      }),
+      }, { id: req.headers["x-island-voice"], device: device.token_hash }),
       paired: true,
       noteId: randomUUID(),
       bookId: device.book_id,
@@ -347,7 +347,6 @@ export class GuidedReadingController {
     if (!device.user_id || device.book_id !== book) throw unpaired();
     await this.target(device.user_id, book, body);
     if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 1000) throw invalid();
-    this.limit("dictation:" + device.user_id, 30);
     await this.db.pool.query("DELETE FROM guided_dictations WHERE expires_at<=now()");
     const result = await this.db.pool.query(
       `INSERT INTO guided_dictations(device_hash,id,version,passage_id,body)
@@ -460,7 +459,9 @@ export class GuidedReadingController {
   @Get("books/:bookId/voice")
   async voiceStatus(@Req() req: FastifyRequest, @Param("bookId") book: string) {
     const s = await this.voiceScope(req, book);
-    const v = await this.voice.state(s);
+    const v = await this.voice.state(s, req.headers.authorization ? undefined : {
+      id: req.headers["x-island-voice"], device: null,
+    });
     if (v.id && v.status !== "closing") {
       try {
         await this.voiceContext(s.user, book, {
@@ -481,7 +482,6 @@ export class GuidedReadingController {
     @Body() t: { version: number; passageId: string },
   ) {
     const s = await this.voiceScope(req, book);
-    this.limit("voice-request:" + s.user, 12);
     const focus = await this.focus(s.session, book);
     await this.voiceContext(s.user, book, t, undefined, focus);
     return this.voice.request(s, t, undefined, focus.revision);
@@ -502,7 +502,6 @@ export class GuidedReadingController {
   async reserveGlassesVoice(@Req() req: FastifyRequest, @Param("bookId") book: string,
     @Body() t: { version: number; passageId: string; revision: number }, @Res({ passthrough: true }) reply: FastifyReply) {
     const { scope, binding } = await this.glassesVoice(req, book, t);
-    this.limit("voice-request:" + scope.user, 12);
     reply.header("Cache-Control", "no-store");
     return this.voice.request(scope, t, binding);
   }
