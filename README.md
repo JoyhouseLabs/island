@@ -14,13 +14,13 @@
 
 精读语音支持声网 AI Studio 已发布的智能体，服务端按当前段落发起对话。安卓 0.3 在通话页显示当前段落，可选择蓝牙眼镜或手机后开始，结束后可回到本段写感想。[小墨的声网配置和验证](docs/122-agora-studio-reading.md)
 
-眼镜直连语音已在生产启用。首次用手机选书配对，之后点眼镜上的「在眼镜上和小墨聊」即可用眼镜收音和播放。「工具」里的「用安卓通话」保留手机接听。服务端按 PDF 版本和当前页取原文，并带入本次选句。眼镜直连需要为该声网项目配置已开通的双向 WHIP 网关。[配置与真机验证范围](docs/122-agora-studio-reading.md#眼镜直连语音) · [眼镜启动网络错误修复](docs/131-rokid-startup-response.md) · [镜腿滑动与按钮高亮](docs/132-rokid-temple-navigation.md)
+眼镜直连语音已在生产启用。打开小墨书童，首次在[主岛](https://island.joyhouse.chat/island)的「岛上向导」输入主岛配对码。进入书屋、打开原书、点灯或回到户外都沿用该窗口的连接。眼镜选「开始对话」即可讨论当前内容。眼镜直连需要为该声网项目配置已开通的双向 WHIP 网关。[配置与真机验证范围](docs/122-agora-studio-reading.md#眼镜直连语音) · [眼镜启动网络错误修复](docs/131-rokid-startup-response.md) · [镜腿滑动与按钮高亮](docs/132-rokid-temple-navigation.md)
 
 阅读以网页版[林间书屋](https://island.joyhouse.chat/books)为主。书屋「读书」和网页书架共用书单。点[《纳瓦尔宝典》](https://island.joyhouse.chat/books/naval-reading)可登录读原书，已跟随本窗口的岛上向导根据 PDF 页码更新问题。独立安卓应用暂停单独迭代，保留旧版兼容。[书架与跟随说明](docs/139-unified-shelf.md) · [统一书架发布与验证](docs/140-unified-shelf-release.md)
 
 小墨书童安卓 0.6 和网页版在读书时共用一行导航，展示返回、书名、本书笔记和眼镜设置。书架和登录页保留各自的导航。安卓读书页以原书、目录和私人笔记为主，手机与眼镜均可翻原书。眼镜优先显示该页预先准备的解释和问题，长段每屏约四行正文。上下屏只切换当前页内容，其他页沿用已有段落导读。阅读中的麦克风位于右下角，点击后选择通话设备。[阅读工具入口](docs/123-reader-tools.md) · [单行导航发布与真机验证](docs/126-book-navigation.md) · [安卓原书阅读页](docs/127-android-original-reading.md) · [页码同步](docs/128-guided-page-sync.md) · [小墨书童首批十页与眼镜翻屏](docs/129-xiaomo-shutong.md) · [眼镜阅读排版](docs/133-rokid-reading-lines.md) · [小墨跨场景架构与书页、实体卡试点](docs/134-xiaomo-context-architecture.md)
 
-小墨书童的「岛上向导」支持主动开启声网连续对话，换场景或书页后可接着问。另可用「问小墨」单次提问并朗读。[操作、数据和验证范围](docs/142-guide-conversation.md) · [声网跨场景联测与发布](docs/143-guide-conversation-release.md) · 岛主可让眼镜跟随同一游戏窗口跨场景移动。书屋选句、伙伴档案、附近地标和部分游戏活动按优先级更新提示。前台每秒同步，短暂断网后自动重试。已开启跟随的标签页刷新后会自动恢复，换窗口时仍需主动接管。[事件流与重连设计](docs/137-island-guide-events.md) · [刷新恢复上线与实测](docs/141-guide-resume-release.md) · 读书和向导可在眼镜内切换。[架构、配对与验证范围](docs/135-island-guide.md) · [主岛向导生产发布](docs/136-island-guide-release.md) · [跨场景上线与实测](docs/138-scene-guide-release.md)
+小墨书童的「岛上向导」支持主动开启声网连续对话，换场景或书页后可接着问。另可用「问小墨」单次提问并朗读。[操作、数据和验证范围](docs/142-guide-conversation.md) · [声网跨场景联测与发布](docs/143-guide-conversation-release.md) · 岛主可让眼镜跟随同一游戏窗口跨场景移动。书屋选句、伙伴档案、附近地标和部分游戏活动按优先级更新提示。前台每秒同步，短暂断网后自动重试。已开启跟随的标签页刷新后会自动恢复，换窗口时仍需主动接管。[事件流与重连设计](docs/137-island-guide-events.md) · [刷新恢复上线与实测](docs/141-guide-resume-release.md) · 主岛配对后无需在眼镜切换模式。[架构、配对与验证范围](docs/135-island-guide.md) · [主岛向导生产发布](docs/136-island-guide-release.md) · [跨场景上线与实测](docs/138-scene-guide-release.md)
 
 眼镜上的「口述感想」把本次口述作为临时草稿交到手机，由读者在手机核对、修改和保存。手机仅在收到本段口述时显示接收操作。[眼镜口述与手机草稿](docs/124-rokid-phone-drafts.md) · [手机私人笔记简化发布记录](docs/125-private-notes-release.md)
 
@@ -45,11 +45,11 @@
 
 《纳瓦尔宝典》精读按 240 页中文 PDF 编排成 59 个单元，覆盖五章全部 36 个正文小节及卷首、书后材料。读者打开书页内的「阅读目录」，可按章节、段名或 PDF 页码找段落，并看到当前在读位置。生产后台可查看私有全文、按页码维护导读并发布。新版精读工作台可对照原书、逐段维护阅读意图和练习，并模拟眼镜朗读、切段与笔记确认。[精读开发交接](docs/116-guided-reading-developer-handoff.md) · [全流程验收计划](docs/115-guided-reading-acceptance-plan.md) · [工作台操作与验证范围](docs/113-guided-reading-workbench.md) · [全书维护与自动测试](docs/111-guided-reading-flow.md) · [比赛方案](docs/108-guided-reading.md) · [声网接入](docs/109-guided-voice.md)
 
-手机打开有读者版 PDF 的精读书时直接显示原书，配对后可从当前精读页摘选文字给眼镜。仅无线上原书时提供本机 PDF。读者可从第 1 页开始、继续本机书签、按页进入精读。手机竖屏共读采用单页翻阅。
+手机打开有读者版 PDF 的精读书时直接显示原书，眼镜跟随主岛窗口中的原书页码。仅无线上原书时提供本机 PDF。读者可从第 1 页开始、继续本机书签、按页进入精读。手机竖屏共读采用单页翻阅。
 
 眼镜调试版 1.0.2 支持说“乐奇”后口述感想，核对文字后再次唤醒说“发到手机”。[免点击口述操作与验证](docs/121-handsfree-reading-dictation.md)
 
-眼镜口述后可选择「发到手机修改」。本次配对的手机可在对应版本和段落的「私人笔记」接收文字，已有草稿可追加，核对后点「保存感想」。传送有效期十分钟，独立于声网实时对话开关。
+阅读页的私人笔记由读者确认保存，岛上向导不会把声网对话自动写入笔记。旧版读书配对与摘选发送入口已移除。
 
 ## 仓库组成：服务端 + 开源客户端
 

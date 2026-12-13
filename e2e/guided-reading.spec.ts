@@ -2,6 +2,10 @@ import { pickCreationGround } from "./creation-helpers";
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+// The fixture inserts a PDF before afterAll. Never let pg fall back to the default database.
+if (!process.env.TEST_DATABASE_URL) process.loadEnvFile(".env");
+if (!process.env.TEST_DATABASE_URL || !new URL(process.env.TEST_DATABASE_URL).pathname.endsWith("_test"))
+  throw Error("test database required");
 const game = "http://127.0.0.1:5206",
   admin = "http://127.0.0.1:5207";
 const prefix = "flow-" + randomUUID().slice(0, 8),
@@ -75,7 +79,6 @@ function demoPdf() {
 }
 let ownerId: string | undefined;
 test.afterAll(async () => {
-  if (!process.env.TEST_DATABASE_URL) process.loadEnvFile(".env");
   const url = process.env.TEST_DATABASE_URL;
   if (!url || !new URL(url).pathname.endsWith("_test"))
     throw Error("test database required");
@@ -104,7 +107,7 @@ test.afterAll(async () => {
     await db.end();
   }
 });
-test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复、确认和读后回顾", async ({
+test("编辑发布 → 主岛配对 → 原书跟随 → 草稿恢复、确认和读后回顾", async ({
   browser,
   page,
 }) => {
@@ -188,7 +191,7 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await expect(page.getByRole("heading", { name: "留意细节" })).toBeVisible();
     await expect(page.getByText(/实时语音暂未开放/)).toHaveCount(0);
     await page.getByRole("button", { name: "和小墨聊本段" }).click();
-    await expect(page.getByRole("dialog")).toContainText("实时语音暂未开放");
+    await expect(page.getByRole("dialog")).toContainText("请先在主岛开启");
     await page.getByRole("button", { name: "关闭", exact: true }).click();
     const original = page.getByRole("region", { name: "原书全文" });
     await expect(original.getByLabel("跳到原书页码")).toHaveValue("1");
@@ -220,21 +223,18 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
         () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     ).toBe(true);
-    await page.getByRole("button", { name: "眼镜与连接设置" }).click();
+    await page.getByRole("button", { name: "卡片与阅读工具" }).click();
     const device = await (
       await page.request.post(game + "/api/guided/devices", { data: {} })
     ).json();
     const hdr = { authorization: "Bearer " + device.token };
-    await page.getByRole("textbox", { name: "配对码" }).fill("0000 0000");
-    await page.getByRole("button", { name: "确认配对" }).click();
-    await expect(
-      page.getByRole("alert").filter({ hasText: /配对码/ }),
-    ).toBeVisible();
-    await page
-      .getByRole("textbox", { name: "配对码" })
-      .fill(device.code.slice(0, 4) + " " + device.code.slice(4));
-    await page.getByRole("button", { name: "确认配对" }).click();
-    await expect(page.getByRole("dialog")).toContainText("已配对 1 台");
+    await expect(page.getByRole("textbox", { name: /配对码/ })).toHaveCount(0);
+    // Exercise the existing dictation/position APIs with a legacy fixture, without a reader pairing UI.
+    const legacy = await page.request.post(game + "/api/guided/books/" + id + "/pair", {
+      headers: { origin: game }, data: { code: device.code },
+    });
+    expect(legacy.ok()).toBe(true);
+    await expect(page.getByRole("dialog")).not.toContainText("已配对");
     await page.getByLabel("实体卡编号").fill("xm-001");
     await page.getByRole("button", {name:"打开卡片"}).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -244,18 +244,11 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await page.getByRole("button",{name:/回到《/}).click();
     await expect(navigation.getByRole("heading",{name:bookTitle})).toBeVisible();
     await expect(page.locator('input[type=file]')).toHaveCount(0);
-    await original.getByText("摘选本页文字给眼镜", { exact: true }).click();
-    await page
-      .getByLabel("逐行加入摘选")
-      .selectOption({ label: "A line to notice" });
-    await page.getByRole("button", { name: "发送到我的眼镜" }).click();
+    await expect(original.getByText("摘选本页文字给眼镜", { exact: true })).toHaveCount(0);
     const getGlasses = async () =>
       await (
         await page.request.get(game + "/api/guided/device", { headers: hdr })
       ).json();
-    await expect
-      .poll(async () => (await getGlasses()).excerpt)
-      .toBe("A line to notice");
     const current = await getGlasses();
     expect(
       (
@@ -310,12 +303,12 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     ).toBeVisible();
     await expect(page.getByText("这周试一次 眼镜口述的想法", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "继续阅读当前段" }).click();
-    await page.getByRole("button", { name: "眼镜与连接设置" }).click();
-    await page.getByRole("button", { name: "断开此书的眼镜" }).click();
-    await page.getByRole("button", { name: "保留连接" }).click();
-    await page.getByRole("button", { name: "断开此书的眼镜" }).click();
-    await page.getByRole("button", { name: "确认断开" }).click();
-    await expect(page.getByRole("dialog")).toContainText("未配对");
+    await page.getByRole("button", { name: "卡片与阅读工具" }).click();
+    await expect(page.getByRole("dialog")).not.toContainText("断开");
+    await expect(page.getByRole("textbox", { name: /配对码/ })).toHaveCount(0);
+    await page.request.delete(game + "/api/guided/books/" + id + "/devices", {
+      headers: { origin: game }, data: {},
+    });
     expect(
       (
         await page.request.get(game + "/api/guided/device", { headers: hdr })
@@ -335,10 +328,14 @@ test("编辑发布 → 手机与眼镜同步 → 原书摘选 → 草稿恢复�
     await page.goto("/books");
     await page.getByRole("button", { name: "岛上向导", exact: true }).click();
     const panel = page.getByRole("dialog", { name: "岛上向导" });
-    await panel.getByLabel("向导配对码").fill(pair.code);
+    await expect(panel.getByLabel("主岛配对码")).toHaveCount(0);
+    await panel.getByRole("link", { name: "回主岛配对" }).click();
+    await page.getByRole("button", { name: "岛上向导", exact: true }).click();
+    await panel.getByLabel("主岛配对码").fill(pair.code.slice(0,4) + " " + pair.code.slice(4));
     await panel.getByRole("button", { name: "配对并跟随" }).click();
-    await expect(panel.getByText("眼镜正在跟随这个游戏窗口。")).toBeVisible();
+    await expect(panel.getByText("此窗口已开启跟随，进入书屋和其他场景无需再配对。")).toBeVisible();
     await panel.getByRole("button", { name: "关闭" }).click();
+    await page.goto("/books");
     await pdfBook.click();
     await original.getByRole("button", { name: "从头开始" }).click();
     await expect.poll(readHint).toBe(book.passages[0].question);
@@ -563,9 +560,9 @@ test.describe("安卓语音入口", () => {
     await expect(page.getByRole("heading", { name: "小墨问" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "阅读目录" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "私人笔记" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "眼镜与连接设置" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "卡片与阅读工具" })).toHaveCount(0);
     expect(await page.evaluate(() => window.dispatchEvent(new Event("island-reading-settings", { cancelable: true })))).toBe(false);
-    await expect(page.getByRole("dialog")).toContainText("已配对 1 台");
+    await expect(page.getByRole("dialog")).not.toContainText("已配对");
     await expect(page.getByRole("link", { name: "服务地址" })).toHaveAttribute("href", "island-reading://settings");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -650,9 +647,9 @@ test("主岛游戏窗口把可恢复的向导视野发送给已配对眼镜", as
   await page.goto("/island?world=" + world.id);
   await page.getByRole("button", { name: "岛上向导", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "岛上向导" });
-  await panel.getByLabel("向导配对码").fill(pair.code);
+  await panel.getByLabel("主岛配对码").fill(pair.code);
   await panel.getByRole("button", { name: "配对并跟随" }).click();
-  await expect(panel.getByText("眼镜正在跟随这个游戏窗口。")).toBeVisible();
+  await expect(panel.getByText("此窗口已开启跟随，进入书屋和其他场景无需再配对。")).toBeVisible();
   await expect
     .poll(async () => (await read()).observation?.view.area, { timeout: 45000 })
     .toBeTruthy();
@@ -791,9 +788,9 @@ test("迎客灯旅程跟随、刷新、保存及真实家园摆放", async ({ pa
   await page.goto("/island?world=" + world.id);
   await page.getByRole("button", { name: "岛上向导", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "岛上向导" });
-  await panel.getByLabel("向导配对码").fill(pair.code);
+  await panel.getByLabel("主岛配对码").fill(pair.code);
   await panel.getByRole("button", { name: "配对并跟随" }).click();
-  await expect(panel.getByText("眼镜正在跟随这个游戏窗口。")).toBeVisible();
+  await expect(panel.getByText("此窗口已开启跟随，进入书屋和其他场景无需再配对。")).toBeVisible();
   await expect
     .poll(async () => (await read()).observation?.view.area, { timeout: 45000 })
     .toBeTruthy();
