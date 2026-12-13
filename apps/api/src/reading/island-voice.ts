@@ -189,7 +189,9 @@ export class IslandVoice implements OnModuleDestroy {
         void g
           .latestReply(c.agent, c.id)
           .then((reply) => {
-            if (!reply || reply.key === c.lastKey) return;
+            if (!reply || this.calls.get(device) !== c) return;
+            if (reply.hangup) return this.close(device, c);
+            if (reply.key === c.lastKey) return;
             c.lastKey = reply.key;
             if (revision === c.revision) c.caption = reply;
           })

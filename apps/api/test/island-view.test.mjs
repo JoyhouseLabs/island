@@ -154,6 +154,12 @@ test("island guide follows its chosen window, recovers the latest view and pins 
     const { AgoraGateway } = await import("../dist/reading/agora.js");
     const { ContentService } = await import("../dist/content/content.js");
     const provider = [];
+    let history = [
+      { role: "user", content: "挂断" },
+      { role: "assistant", content: "结束通话" },
+      { role: "user", content: "私人问题，怎么挂断？" },
+      { role: "assistant", content: "试着对比两页。" },
+    ];
     app.get(GuidedVoice).gateway = new AgoraGateway(
       {
         appId: "a".repeat(32),
@@ -165,10 +171,7 @@ test("island guide follows its chosen window, recovers the latest view and pins 
         provider.push({ url, body: init.body, method: init.method });
         if (url.endsWith("/history"))
           return Response.json({
-            contents: [
-              { role: "user", content: "私人问题" },
-              { role: "assistant", content: "试着对比两页。" },
-            ],
+            contents: history,
           });
         return Response.json(
           url.endsWith("/join") ? { agent_id: "test-agent" } : {},
@@ -250,8 +253,17 @@ test("island guide follows its chosen window, recovers the latest view and pins 
     assert.ok(
       provider.some((p) => p.url.endsWith("/history") && p.method === "GET"),
     );
+    // A standalone command in the last user turn also works without a wake word.
+    // The assistant response may already be present by the time we poll.
+    history = [
+      { role: "user", content: "乐奇，挂断。" },
+      { role: "assistant", content: "好的。" },
+    ];
+    await waitFor(() => provider.some((p) => p.url.endsWith("/leave")));
+    assert.equal((await snapshot()).voice.id, undefined);
     await ok(call("DELETE", pathVoice, glasses));
-    assert.ok(provider.at(-1).url.endsWith("/leave"));
+    assert.equal(provider.filter((p) => p.url.endsWith("/leave")).length, 1);
+    history = [];
     const renewed = await pool.query(
       "SELECT expires_at>now()+interval '3 minutes' AS renewed FROM guided_voice_sessions WHERE id=$1",
       [reservation.id],

@@ -330,8 +330,15 @@ export class AgoraGateway {
       contents?: { role: string; content: string }[];
     };
     const messages = body?.contents;
-    if (!Array.isArray(messages) || !messages.some((m) => m?.role === "user"))
-      return;
+    if (!Array.isArray(messages)) return;
+    // Only an exact, standalone utterance from the most recent user turn
+    // can end this guide call. Never match the assistant or earlier turns.
+    const user = messages.filter((message) => message?.role === "user").at(-1);
+    if (!user) return;
+    if (typeof user?.content === "string" &&
+        /^(?:乐奇)?(?:取消连接|结束对话|结束通话|结束眼镜通话|挂断)$/.test(
+          user.content.replace(/[\s，。！、,.!]/g, ""),
+        )) return { hangup: true as const };
     const last = messages.at(-1);
     if (last?.role !== "assistant" || typeof last.content !== "string") return;
     const text = last.content.replace(/\s+/g, " ").trim();

@@ -6,7 +6,7 @@
 
 官网与主岛欢迎区均可直接打开[岛屿手记](https://joyhouse.chat/updates.html)，首页的最近更新可跳到对应条目。[本次发布与验证](docs/96-family-welcome-production-release.md)
 
-小墨语音进入密集测试，岛上向导与伴读取消每分钟、每日启动次数和单次五分钟限制。新版眼镜和安卓端在线时续期，离开前请主动挂断。眼镜会分步显示麦克风、声网音频和小墨入会进度。[操作与连接状态](docs/142-guide-conversation.md) · [眼镜 1.0.17 连接提示](docs/147-voice-setup-release.md) · [密集测试版发布与验证](docs/146-voice-test-release.md)
+小墨语音进入密集测试，岛上向导与伴读取消每分钟、每日启动次数和单次五分钟限制。新版眼镜和安卓端在线时续期，离开前请主动挂断。眼镜会分步显示连接进度，支持单击或唤醒后说「取消连接」「结束对话」「挂断」。[操作与连接状态](docs/142-guide-conversation.md) · [眼镜 1.0.17 连接提示](docs/147-voice-setup-release.md) · [密集测试版发布与验证](docs/146-voice-test-release.md)
 
 主岛新增[小墨带我玩 · 给远方的朋友留一盏灯](https://island.joyhouse.chat/journey/lamp)。在互动绘本中读《论语》、做灯、替小狐狸试走夜路，最后可把作品保存到自己的三维家园。网页可单独玩，已跟随的眼镜同步每一步。[演示步骤与实现范围](docs/144-lamp-journey.md) · [上线与验证](docs/145-lamp-journey-release.md)
 
