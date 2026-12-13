@@ -58,6 +58,7 @@ import { ApiError, uuid } from "../core/errors.js";
 import { CONFIG, type Config } from "../core/config.js";
 import { PresenceHub } from "../core/presence.js";
 import { SlidingWindow } from "../core/llm.js";
+import { recordSeen } from "../content/journal.js";
 function record(row: Record<string, any>): WorldRecord {
   return {
     id: row.id,
@@ -568,6 +569,14 @@ export class WorldsService {
         target,
       );
       const result = record(next);
+      // A creation standing on the owner's own island is a deed the server
+      // has seen itself, so it — not the browser — writes it to the journal,
+      // in the same transaction as the save that put it there. Once: after
+      // that the journal holds the fact, and the save goes on as before.
+      const deeds =
+        row.snapshot.scene === "island" && applied.snapshot.creations?.length
+          ? await recordSeen(c, owner, { type: "creation.placed" })
+          : [];
       // 新协议保存独立的紧凑提交回执，重试返回当前世界；旧协议仍引用
       // 历史版本。两种方式都不在每份幂等记录里重复存储整个家园。
       await c.query(
@@ -585,15 +594,20 @@ export class WorldsService {
       );
       await this.pruneHistory(c, id);
       return {
-        result: modern
-          ? {
-              ...result,
-              receipt: {
-                commitId: p.idempotencyKey,
-                appliedRevision: result.revision,
-              },
-            }
-          : result,
+        result: {
+          ...(modern
+            ? {
+                ...result,
+                receipt: {
+                  commitId: p.idempotencyKey,
+                  appliedRevision: result.revision,
+                },
+              }
+            : result),
+          // What this save earned, for the browser to say aloud. Absent when
+          // it earned nothing, and on a retry, which earns nothing again.
+          ...(deeds.length ? { deeds } : {}),
+        },
         changed: true as const,
       };
     });

@@ -220,8 +220,8 @@ for (const mobile of [false, true]) {
     await expect(
       menu(page, "更多").getByRole("button", { name: /^建造/ }),
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "成长与小目标", exact: true }).click();
-    await expect(menu(page, "成长")).toBeVisible();
+    await page.getByRole("button", { name: "成长档案", exact: true }).click();
+    await expect(menu(page, "成长档案")).toBeVisible();
     await page.screenshot({ path: `.local/menu-island-${mobile}.png` });
     expect(
       await page.evaluate(

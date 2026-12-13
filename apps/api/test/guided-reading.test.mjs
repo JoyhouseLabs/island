@@ -396,6 +396,39 @@ test("draft, publish, phone/device handoff, private excerpt, notes, revision con
     const state = await ok(call("GET", base, phone));
     await ok(call("PUT", base + "/position", glasses, { ...changedTarget, revision: state.revision }));
     assert.equal((await ok(call("GET", base, phone))).pdfPage, second.page);
+    // Read to where the guide ends: a book finished is a deed the server has
+    // seen itself. Written with the move that finished it, and told to the
+    // browser with what it granted — the first time only. Somebody who has
+    // not read it before: the reader above reached the last passage already.
+    const opened = await ok(call("GET", base, other));
+    const last = opened.passages.at(-1).id;
+    const place = (passageId, revision) =>
+      ok(
+        call("PUT", base + "/position", other, {
+          version: opened.version,
+          passageId,
+          revision,
+        }),
+      );
+    const finished = await place(last, opened.revision);
+    assert.deepEqual(finished.deeds, [
+      { id: "book-friend", title: "书屋常客", stars: 2, badges: ["书屋常客"] },
+    ]);
+    const kept = await ok(call("GET", "/api/inventory", other));
+    assert.equal(kept.done["book-friend"], true);
+    assert.equal(kept.done["badge-book"], true);
+    assert.equal(kept.counts["book.finished:" + bookId], 1);
+    // Away and back to the end: nothing more is earned, and nothing is said.
+    const away = await place(opened.passages[0].id, finished.revision);
+    assert.equal(away.deeds, undefined);
+    const again = await place(last, away.revision);
+    assert.equal(again.deeds, undefined);
+    assert.equal(
+      (await ok(call("GET", "/api/inventory", other))).counts[
+        "book.finished:" + bookId
+      ],
+      1,
+    );
     await ok(call("DELETE", base + "/devices", phone));
     assert.equal(
       (await call("GET", "/api/guided/device", glasses)).statusCode,

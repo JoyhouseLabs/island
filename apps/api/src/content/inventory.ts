@@ -23,10 +23,21 @@ import {
   buyUnlock,
   collectItem,
   emptyGrowth,
+  goalEvent,
+  isServerEvent,
   starterTasks,
-  type GrowthState,
-  type TaskDef,
+  serverEvents,
+  type Completion,
 } from "@island/world-core";
+import {
+  blank,
+  compose,
+  fromGrowth,
+  lockJournal,
+  recordEvent,
+  toGrowth,
+  writeJournal,
+} from "./journal.js";
 import { Database } from "../core/database.js";
 import { AuthService } from "../auth/auth.js";
 import { ContentService } from "./content.js";
@@ -35,7 +46,14 @@ import { SlidingWindow } from "../core/llm.js";
 
 type Stored = InventoryState & { fresh: boolean };
 const isStudyEvent = (type: string) => type.startsWith("study.");
-const studyTaskIds = starterTasks.filter((task) => isStudyEvent(task.goal.event)).map((task) => task.id);
+const isServerSet = (type: string) => serverEvents.includes(type);
+const withGoal = (is: (type: string) => boolean) =>
+  starterTasks.filter((task) => is(goalEvent(task.goal).event));
+const studyTaskIds = withGoal(isStudyEvent).map((task) => task.id);
+/** The tasks the server completes on its own word, and all each of them grants. */
+const serverOwned = new Set(
+  withGoal(isServerSet).flatMap((task) => [task.id, ...task.rewards]),
+);
 
 @Injectable()
 export class InventoryService {
@@ -103,12 +121,22 @@ export class InventoryService {
       studyTaskIds.some((id) => Object.hasOwn(parsed.data.done, id))
     )
       throw new ApiError(403, "EVENT_NOT_YOURS", "学习进度由伙伴替你记下。");
+    // So is a creation standing on the island or a book read to its end: the
+    // server writes those when it sees them, and takes nobody's word for
+    // them — not as a count, which the next deed would complete a task from,
+    // nor as a completion or a badge.
+    if (
+      // A count is keyed by its event and detail: "book.finished:<book id>".
+      Object.keys(parsed.data.counts).some((key) => isServerSet(key.split(":")[0]!)) ||
+      Object.keys(parsed.data.done).some((id) => serverOwned.has(id))
+    )
+      throw new ApiError(403, "EVENT_NOT_YOURS", "这些事岛上会替你记下。");
     this.checkKnown(parsed.data);
     return this.db.transaction(async (c) => {
       const current = await this.lock(c, userId);
       if (!current.fresh)
         throw new ApiError(409, "ALREADY_STARTED", "云端已经有一份背包，没有覆盖它。");
-      await this.write(c, userId, parsed.data);
+      await writeJournal(c, userId, parsed.data);
       return parsed.data;
     });
   }
@@ -121,8 +149,12 @@ export class InventoryService {
     const action = parsed.data.action;
     // Whether a study question was answered right is the server's to say
     // (StudyService.answer judges it and records it): the browser may not.
-    if (action.op === "event" && isStudyEvent(action.type))
-      throw new ApiError(403, "EVENT_NOT_YOURS", "这件事由伙伴替你记下。");
+    if (action.op === "event" && isServerEvent(action.type))
+      throw new ApiError(
+        403,
+        "EVENT_NOT_YOURS",
+        isStudyEvent(action.type) ? "这件事由伙伴替你记下。" : "这件事岛上会替你记下。",
+      );
     return this.db.transaction(async (c) => {
       await this.lock(c, userId);
       const prior = (
@@ -144,7 +176,7 @@ export class InventoryService {
       const next = applyAction(journal ? compose(journal, items) : blank(), action);
       if (Object.keys(next.counts).length > 200)
         throw new ApiError(422, "TOO_MANY_EVENTS", "记录的事情已经太多了。");
-      await this.write(c, userId, next);
+      await writeJournal(c, userId, next);
       await c.query(
         "INSERT INTO inventory_ops(user_id,key,result) VALUES($1,$2,$3)",
         [userId, parsed.data.idempotencyKey, JSON.stringify(next)],
@@ -159,36 +191,21 @@ export class InventoryService {
     });
   }
 
-  /**
-   * Records one deed in the journal on the server's own authority, for
-   * deeds the browser is not trusted to report (a study question answered
-   * right). Inside a transaction the caller has begun, so the deed lands
-   * together with the record that earned it and neither can exist without
-   * the other. The caller must hold the journal's lock first
-   * (`await this.lockJournal(c, userId)`).
-   */
-  async recordEventIn(
-    c: PoolClient,
-    userId: string,
-    event: { type: string; detail?: string },
-  ): Promise<TaskDef[]> {
-    const journal = (
-      await c.query("SELECT * FROM growth_journals WHERE user_id=$1", [userId])
-    ).rows[0];
-    const items = (
-      await c.query(
-        "SELECT item_id, quantity FROM inventory_items WHERE user_id=$1",
-        [userId],
-      )
-    ).rows;
-    const { state, completed } = applyGrowthEvent(
-      journal ? compose(journal, items) : blank(),
-      event,
-    );
-    if (Object.keys(state.counts).length > 200)
-      throw new ApiError(422, "TOO_MANY_EVENTS", "记录的事情已经太多了。");
-    await this.write(c, userId, fromGrowth(state));
-    return completed;
+  /** Records one deed in the journal on the server's own authority, for
+   *  deeds the browser is not trusted to report (a study question answered
+   *  right). Inside a transaction the caller has begun, so the deed lands
+   *  together with the record that earned it and neither can exist without
+   *  the other. The caller must hold the journal's lock first
+   *  (`await this.lockJournal(c, userId)`). */
+  recordEventIn(c: PoolClient, userId: string, event: { type: string; detail?: string }) {
+    return recordEvent(c, userId, event);
+  }
+
+  /** The journal's lock for a transaction about to read or write it. Held
+   *  until that transaction ends. One lock for every writer: the browser's
+   *  own deeds here, and the server's elsewhere (see `journal.ts`). */
+  lockJournal(c: PoolClient, userId: string) {
+    return lockJournal(c, userId);
   }
 
   private limit(userId: string) {
@@ -219,15 +236,6 @@ export class InventoryService {
     }
   }
 
-  /** Takes the journal's lock for a transaction about to read or write the
-   *  journal. Held until that transaction ends. One lock for every writer:
-   *  the browser's own deeds, and the server's (see recordEventIn). */
-  async lockJournal(c: PoolClient, userId: string) {
-    await c.query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", [
-      `inventory:${userId}`,
-    ]);
-  }
-
   /** The journal's lock, then whether the journal is still empty enough for
    *  the browser's own to be imported over it. */
   private async lock(c: PoolClient, userId: string): Promise<{ fresh: boolean }> {
@@ -256,70 +264,6 @@ export class InventoryService {
         Object.keys(done).length === 0,
     };
   }
-
-  private async write(c: PoolClient, userId: string, state: InventoryState) {
-    await c.query(
-      `INSERT INTO growth_journals(user_id,stars,counts,done,deeds,updated_at)
-       VALUES($1,$2,$3,$4,$5,now())
-       ON CONFLICT(user_id) DO UPDATE SET
-         stars=excluded.stars, counts=excluded.counts, done=excluded.done,
-         deeds=excluded.deeds, updated_at=now()`,
-      [
-        userId,
-        state.stars,
-        JSON.stringify(state.counts),
-        JSON.stringify(state.done),
-        JSON.stringify(state.deeds),
-      ],
-    );
-    await c.query("DELETE FROM inventory_items WHERE user_id=$1", [userId]);
-    const rows = [
-      ...Object.entries(state.collected).map(([id, quantity]) => [id, quantity] as const),
-      ...Object.keys(state.owned).map((id) => [id, 1] as const),
-    ];
-    for (const [itemId, quantity] of rows)
-      await c.query(
-        "INSERT INTO inventory_items(user_id,item_id,quantity) VALUES($1,$2,$3)",
-        [userId, itemId, quantity],
-      );
-  }
-}
-
-function blank(): InventoryState {
-  const empty = emptyGrowth();
-  return {
-    stars: empty.stars,
-    counts: empty.counts,
-    done: empty.done,
-    deeds: empty.deeds,
-    owned: {},
-    collected: {},
-  };
-}
-
-function compose(
-  journal: { stars: number; counts: Record<string, number>; done: Record<string, boolean>; deeds: InventoryState["deeds"] },
-  items: { item_id: string; quantity: number }[],
-): InventoryState {
-  const owned: InventoryState["owned"] = {};
-  const collected: InventoryState["collected"] = {};
-  const unlocks = new Set(
-    builtinItems()
-      .filter((item) => item.kind === "unlock")
-      .map((item) => item.id),
-  );
-  for (const item of items) {
-    if (unlocks.has(item.item_id)) owned[item.item_id] = true;
-    else collected[item.item_id] = item.quantity;
-  }
-  return {
-    stars: journal.stars,
-    counts: journal.counts ?? {},
-    done: journal.done ?? {},
-    deeds: journal.deeds ?? [],
-    owned,
-    collected,
-  };
 }
 
 function applyAction(state: InventoryState, action: InventoryAction): InventoryState {
@@ -349,32 +293,6 @@ function applyAction(state: InventoryState, action: InventoryAction): InventoryS
       bought.error ?? "暂时换不了。",
     );
   return fromGrowth(bought.state);
-}
-
-function toGrowth(state: InventoryState): GrowthState {
-  return {
-    stars: state.stars,
-    counts: state.counts,
-    done: state.done,
-    deeds: state.deeds,
-    owned: state.owned,
-    collected: state.collected,
-  };
-}
-
-function fromGrowth(state: GrowthState): InventoryState {
-  const owned: InventoryState["owned"] = {};
-  const collected: InventoryState["collected"] = {};
-  for (const [id, yes] of Object.entries(state.owned)) if (yes) owned[id] = true;
-  for (const [id, qty] of Object.entries(state.collected)) if (qty > 0) collected[id] = qty;
-  return {
-    stars: state.stars,
-    counts: state.counts,
-    done: state.done,
-    deeds: state.deeds,
-    owned,
-    collected,
-  };
 }
 
 @Controller()

@@ -18,6 +18,7 @@ import { ContentService } from "../content/content.js";
 import { Database } from "../core/database.js";
 import { ApiError, uuid } from "../core/errors.js";
 import { SlidingWindow } from "../core/llm.js";
+import { recordSeen } from "../content/journal.js";
 
 import { observation, registeredCard, resolveScreen } from "./companion.js";
 import { GuidedVoice } from "./guided-voice.js";
@@ -326,18 +327,27 @@ export class GuidedReadingController {
     if (!passage && page === undefined) throw invalid();
     const nextId = passage?.id ?? current.passageId;
     const nextPage = current.readerPdf ? page ?? passage!.page : null;
-    const result = await this.db.pool.query(body.revision === 0
-      ? `INSERT INTO guided_positions (user_id, book_id, passage_id, pdf_page, page_version, revision)
-         VALUES ($1,$2,$3,$4,$5,1) ON CONFLICT DO NOTHING RETURNING revision`
-      : `UPDATE guided_positions SET passage_id=$3,pdf_page=$4,page_version=$5,revision=revision+1
-         WHERE user_id=$1 AND book_id=$2 AND revision=$6 RETURNING revision`,
-      [user, bookId, nextId, nextPage, current.version, ...(body.revision ? [body.revision] : [])]);
-    if (!result.rowCount) throw changed();
+    const { revision, deeds } = await this.db.transaction(async (c) => {
+      const result = await c.query(body.revision === 0
+        ? `INSERT INTO guided_positions (user_id, book_id, passage_id, pdf_page, page_version, revision)
+           VALUES ($1,$2,$3,$4,$5,1) ON CONFLICT DO NOTHING RETURNING revision`
+        : `UPDATE guided_positions SET passage_id=$3,pdf_page=$4,page_version=$5,revision=revision+1
+           WHERE user_id=$1 AND book_id=$2 AND revision=$6 RETURNING revision`,
+        [user, bookId, nextId, nextPage, current.version, ...(body.revision ? [body.revision] : [])]);
+      if (!result.rowCount) throw changed();
+      // Read as far as the guide goes: a book finished is a deed the server
+      // has seen itself, written here, with the move that finished it.
+      const deeds = passage && passage.id === current.passages[current.passages.length - 1]!.id
+        ? await recordSeen(c, user, { type: "book.finished", detail: bookId })
+        : [];
+      return { revision: result.rows[0].revision, deeds };
+    });
     if (page === undefined || nextId !== current.passageId || current.unguided !== !passage)
       await this.voice.stop(user, bookId);
     else if (nextPage !== current.pdfPage)
-      await this.voice.stop(user, bookId, undefined, undefined, result.rows[0].revision);
-    return { revision: result.rows[0].revision };
+      await this.voice.stop(user, bookId, undefined, undefined, revision);
+    // What reaching here earned, for the browser to say aloud; absent when nothing did.
+    return { revision, ...(deeds.length ? { deeds } : {}) };
   }
 
   @Put("books/:bookId/dictations/:id")

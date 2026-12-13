@@ -32,7 +32,14 @@ import {
   type StudyResult,
   type StudyUnavailable,
 } from "@island/contracts";
-import { starterTasks, type TaskDef } from "@island/world-core";
+import {
+  goalEvent,
+  paidDeed,
+  starterTasks,
+  taskGoalCount,
+  taskStars,
+  type Completion,
+} from "@island/world-core";
 import { AuthService } from "../../auth/auth.js";
 import { Database } from "../../core/database.js";
 import { ApiError, uuid } from "../../core/errors.js";
@@ -62,7 +69,7 @@ const LOOKBACK_MS = Math.max(STUDY_RULES.cooldownMs, STUDY_RULES.repeatMs);
  *  course tasks are made of it. */
 const CORRECT_EVENT = "study.correct";
 const COURSE_EVENT = "study.course";
-const studyTasks = starterTasks.filter((t) => t.goal.event === CORRECT_EVENT);
+const studyTasks = starterTasks.filter((t) => goalEvent(t.goal).event === CORRECT_EVENT);
 
 type PackRow = { id: string; definition: unknown };
 
@@ -239,7 +246,7 @@ export class StudyService {
       correct: judged.correct,
       answer: judged.key,
       remark: studyRemark(judged.item, judged.correct),
-      completed: judged.completed.map(paid),
+      completed: judged.completed.map(paidDeed),
       tally: {
         ...(await this.progress(user.id)),
         // Read under the journal's lock a moment ago, in `judge`.
@@ -288,7 +295,7 @@ export class StudyService {
       // database's clock that says whether it has gone.
       const offered = row.options.some((o) => studyIsCorrect(o, answer));
       const correct = !row.expired && offered && studyIsCorrect(key, answer);
-      const completed: TaskDef[] = [];
+      const completed: Completion[] = [];
       // A step of a course moves the course on, once: a second question for a
       // step the course has already passed (two asked before either was
       // answered) is still right, but earns nothing more.
@@ -310,7 +317,7 @@ export class StudyService {
           // "answered" constraint holds.)
           JSON.stringify(offered ? answer : null),
           correct,
-          JSON.stringify(completed.map(paid)),
+          JSON.stringify(completed.map(paidDeed)),
         ],
       );
       const journal = (
@@ -323,10 +330,13 @@ export class StudyService {
       const next = studyTasks.find((t) => !journal?.done[t.id]);
       const nextStar = next
         ? {
-            needs: next.goal.count,
-            towards: Math.min(journal?.counts[CORRECT_EVENT] ?? 0, next.goal.count),
+            needs: taskGoalCount(next),
+            towards: Math.min(
+              journal?.counts[CORRECT_EVENT] ?? 0,
+              taskGoalCount(next),
+            ),
             title: next.title,
-            stars: next.stars,
+            stars: taskStars(next),
           }
         : null;
       return { offerId: row.id, item: row.item, key, correct, completed, nextStar, course: course?.progress ?? null };
@@ -341,7 +351,7 @@ export class StudyService {
     user: string,
     course: StudyCourseId,
     item: StudyItem,
-  ): Promise<{ progress: StudyCourseProgress; completed: TaskDef[] } | null> {
+  ): Promise<{ progress: StudyCourseProgress; completed: Completion[] } | null> {
     const reached = await this.courseStepOf(user, course, c);
     const current = courseQuestion(course, reached);
     // By what is asked and answered, not by the stored text: the database
@@ -367,5 +377,3 @@ export class StudyService {
     return { answered: rows[0].answered, right: rows[0].right };
   }
 }
-
-const paid = (t: TaskDef) => ({ id: t.id, title: t.title, stars: t.stars });

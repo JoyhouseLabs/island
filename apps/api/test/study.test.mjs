@@ -507,7 +507,9 @@ test("a right answer is judged right, and writes one right answer to the journal
   // The record says the same.
   const saved = (await pool.query("SELECT correct, chosen, completed FROM study_offers WHERE id=$1", [q.offerId])).rows[0];
   assert.equal(saved.correct, true);
-  assert.deepEqual(saved.completed, [{ id: "first-lesson", title: "和伙伴学一学", stars: 1 }]);
+  assert.deepEqual(saved.completed, [
+    { id: "first-lesson", title: "和伙伴学一学", stars: 1, badges: [] },
+  ]);
   // A remark never repeats a false statement: it is checked against the rules.
   assert.equal(typeof rules.studyRemark(row.item, true), "string");
 });
@@ -679,22 +681,29 @@ async function keyOfOffer(offerId) {
  *  the course row, the counts, and the stars of every task those steps earned. */
 async function readerAt(label, step) {
   const me = await signedIn(label);
-  const { starterTasks } = await import("../../../open/packages/world-core/dist/index.js");
+  const { starterTasks, goalEvent, goalTarget, taskStars } = await import(
+    "../../../open/packages/world-core/dist/index.js"
+  );
   const counts = { "study.course:qianziwen": step, "study.correct": step };
   const earned = starterTasks.filter(
-    (t) => (t.goal.event === "study.correct" || t.goal.event === "study.course") && t.goal.count <= step,
+    (t) =>
+      ["study.correct", "study.course"].includes(goalEvent(t.goal).event) &&
+      goalTarget(t.goal) <= step,
   );
+  const stars = earned.reduce((n, t) => n + taskStars(t), 0);
   await pool.query("INSERT INTO study_courses(user_id,course,step) VALUES($1,'qianziwen',$2)", [me.id, step]);
   await pool.query(
     "INSERT INTO growth_journals(user_id,stars,counts,done,deeds) VALUES($1,$2,$3::jsonb,$4::jsonb,'[]')",
     [
       me.id,
-      earned.reduce((n, t) => n + t.stars, 0),
+      stars,
       JSON.stringify(counts),
+      // As the journal was written before rewards had ids of their own: the
+      // tasks, and no badge named — a reader who finished long ago.
       JSON.stringify(Object.fromEntries(earned.map((t) => [t.id, true]))),
     ],
   );
-  return { ...me, stars: earned.reduce((n, t) => n + t.stars, 0) };
+  return { ...me, stars };
 }
 
 test("a course starts at the first line, goes on one line at a time, and only forward", async () => {
@@ -826,6 +835,11 @@ test("the browser cannot import or forge course progress", async () => {
   for (const state of [
     { ...empty, counts: { "study.course:qianziwen": 249 } },
     { ...empty, done: { "qianziwen-end": true } },
+    // Nor what the server writes when it sees it itself.
+    { ...empty, counts: { "creation.placed": 1 } },
+    { ...empty, counts: { "book.finished:naval-reading": 1 } },
+    { ...empty, done: { "first-lamp": true } },
+    { ...empty, done: { "badge-book": true } },
   ]) {
     const refused = await importOf(state);
     assert.equal(refused.statusCode, 403, refused.body);
@@ -837,7 +851,13 @@ test("the browser cannot import or forge course progress", async () => {
 
 test("the browser may not report a study deed itself", async () => {
   const me = await signedIn("stu_forged");
-  for (const type of ["study.correct", "study.course", "study.anything"]) {
+  for (const type of [
+    "study.correct",
+    "study.course",
+    "study.anything",
+    "creation.placed",
+    "book.finished",
+  ]) {
     const forged = await call(
       "POST",
       "/inventory/act",

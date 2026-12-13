@@ -397,3 +397,89 @@ test("interaction versions require capable clients and enforce seat and lighting
     "parts",
   );
 });
+
+test("a creation set up on the island is a deed the server records itself, once", async () => {
+  // Somebody who has set nothing up yet: the test above already earned this
+  // deed for `owner`, which is the point — it is earned once.
+  const signed = await req(
+    "POST",
+    "/auth/development",
+    { name: `creation_lamp_${randomUUID().slice(0, 8)}` },
+    "",
+  );
+  ok(signed, 201);
+  const mine = signed.headers["set-cookie"].split(";")[0];
+  const put = (method, url, payload) => req(method, url, payload, mine);
+  const def = ok(await put("POST", "/creations", draft()));
+  let w = ok(await put("POST", "/worlds", { name: "第一盏灯", seed: 15 }), 201);
+  const deviceId = randomUUID();
+  const lease = ok(await put("POST", `/worlds/${w.id}/lease`, { deviceId }), 201);
+  let f = {
+    id: randomUUID(),
+    definitionId: def.id,
+    definitionVersion: 1,
+    blueprint: def.blueprint,
+    x: 0,
+    z: 0,
+    rotation: 0,
+  };
+  let found = false;
+  for (let x = -100; x < 100 && !found; x += 3)
+    for (let z = -60; z < 90; z += 3) {
+      const candidate = { ...f, x, z };
+      if (!creationPlacementError(w.snapshot, candidate)) {
+        f = candidate;
+        found = true;
+        break;
+      }
+    }
+  assert.ok(found);
+  const body = (operations) => ({
+    baseRevision: w.revision,
+    deviceId,
+    leaseToken: lease.token,
+    idempotencyKey: randomUUID(),
+    capabilities: ["creationsV1"],
+    operations,
+  });
+  const journal = async () => ok(await put("GET", "/inventory"));
+  const before = await journal();
+  assert.equal(before.fresh, true);
+  const saved = body([{ op: "creation.put", id: f.id, value: f }]);
+  const first = ok(await put("PUT", `/worlds/${w.id}`, saved));
+  assert.deepEqual(first.deeds, [
+    { id: "first-lamp", title: "第一盏灯", stars: 2, badges: ["第一盏灯"] },
+  ]);
+  const after = await journal();
+  assert.equal(after.done["first-lamp"], true);
+  assert.equal(after.done["badge-first-lamp"], true);
+  assert.equal(after.counts["creation.placed"], 1);
+  assert.equal(after.stars, before.stars + 2);
+  assert.deepEqual(
+    after.deeds[0],
+    { text: "完成「第一盏灯」 +2★ · 勋章「第一盏灯」", at: after.deeds[0].at, rewards: ["first-lamp", "badge-first-lamp"] },
+  );
+  // The same save sent again is the same save: it earns nothing more, and says nothing.
+  const retried = ok(await put("PUT", `/worlds/${w.id}`, saved));
+  assert.equal(retried.revision, first.revision);
+  assert.equal(retried.deeds, undefined);
+  // Nor does the next one, with the creation still standing there.
+  w = first;
+  const moved = ok(
+    await put("PUT", `/worlds/${w.id}`, body([
+      { op: "creation.put", id: f.id, value: { ...f, rotation: 1 } },
+    ])),
+  );
+  assert.equal(moved.snapshot.creations[0].rotation, 1);
+  assert.equal(moved.deeds, undefined);
+  assert.equal((await journal()).counts["creation.placed"], 1);
+  // And the browser may not say it for the server.
+  const forged = await put("POST", "/inventory/act", {
+    idempotencyKey: randomUUID(),
+    action: { op: "event", type: "creation.placed" },
+  });
+  assert.equal(forged.statusCode, 403, forged.body);
+  assert.equal(forged.json().error.code, "EVENT_NOT_YOURS");
+  assert.equal((await journal()).counts["creation.placed"], 1);
+});
+
