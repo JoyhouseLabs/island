@@ -14,8 +14,16 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect as baseExpect } from "@playwright/test";
 import { withLocalDatabases } from "./local-test-databases.mjs";
+// Software WebGL on hosted runners can stall pointer events while compiling
+// the island shaders. Use the game's automatic low quality below 700px.
+const hosted = process.env.CI === "true";
+const learnerContext = {
+  serviceWorkers: "block",
+  ...(hosted ? { viewport: { width: 600, height: 780 } } : {}),
+};
+const expect = hosted ? baseExpect.configure({ timeout: 30000 }) : baseExpect;
 const webRoot = new URL("../open/apps/web/", import.meta.url);
 const { preview } = await import(
   createRequire(new URL("package.json", webRoot)).resolve("vite")
@@ -24,13 +32,13 @@ await withLocalDatabases(async (first, second, emptyDatabase) => {
   const root = await mkdtemp(join(tmpdir(), "island-packs-"));
   const browser = await chromium.launch({ channel: "chrome" });
   const consoles = await browser.newContext({ serviceWorkers: "block" });
-  let learners = await browser.newContext({ serviceWorkers: "block" });
+  let learners = await browser.newContext(learnerContext);
   const began = performance.now();
   const errors = [],
     stops = new Set();
   async function page(context, site) {
     const page = await context.newPage();
-    page.setDefaultTimeout(11000);
+    page.setDefaultTimeout(hosted ? 60000 : 11000);
     page.on("dialog", (d) => d.accept());
     page.on("response", (r) => {
       if (r.status() >= 400) console.log(r.status(), new URL(r.url()).pathname);
@@ -265,7 +273,7 @@ await withLocalDatabases(async (first, second, emptyDatabase) => {
     await lb.p.goto(b.origin + "/island");
     await lb.p
       .getByRole("button", { name: "岛上向导", exact: true })
-      .click({ timeout: 18000 });
+      .click({ timeout: hosted ? 60000 : 18000 });
     await lb.p.getByLabel("主岛配对码").fill(pair.code);
     await button(lb.p, "配对并跟随");
     await expect(lb.p.getByRole("button", { name: "停止跟随" })).toBeVisible();
@@ -293,7 +301,7 @@ await withLocalDatabases(async (first, second, emptyDatabase) => {
     await lb.p.close();
     await b.stop();
     await learners.close();
-    learners = await browser.newContext({ serviceWorkers: "block" });
+    learners = await browser.newContext(learnerContext);
     // The recovered process may use only B's dump and separately copied assets.
     const restored = await emptyDatabase();
     const dump = join(root, "site-b.dump");
