@@ -10,7 +10,7 @@
 
 主岛新增[小墨带我玩 · 给远方的朋友留一盏灯](https://island.joyhouse.chat/journey/lamp)。在互动绘本中读《论语》、做灯、替小狐狸试走夜路，最后可把作品保存到自己的三维家园。网页可单独玩，已跟随的眼镜同步每一步。[演示步骤与实现范围](docs/144-lamp-journey.md) · [上线与验证](docs/145-lamp-journey-release.md)
 
-当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端为 **`20261213-island-pair-v1`**，管理台为 **`20261212-study-course-v1`**，两个 API 为 **`20261213-voice-stop-v1`**。[眼镜直连语音发布与验证](docs/130-glasses-voice-release.md) · [眼镜口述与手机私人笔记](docs/120-reading-dictation-release.md) · [原书入口与摘选](docs/119-reader-source-release.md) · [安卓整书阅读与手机共读布局](docs/118-mobile-full-book-reading.md) · [手机精读目录上线](docs/117-mobile-reading-directory-release.md) · 后台可对照《纳瓦尔宝典》原稿，维护全书 59 段编排说明并试玩眼镜导读。[精读工作台上线与验证](docs/114-reading-workbench-production-release.md) · [全书上线与验证](docs/112-naval-full-production-release.md) · [前一版精读与 PDF 阅读修复](docs/110-guided-reading-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
+当前生产官网为 **`20261208-playful-learning-v1`**，游戏前端、管理台和两个 API 均为 **`20261214-learning-worlds-v1`**。[学习世界分阶段上线与验证](docs/161-learning-worlds-production-release.md) · [眼镜直连语音发布与验证](docs/130-glasses-voice-release.md) · [眼镜口述与手机私人笔记](docs/120-reading-dictation-release.md) · [原书入口与摘选](docs/119-reader-source-release.md) · [安卓整书阅读与手机共读布局](docs/118-mobile-full-book-reading.md) · [手机精读目录上线](docs/117-mobile-reading-directory-release.md) · 后台可对照《纳瓦尔宝典》原稿，维护全书 59 段编排说明并试玩眼镜导读。[精读工作台上线与验证](docs/114-reading-workbench-production-release.md) · [全书上线与验证](docs/112-naval-full-production-release.md) · [前一版精读与 PDF 阅读修复](docs/110-guided-reading-production-release.md) · [书屋发布与验证](docs/105-library-books-production-release.md)
 
 精读语音支持声网 AI Studio 已发布的智能体，服务端按当前段落发起对话。安卓 0.3 在通话页显示当前段落，可选择蓝牙眼镜或手机后开始，结束后可回到本段写感想。[小墨的声网配置和验证](docs/122-agora-studio-reading.md)
 
@@ -101,7 +101,7 @@ pnpm dev
 
 在主岛选「更多 → 成人练习室」，确认后可按自己的意愿选择场景，在合奏、社区、独处、交易等六个故事中尝试不同做法。练习进度只保存在当前窗口内存中。内容编辑可以修改场景并试玩草稿，管理员可以发布和下架。已有训练中心的成人计划继续使用原来的账号与学习记录。[进入练习室](https://island.joyhouse.chat/adult) · [管理练习](https://joy-admin.joyhouse.chat/adult-practices) · [场景编写说明](docs/102-adult-practice-room.md)
 
-**成长档案与勋章（2026-12-14 已合并进 main，未上线）**：主岛顶栏的「成长」、各场景「更多 → 成长档案」，以及点自己的角色，打开的是同一份档案——在学什么（《千字文》读到第几句，一键去找伙伴接着读）、勋章（已获得的亮着并写获得日期，未获得的灰着并写明条件）、足迹（做过的每一件事，最新在前）。星星只留在星星小铺里，顶栏不再显示星星数。首批五枚勋章：《千字文》通读、收服闪电鸟、收服格斗闪电鸟、主岛上摆起第一件作品、跟着向导读到一本书的最后一段。见 [设计、实现与验证范围](docs/150-rewards-and-tasks.md)。
+**成长档案与勋章（2026-12-14 随学习世界首批上线）**：主岛顶栏的「成长」、各场景「更多 → 成长档案」，以及点自己的角色，打开的是同一份档案——在学什么（《千字文》读到第几句，一键去找伙伴接着读）、勋章（已获得的亮着并写获得日期，未获得的灰着并写明条件）、足迹（做过的每一件事，最新在前）。星星只留在星星小铺里，顶栏不再显示星星数。首批五枚勋章：《千字文》通读、收服闪电鸟、收服格斗闪电鸟、主岛上摆起第一件作品、跟着向导读到一本书的最后一段。见 [设计、实现与验证范围](docs/150-rewards-and-tasks.md)。
 
 地图默认显示「去哪里」，可直达外围探索，「做什么」可以标记活动。回到主岛，欢迎区可继续本机最近的活动。没有最近活动时提供「一起去林间书屋 · 做一盏小灯」，成长目标仍可从「更多」查看。面板叠开时按 Esc 逐层返回，场景加载时会显示等待状态。见 [导航与活动续玩](docs/85-navigation-and-activity-resume.md)。
 
@@ -326,24 +326,26 @@ node scripts/content.mjs check
 
 约定：新模块放进对应的领域目录，文件名用连字符；同一功能族的多个角色用子目录加角色名（如 `learning/study/`），不再写 `study.admin.ts`、`study-generate.ts` 这类平铺文件名。`dist/` 与 `src/` 同构，测试和脚本按 `dist/<目录>/<文件>.js` 引用；构建前先清空 `dist`，没有源码的旧产物不会让漏改的引用在本地碰巧能跑。`scripts/check-auth.mjs` 的公开路由清单按源码相对路径登记，移动文件时要同步改。
 
-角色已支持步行、跳跃和上下建造的楼梯。主岛按地形采样高度，后台发布的场所仍使用平地。学习地图已有本机可用的多层空间和发布编辑器，详见[试用指南](docs/159-extension-market-and-wishes.md)。进入内置建筑内部、通用多层地图包、NavMesh、昆虫生态及其他动物、自动生态演化、真实星图、背景音乐、对象存储/CDN、付费内容包权益和完整多人协作功能尚未实现。当前“生长”是用户触发的有界状态变化。季节切换为外观变化，不代表植物物候模拟。动物社会首版只在主岛、只含五只常驻居民，没有动物关系、全岛漫游或实体告示牌。动物远行只有绕开小屋的简单转向，没有寻路。iOS/Android 微信真机性能、音频与后台恢复尚需验收。
+角色已支持步行、跳跃和上下建造的楼梯。主岛按地形采样高度，后台发布的场所仍使用平地。学习地图可在管理台编辑和试玩多层空间，玩家端首批开放审核发布的单课和平地地图，详见[上线记录](docs/161-learning-worlds-production-release.md)。进入内置建筑内部、通用多层地图包、NavMesh、昆虫生态及其他动物、自动生态演化、真实星图、背景音乐、对象存储/CDN、付费内容包权益和完整多人协作功能尚未实现。当前“生长”是用户触发的有界状态变化。季节切换为外观变化，不代表植物物候模拟。动物社会首版只在主岛、只含五只常驻居民，没有动物关系、全岛漫游或实体告示牌。动物远行只有绕开小屋的简单转向，没有寻路。iOS/Android 微信真机性能、音频与后台恢复尚需验收。
 
 运维现状：nginx 已配置 API/登录限流（见 `infra/nginx/`）；应用层各写路径另有内存滑窗限流；`infra/systemd/island-backup.timer` 提供每日数据库备份（`scripts/backup-database.mjs`，含转储校验与保留策略，需在服务器启用）；`/api/health` 返回运行时长、数据库延迟与迁移数等非敏感版本标识。生产环境的 `SOCIETY_ENABLED` 自 2026-12-08 起关闭。开启时，主岛按需请求 `/api/society`，模型调用受每岛每日 60 场、单进程每日 1500 场的上限约束。[停用与恢复步骤](docs/95-society-production-disabled.md)仍缺：监控告警、会话/授权记录清理、CDN 内容版本。发布前改动需通过 `scripts/check-auth.mjs` 路由鉴权检查（已入 CI）。
 
 ## 设计文档
 
+- [学习世界首批上线与恢复说明](docs/161-learning-worlds-production-release.md)（2026-12-14）。管理员在[学习 → 扩展管理](https://joy-admin.joyhouse.chat/packs)创建、导入或试玩。单课与平地地图通过审核后，登录玩家可在[学习中心](https://island.joyhouse.chat/learn)添加。多层地图仅供编辑和试玩，尚未接入公共内容源。
+
 - [本机制作课程包](open/packages/pack-tools/README.md)（2026-12-14，本地原型）。构建共享包后运行 `pnpm island create my-cat` 和 `pnpm island dev my-cat` 即可试玩。支持校验、打包和检查。
-- [连续许愿与三站学习世界](docs/160-learning-world-authoring.md)（2026-12-14，本机试用，未上线）。`pnpm build:shared` 后运行 `pnpm island world`，或在管理台「学习 → 扩展管理 → 新建学习世界」创作。可从分数、几何、林间观察三条路线生成独立地图，逐站改桥、调色、加实验、改写文案、试玩、核对并导出。
-- [内容中心、在线扩展市场、地图编辑器与 AI 许愿](docs/159-extension-market-and-wishes.md)（2026-12-14，本机试用，未上线）。运行 `pnpm extensions:demo` 打开示例目录、两种地图编辑器和杠杆实验。点击「许愿生成」，可从模板试做，或显式开启本地文字模型。草稿需作者核对和采纳，本站发布另行审核。新活动参考[构建期插件 SDK](open/packages/pack-tools/ACTIVITY-SDK.md)。
-- [学习地图、立体空间和验收报告](docs/157-pack-release-candidate.md)（2026-12-14，本机候选工作树，未上线）。当前版本须迁移至 0057，开启 `LEARNING_ENABLED`。从[林间观察站](open/examples/forest-study/)或[几何王国](open/examples/geometry-kingdom/)制作地图，管理台可组包、导入、试玩、比较版本并发布。学习中心添加，完成整张地图可获得「探索足迹」。
+- [连续许愿与三站学习世界](docs/160-learning-world-authoring.md)（2026-12-14，管理台已开放创作）。`pnpm build:shared` 后运行 `pnpm island world`，或在管理台「学习 → 扩展管理 → 新建学习世界」创作。可从分数、几何、林间观察三条路线生成独立地图，逐站改桥、调色、加实验、改写文案、试玩、核对并导出。
+- [内容中心、在线扩展市场、地图编辑器与 AI 许愿](docs/159-extension-market-and-wishes.md)（2026-12-14，编辑器与管理员许愿已上线，公共中心仅供自建试用）。运行 `pnpm extensions:demo` 打开示例目录、两种地图编辑器和杠杆实验。点击「许愿生成」，可从模板试做，或显式开启本地文字模型。草稿需作者核对和采纳，本站发布另行审核。新活动参考[构建期插件 SDK](open/packages/pack-tools/ACTIVITY-SDK.md)。
+- [学习地图、立体空间和验收报告](docs/157-pack-release-candidate.md)（2026-12-14，首批发布范围见上方上线记录）。当前版本须迁移至 0057，开启 `LEARNING_ENABLED`。从[林间观察站](open/examples/forest-study/)或[几何王国](open/examples/geometry-kingdom/)制作地图，管理台可组包、导入、试玩、比较版本并发布符合本站范围的内容。学习中心添加，完成整张地图可获得「探索足迹」。
 - [家庭与学校独立部署、备份和恢复](docs/158-self-host-and-restore.md) · [站点配置样例](infra/island-self-host.env.example) · [反代样例](infra/nginx/island-self-host.conf.example)。独立站点不依赖官方账号或模型，文字模型按需开启。
-- [平地地图包与跨设备续学](docs/156-flat-pack-maps.md)（2026-12-14，M3a 本机开发，未上线）。迁移至 0053 并开启 `LEARNING_ENABLED` 后，管理员可审核格式 1 地图包。用户添加「林间观察站」后，可从地图进入叶子小径和蝴蝶池。完成或保存课程后回到原场景入口。格式 2 后续实现见上方验收报告。
-- [单课包跨站安装与学习](docs/155-single-course-installation.md)（2026-12-14，M2 本地与隔离库验证，未上线）。管理台「学习 → 扩展管理」导入、试玩、发布和导出单课包。游戏学习中心添加或恢复原版。小墨书童沿用主岛配对，真机待测。使用前需迁移至 0052，学习入口由 `LEARNING_ENABLED` 控制。
+- [平地地图包与跨设备续学](docs/156-flat-pack-maps.md)（2026-12-14，平地地图已开放审核发布）。生产站点需迁移至 0057 并配置发布范围。以自建站点发布的「林间观察站」为例，用户添加后，可从地图进入叶子小径和蝴蝶池。完成或保存课程后回到原场景入口。格式 2 后续实现见上方验收报告。
+- [单课包跨站安装与学习](docs/155-single-course-installation.md)（2026-12-14，单课包已开放审核发布）。管理台「学习 → 扩展管理」导入、试玩、发布和导出单课包。游戏学习中心添加或恢复原版。小墨书童沿用主岛配对，真机待测。当前站点需迁移至 0057，学习入口由 `LEARNING_ENABLED` 控制，包发布范围见[站点开关](docs/158-self-host-and-restore.md)。
 - [木桥上的几何课](docs/154-pack-space-preview.md)（2026-12-14，M1.5 本机原型）。构建共享包后运行 `pnpm island dev open/examples/bridge-lab`，走楼梯、探索桥与小屋两层，打开立体实验后回原层。小墨提示和回主岛仅在页面内模拟。
 - [三维空间与技术组件复核](docs/153-spatial-architecture-and-delivery.md)（2026-12-14，设计与本机规则检查）。建议保留二维地图和现有三维渲染，先用桥、平台与楼梯验证多层行走、同层触发、课程返回和眼镜提示。Rapier 封装在独立分支，未接入当前开发线。
-- [开放扩展与独立部署开发计划](docs/151-island-extension-roadmap.md#5-开发排期与分工)（2026-12-14）。已在本机验证跨站文件往返、多层地图和空库恢复。站点独立管理，学习记录留在本站。自建内容源、可视化创作和活动插件已有本机试用版，公共服务尚未开放。
+- [开放扩展与独立部署开发计划](docs/151-island-extension-roadmap.md#5-开发排期与分工)（2026-12-14）。已在本机验证跨站文件往返、多层地图和空库恢复。站点独立管理，学习记录留在本站。管理台已开放可视化创作和内置杠杆实验，公共内容中心尚未开放。
 - [本地部署与本地模型](docs/151-island-extension-roadmap.md#本地部署与本地模型)。真实本地文字模型已在回环地址验证书屋、伙伴和小墨单问。系统断网、校园网、手机和眼镜独立推理及蒸馏仍待验证或规划。
-- [奖励与任务](docs/150-rewards-and-tasks.md)：奖励实体（星星、勋章、解锁）与任务（计数、课程、置位三种目标）在 `world-core` 登记，同一个奖励对一个账号只授予一次；成长档案面板；服务端自己记下的两件事（主岛上有了作品、一本书读到向导安排的最后一段）；迁移、验证范围与未做部分（2026-12-14 已合并进 main，未上线）。
+- [奖励与任务](docs/150-rewards-and-tasks.md)：奖励实体（星星、勋章、解锁）与任务（计数、课程、置位三种目标）在 `world-core` 登记，同一个奖励对一个账号只授予一次；成长档案面板；服务端自己记下的两件事（主岛上有了作品、一本书读到向导安排的最后一段）；迁移、验证范围与未做部分（2026-12-14 随学习世界首批上线）。
 - [岛上精读生产发布与 PDF 阅读修复](docs/110-guided-reading-production-release.md)：`20261212-guided-reading-v1` 和 `20261212-pdf-worker-v1` 的来源、备份、线上只读检查、PDF 阅读的回归与修复、回退步骤和没有验证的部分（2026-12-12）。
 - [岛上精读与深圳黑客松](docs/108-guided-reading.md)：安卓和 Rokid 眼镜同步《纳瓦尔宝典》导读段落、私人笔记、样章的后台流程，以及黑客松的参赛安排；[声网实时语音接入与联调](docs/109-guided-voice.md)：服务端会话、环境变量、开关和排查步骤（2026-12-12 已上线，开关默认关闭）。
 - [场景底栏生产发布](docs/107-scene-dock-production-release.md)：`20261211-scene-dock-v1` 的来源、备份、线上只读检查、回退步骤和没有验证的部分（2026-12-11）。

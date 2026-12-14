@@ -15,7 +15,7 @@
 
 想从空白开始，用 `pnpm build:shared` 和 `pnpm island world` 创建独立三站地图，详见[连续许愿与课程审核](docs/160-learning-world-authoring.md)。在根目录运行 `pnpm extensions:demo` 体验自建目录、可视化地图编辑与实验。用 `pnpm island edit open/examples/geometry-kingdom` 编辑多层地图，许愿与手工编辑共用通路检查。投稿、审核、本站安装和模型配置见[扩展指南](docs/159-extension-market-and-wishes.md)。增加交互能力按[活动 SDK](open/packages/pack-tools/ACTIVITY-SDK.md)登记协议、视图、编辑器和服务端判题，并测试停用后的已有学习记录。切勿提交签名私钥、访问凭据或学生信息。
 
-在本仓库根目录安装依赖并运行 `pnpm build:shared`。用 `pnpm island create my-course` 新建课程，或用 `pnpm island create my-course content/lessons/geometry-*.json` 复制几何系列。运行 `pnpm island dev my-course` 试玩。详见[作者指南](open/packages/pack-tools/README.md)。原有课程 JSON 投稿流程保留。迁移至 0057 的站点可由管理员在「扩展管理」导入单课、平地或多层地图 `.islandpack` 并审核发布。复制 `open/examples/forest-study` 或 `open/examples/geometry-kingdom` 开始编辑，再运行 `pnpm island validate <目录>` 和 `pnpm island pack <目录>`。见[单课包跨站安装](docs/155-single-course-installation.md)、[平地地图包](docs/156-flat-pack-maps.md)和[多层地图与兼容表](docs/157-pack-release-candidate.md)。
+在本仓库根目录安装依赖并运行 `pnpm build:shared`。用 `pnpm island create my-course` 新建课程，或用 `pnpm island create my-course content/lessons/geometry-*.json` 复制几何系列。运行 `pnpm island dev my-course` 试玩。详见[作者指南](open/packages/pack-tools/README.md)。原有课程 JSON 投稿流程保留。迁移至 0057 且已开启导入的站点，管理员可在「扩展管理」导入单课、平地或多层地图 `.islandpack`。发布范围由[站点配置](docs/158-self-host-and-restore.md)决定。[官方站点首批](docs/161-learning-worlds-production-release.md)可审核发布单课和平地地图，多层地图仅供编辑和试玩。复制 `open/examples/forest-study` 或 `open/examples/geometry-kingdom` 开始编辑，再运行 `pnpm island validate <目录>` 和 `pnpm island pack <目录>`。见[单课包跨站安装](docs/155-single-course-installation.md)、[平地地图包](docs/156-flat-pack-maps.md)和[多层地图与兼容表](docs/157-pack-release-candidate.md)。
 
 ## 开始之前
 
