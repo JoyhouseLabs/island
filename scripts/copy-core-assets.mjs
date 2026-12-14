@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const from = join(root, "open/apps/web/public/assets");
-const to = process.env.CORE_ASSETS_DIR ?? join(root, "data/core-assets");
+const to = process.env.CORE_ASSETS_DIR || join(process.env.ISLAND_DATA_DIR || join(root, "data"), "core-assets");
 const manifest = JSON.parse(await readFile(join(from, "manifest.json"), "utf8"));
 const files = manifest.assets.map((asset) => {
   if (typeof asset.file !== "string" || !/^[\w.-]+$/.test(asset.file))

@@ -34,6 +34,30 @@ const invalid = () =>
   new ApiError(400, "BAD_VIEW", "请检查配对码或岛屿视野数据。");
 const lease = () => randomBytes(32).toString("base64url");
 
+// An observation is a hint, never a position proof or an award. Check the
+// site-owned location on receipt and again when the device reads or asks.
+async function canObserve(c:Pick<Database["pool"],"query">,user:string,view:IslandView){
+  if(view.area==="learning"){
+    if(process.env.LEARNING_ENABLED!=="true")return false;
+    return !!(await c.query(`SELECT 1 FROM learning_sessions s JOIN content_items i ON i.id=s.lesson_id
+      WHERE s.user_id=$1 AND s.lesson_id=$2 AND (i.kind='lesson' OR EXISTS (
+          SELECT 1 FROM enabled_pack_lessons e WHERE e.user_id=s.user_id
+          AND e.item_id=s.lesson_id AND e.item_version=s.lesson_version))`,[user,view.lessonId])).rowCount;
+  }
+  if(view.area!=="place"||!/^pm-[a-f0-9]{32}$/.test(view.placeId))return true;
+  if(process.env.LEARNING_ENABLED!=="true")return false;
+  return !!(await c.query(`SELECT 1 FROM pack_release_places p
+    JOIN pack_bindings b ON b.release_id=p.release_id JOIN pack_releases r ON r.id=p.release_id
+    WHERE b.user_id=$1 AND b.active AND r.state IN ('published','retired')
+      AND p.place_id=$2 AND p.config->>'name'=$3
+      AND ((NOT(p.config ? 'space') AND $4::text IS NULL AND $5::text IS NULL)
+        OR ((p.config ? 'space') AND ($4='ground' OR EXISTS(
+          SELECT 1 FROM jsonb_array_elements(p.config->'space'->'structures') s WHERE s->>'id'=$4 AND s->>'kind'<>'pillar'))
+          AND ($5 IS NULL OR EXISTS(SELECT 1 FROM jsonb_array_elements(p.config->'space'->'anchors') a
+             WHERE a->>'id'=$5 AND a->>'surface'=$4 AND a->>'label'=$6))))`,
+    [user,view.placeId,view.name,view.surface,view.anchorId,view.spot])).rowCount;
+}
+
 @Controller("guided/island")
 export class IslandViewController {
   private limits = new SlidingWindow();
@@ -123,7 +147,8 @@ export class IslandViewController {
       const row = r.rows[0];
       if (b.sequence <= row.sequence)
         return { revision: row.revision, events: [] };
-      const view = parsed.data;
+      let view = parsed.data;
+      if (view && !(await canObserve(c,user,view))) view=null;
       const events = view
         ? islandViewEvents(row.snapshot, view)
         : row.snapshot
@@ -153,6 +178,7 @@ export class IslandViewController {
     );
     const row = r.rows[0];
     if (!row || (row.session_hash && !row.world_id)) throw expired();
+    if(row.fresh && row.snapshot && !(await canObserve(this.db.pool,row.user_id,row.snapshot)))row.fresh=false;
     return row;
   }
   @Get("device")
@@ -165,7 +191,7 @@ export class IslandViewController {
       ? {
           kind: "island",
           objectId: r.world_id,
-          source: ["room", "place", "wilderness"].includes(view.area)
+          source: ["room", "place", "wilderness","learning"].includes(view.area)
             ? "岛上向导"
             : "主岛",
           title: islandLocation(view),

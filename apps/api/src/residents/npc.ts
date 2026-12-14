@@ -121,7 +121,7 @@ export class NpcService {
     return {
       tutor: this.llm.available,
       npc: this.llm.available,
-      speech: this.llm.available,
+      speech: this.llm.speechAvailable,
       asr: !!this.config.asr,
       model: this.llm.model,
     };

@@ -29,11 +29,8 @@ function quantity(value: unknown): bigint {
   return BigInt(value);
 }
 
-/** Read-only: never signs, sends transactions, or uses deployment credentials. */
-export async function readResidentChain(
-  rpc: Rpc,
-): Promise<ResidentChainStatus> {
-  const result: ResidentChainStatus = {
+function unavailableChainStatus(): ResidentChainStatus {
+  return {
     deployment: residentChain,
     integration: "contracts_only",
     verification: "unavailable",
@@ -41,6 +38,13 @@ export async function readResidentChain(
     block: null,
     administrator: null,
   };
+}
+
+/** Read-only: never signs, sends transactions, or uses deployment credentials. */
+export async function readResidentChain(
+  rpc: Rpc,
+): Promise<ResidentChainStatus> {
+  const result = unavailableChainStatus();
   try {
     requireMatch(quantity(await rpc("eth_chainId", [])) === 56n);
     const height = quantity(await rpc("eth_blockNumber", []));
@@ -95,6 +99,8 @@ export class ResidentChainService {
   private cached?: { expires: number; value: ResidentChainStatus };
   private pending?: Promise<ResidentChainStatus>;
   status(): Promise<ResidentChainStatus> {
+    if (process.env.RESIDENT_CHAIN_RPC_ENABLED === "false")
+      return Promise.resolve(unavailableChainStatus());
     if (this.cached && Date.now() < this.cached.expires)
       return Promise.resolve(this.cached.value);
     if (this.pending) return this.pending;

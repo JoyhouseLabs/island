@@ -1,3 +1,5 @@
+import { PackAdminController, PackController } from "./content/packs/controller.js";
+import { PackService } from "./content/packs/service.js";
 import { AdultPracticeController } from "./content/adult-practice.js";
 import { StoriesController, StoriesService } from "./studio/stories.js";
 import { BackpackController, BackpackService } from "./content/backpack.js";
@@ -156,7 +158,7 @@ export async function createApplication(config: Config = loadConfig()) {
       CapabilitiesController, SceneContentController,
       AuthController,
       EmailAuthController,
-      LearningController,
+      LearningController, PackController, PackAdminController,
       TrainingController,
       JoyhouseAuthController,
       WorldsController,
@@ -180,6 +182,7 @@ export async function createApplication(config: Config = loadConfig()) {
       ShopController, CreditsController, AdminCreditsController,
     ],
     providers: [
+      PackService,
       SceneContentService,
       { provide: CONFIG, useValue: config },
       PresenceHub,
@@ -237,7 +240,7 @@ export async function createApplication(config: Config = loadConfig()) {
       reply
         .header("X-Content-Type-Options", "nosniff")
         .header("Referrer-Policy", "no-referrer");
-      if (req.url.startsWith("/api/guided")) reply.header("Cache-Control", "no-store");
+      if (req.url.startsWith("/api/guided") || req.url.startsWith("/api/admin/packs")) reply.header("Cache-Control", "no-store");
       if (req.url.startsWith("/api/voice-chat") || req.url.startsWith("/api/admin/voice-chat") || req.url.startsWith("/api/stories") || req.url.startsWith("/api/society") || req.url.startsWith("/api/study") || req.url.startsWith("/api/backpack") || req.url.startsWith("/api/starlight") || req.url.startsWith("/api/birds") || req.url.startsWith("/api/collaboration") || req.url.startsWith("/api/auth") || req.url.startsWith("/api/learning") || req.url.startsWith("/api/creations") || req.url.startsWith("/api/shop") || req.url.startsWith("/api/credits") || req.url.startsWith("/api/admin/credits") || req.url.startsWith("/api/admin/study"))
         reply.header("Cache-Control", "no-store");
       if (

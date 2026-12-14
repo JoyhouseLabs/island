@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>岛屿内容中心</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f8f7ef;
+      color: #163c34;
+      font:
+        16px/1.6 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1120px;
+      margin: auto;
+      padding: 20px 5vw 64px;
+    }
+    header,
+    nav,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      margin-bottom: 34px;
+    }
+    header strong {
+      font-size: 20px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #cbd8cd;
+      border-radius: 12px;
+      padding: 9px 14px;
+      background: white;
+      max-width: 100%;
+    }
+    button {
+      cursor: pointer;
+      background: #144e40;
+      color: #fff;
+      border: 0;
+    }
+    button:hover {
+      background: #246b58;
+    }
+    button:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #e4a139;
+    }
+    button.alt {
+      background: #e0efe5;
+      color: #234638;
+    }
+    h1 {
+      font-size: clamp(27px, 4vw, 46px);
+      line-height: 1.2;
+      margin: 0.35em 0;
+    }
+    h2 {
+      font-size: 22px;
+      line-height: 1.4;
+      margin: 12px 0;
+    }
+    p {
+      margin: 7px 0;
+    }
+    small {
+      color: #506a62;
+    }
+    .hero {
+      border-radius: 26px;
+      background: #dceedb;
+      position: relative;
+      overflow: hidden;
+      padding: 32px;
+      margin-bottom: 24px;
+    }
+    .hero div {
+      max-width: 68%;
+      position: relative;
+      z-index: 1;
+    }
+    .hero svg {
+      position: absolute;
+      bottom: 0;
+      right: 0;
+      width: 36%;
+    }
+    #q {
+      flex: 1;
+      min-width: 120px;
+    }
+    #cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+      gap: 18px;
+      margin: 20px 0;
+    }
+    article,
+    details {
+      padding: 20px;
+      background: white;
+      border-radius: 18px;
+      border: 1px solid #dce4da;
+      overflow-wrap: anywhere;
+    }
+    article {
+      border-top: 6px solid #72a784;
+    }
+    article[data-type="space"] {
+      border-color: #e7ad55;
+      border-width: 6px 1px 1px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    details input {
+      margin: 6px 4px 6px 0;
+    }
+    article details {
+      padding: 8px 0;
+      border: 0;
+    }
+    article button {
+      margin: 4px 5px 4px 0;
+    }
+    code {
+      font-size: 12px;
+      word-break: break-all;
+    }
+    .status {
+      background: #edf3ee;
+      padding: 4px 9px;
+      border-radius: 8px;
+    }
+    #message {
+      color: #9c4718;
+    }
+    footer {
+      margin-top: 24px;
+    }
+    form {
+      margin: 14px 0;
+    }
+    label {
+      display: block;
+    }
+    @media (max-width: 570px) {
+      .hero {
+        padding: 20px;
+      }
+      .hero div {
+        max-width: 100%;
+      }
+      .hero svg {
+        display: none;
+      }
+      header {
+        margin-bottom: 16px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <strong>◈ 岛屿内容中心</strong
+      ><button class="alt" id="tools">创作者与审核员</button>
+    </header>
+    <section class="hero">
+      <div>
+        <small>ISLAND · 扩展市场</small>
+        <h1>下一站，学点什么？</h1>
+        <p>
+          探索老师们创作的课程和地图。将编号交给本站管理员，审核通过后就能在学习中心添加。
+        </p>
+      </div>
+      <svg viewBox="0 0 330 210" aria-hidden="true">
+        <circle cx="218" cy="65" r="41" fill="#ffcf75" />
+        <path fill="#96cbaa" d="M0 210Q125 10 200 130Q300 40 350 58V220" />
+        <path fill="#39785f" d="M15 210Q190 112 350 128V210" />
+        <g fill="#195143">
+          <path
+            d="M93 51l-33 79h20l-33 40h94l-33-40h20zM278 30l-26 56h12l-28 49h80l-25-49h12z"
+          />
+        </g>
+        <path fill="#fff8da" d="M162 114h65v52h-65z" />
+        <path fill="#bc6149" d="M152 118l42-37 44 37" />
+        <path fill="#326953" d="M186 166v-24a9 9 0 0 1 18 0v24z" />
+        <path fill="#fbdd9c" d="M186 166Q240 180 154 210h67q42-30-17-44" />
+      </svg>
+    </section>
+    <nav>
+      <input
+        type="search"
+        id="q"
+        placeholder="搜索课程、地图或作者"
+        aria-label="搜索内容"
+      /><select id="type" aria-label="类型">
+        <option value="">所有类型</option>
+        <option value="lesson">单课</option>
+        <option value="flat">平地地图</option>
+        <option value="space">多层地图</option></select
+      ><button id="refresh">刷新目录</button
+      ><button class="alt" id="snapshot">导出签名目录</button>
+    </nav>
+    <p role="status" id="message"></p>
+    <div id="cards"></div>
+    <details id="work">
+      <summary>投稿、审核与举报</summary>
+      <p>
+        凭据由内容中心运营方签发，仅在当前页面使用。审核意见可能公开，请勿填写私人资料。
+      </p>
+      <form id="auth">
+        <input
+          type="password"
+          autocomplete="off"
+          id="token"
+          placeholder="输入专用凭据"
+          required
+        /><button>进入工作区</button>
+        <button type="button" class="alt" id="logout">退出</button>
+      </form>
+      <div id="role"></div>
+      <form hidden id="submit">
+        <label
+          >课程包
+          <input required type="file" id="file" accept=".islandpack" /></label
+        ><input
+          id="note"
+          required
+          maxlength="240"
+          placeholder="本版新增与变更"
+        /><label
+          ><input
+            type="checkbox"
+            required
+          />我已核对署名、版权和分发授权，文件内没有个人数据。</label
+        ><button>提交审核</button>
+      </form>
+      <div id="queue"></div>
+    </details>
+    <footer>
+      <small
+        >本站独立运营 ·
+        上架仅表示通过本中心审核。包内含题目答案，原件仅向授权站点和相关作者提供。</small
+      >
+    </footer>
+  </main>
+  <script src="/market.js"></script>
+</html>

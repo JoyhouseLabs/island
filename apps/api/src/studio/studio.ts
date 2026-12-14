@@ -102,7 +102,7 @@ export class StudioService {
       configured: !!aiai,
       imageModel: aiai?.imageModel ?? "",
       videoModel: aiai?.videoModel ?? "",
-      voiceover: !!this.config.llm && this.ffmpegReady === true,
+      voiceover: !!this.config.llm && !this.config.llm.localText && this.ffmpegReady === true,
     };
   }
 
@@ -228,7 +228,7 @@ export class StudioService {
     if (!parsed.success)
       throw new ApiError(400, "INVALID_STUDIO_REQUEST", "这个想法工坊没能理解。");
     const llm = this.config.llm;
-    if (!llm)
+    if (!llm || llm.localText)
       throw new ApiError(
         503,
         "STUDIO_NOT_CONFIGURED",
@@ -320,7 +320,7 @@ export class StudioService {
    *  response_format and answer mp3; OpenAI-shaped models honor wav. */
   private async synthesize(text: string): Promise<Buffer> {
     const llm = this.config.llm;
-    if (!llm) throw new ApiError(503, "STUDIO_NOT_CONFIGURED", "还没有语音服务。");
+    if (!llm || llm.localText) throw new ApiError(503, "STUDIO_NOT_CONFIGURED", "还没有语音服务。");
     let upstream: Response;
     try {
       upstream = await fetch(`${llm.ttsBaseUrl ?? llm.baseUrl}/audio/speech`, {

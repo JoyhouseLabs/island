@@ -9,6 +9,7 @@ import Cards from "./pages/Cards";
 import Credits from "./pages/Credits";
 import VoiceChat from "./pages/VoiceChat";
 import Islands from "./pages/Islands";
+import Packs from "./pages/Packs";
 import Lessons from "./pages/Lessons";
 import Overview from "./pages/Overview";
 import Places from "./pages/Places";
@@ -64,6 +65,7 @@ const PAGES = {
     access: "editor",
   },
   assets: { label: "素材库", element: <Assets />, paths: ["/assets"], access: "admin" },
+  packs: { label: "扩展管理", element: <Packs />, paths: ["/packs"], access: "editor" },
   lessons: {
     label: "学习课程",
     element: <Lessons />,
@@ -104,7 +106,7 @@ export const mayOpen = (role: ConsoleRole, page: PageKey) =>
 const GROUPS: { title: string | null; pages: PageKey[] }[] = [
   { title: null, pages: ["overview"] },
   { title: "内容", pages: ["books", "animals", "places", "cards", "assets"] },
-  { title: "学习", pages: ["lessons", "study", "adultPractices"] },
+  { title: "学习", pages: ["lessons", "packs", "study", "adultPractices"] },
   { title: "居民智能", pages: ["agents", "society"] },
   { title: "用户与运营", pages: ["credits", "voiceChat", "islands"] },
 ];

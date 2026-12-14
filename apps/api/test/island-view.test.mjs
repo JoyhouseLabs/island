@@ -106,6 +106,16 @@ test("island guide follows its chosen window, recovers the latest view and pins 
       return "旧视野回答";
     };
     assert.equal((await ask()).statusCode, 409);
+    const stacked={area:"place",placeId:"pm-stacked",name:"同一个地点",spot:"观察台",hint:"看一看。",facing:null,nearby:null};
+    const under=await ok(publish(producer,6,{...stacked,surface:"ground",anchorId:"below"}));
+    model.completion=async()=>{
+      await ok(publish(producer,7,{...stacked,surface:"deck",anchorId:"above"}));
+      return "来自下层的迟到回答";
+    };
+    assert.equal((await call("POST",base+"/question",glasses,{world,revision:under.revision,question:"我在哪一层？"})).statusCode,409);
+    assert.ok((await snapshot()).revision>under.revision);
+    await ok(publish(producer,8,null));
+    assert.equal((await snapshot()).observation,null);
     const { producer: newKey } = await ok(
       call("POST", path + "/follow", second, {}),
     );

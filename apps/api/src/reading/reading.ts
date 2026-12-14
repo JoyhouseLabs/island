@@ -179,7 +179,7 @@ export class ReadingService {
     const book = await this.content.findBook(user.id, bookId);
     if (!book) throw new ApiError(404, "BOOK_NOT_FOUND", "找不到这本书。");
     const llm = this.config.llm;
-    if (!llm)
+    if (!llm || llm.localText)
       throw new ApiError(
         503,
         "TUTOR_NOT_CONFIGURED",

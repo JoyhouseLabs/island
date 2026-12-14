@@ -81,6 +81,9 @@ importers:
       '@island/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@island/pack-tools':
+        specifier: workspace:*
+        version: link:../../open/packages/pack-tools
       '@island/world-core':
         specifier: workspace:*
         version: link:../../open/packages/world-core
@@ -194,6 +197,18 @@ importers:
       ws:
         specifier: 8.22.0
         version: 8.22.0
+
+  open/packages/pack-tools:
+    dependencies:
+      '@island/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@island/world-core':
+        specifier: workspace:*
+        version: link:../world-core
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
 
   open/packages/world-core:
     dependencies:

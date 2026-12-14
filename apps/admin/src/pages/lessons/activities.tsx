@@ -1,3 +1,4 @@
+import { balanceActivity } from "@island/contracts";
 import type { ComponentType, ReactNode } from "react";
 import {
   lessonStepKinds,
@@ -234,6 +235,12 @@ const geometryLab: StepEditor<"geometry-lab"> = {
   ),
 };
 
+const balanceLab:StepEditor<"balance-lab">={
+ label:balanceActivity.label,
+ create:base=>({...base,kind:balanceActivity.kind,balance:{...balanceActivity.initial}}),
+ Fields:({step,onChange})=><>{(["mass","arm"] as const).map(k=><label key={k}>{k==="mass"?"左边重量":"离支点距离"}<select value={step.balance[k]} onChange={e=>onChange({...step,balance:{...step.balance,[k]:Number(e.target.value)}})}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>)}</>,
+ summary:step=><p>左边 {step.balance.mass} 份，距离 {step.balance.arm} 格。试着调平右边。</p>
+};
 const modelLab: StepEditor<"model-lab"> = {
   label: "模型训练实验",
   create: (base) => ({ ...base, kind: "model-lab", model: { mode: "train" } }),
@@ -269,6 +276,7 @@ export const stepEditors = {
   "cat-shapes": catShapes,
   "geometry-lab": geometryLab,
   "model-lab": modelLab,
+  "balance-lab":balanceLab,
 } satisfies { [K in LessonStepKind]: StepEditor<K> };
 
 /** The menu of types, in the order the lesson schema lists them. */
@@ -290,6 +298,8 @@ export function stepOfKind(kind: LessonStepKind, step: LessonStep): LessonStep {
       return catShapes.create(base);
     case "geometry-lab":
       return geometryLab.create(base);
+    case "balance-lab":
+      return balanceLab.create(base);
     case "model-lab":
       return modelLab.create(base);
     default: {
@@ -316,6 +326,8 @@ export function StepFields({
       return null;
     case "geometry-lab":
       return <geometryLab.Fields step={step} onChange={onChange} />;
+    case "balance-lab":
+      return <balanceLab.Fields step={step} onChange={onChange} />;
     case "model-lab":
       return <modelLab.Fields step={step} onChange={onChange} />;
     default: {
@@ -336,6 +348,8 @@ export function StepSummary({ step }: { step: LessonStep }) {
       return catShapes.summary(step);
     case "geometry-lab":
       return geometryLab.summary(step);
+    case "balance-lab":
+      return balanceLab.summary(step);
     case "model-lab":
       return modelLab.summary(step);
     default: {

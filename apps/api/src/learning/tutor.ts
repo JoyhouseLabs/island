@@ -85,7 +85,7 @@ export class TutorService {
   status(): TutorStatus {
     return {
       chat: this.llm.available,
-      speech: this.llm.available,
+      speech: this.llm.speechAvailable,
       asr: !!this.config.asr,
       model: this.config.llm?.model ?? null,
     };
@@ -162,6 +162,7 @@ export class TutorService {
   }
   async synthesize(text: string): Promise<Buffer> {
     const llm = this.requireLlm();
+    if(llm.localText)throw new ApiError(503,"TUTOR_NOT_CONFIGURED","当前只启用了本地文字模型。");
     const bytes =
       llm.ttsProvider === "dashscope"
         ? await this.ttsViaDashscope(llm, text, llm.ttsVoice)

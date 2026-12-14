@@ -1,8 +1,9 @@
 import { loadAgora, type AgoraConfig } from "../reading/agora.js";
 import { loadWechatPay, type WechatPayConfig } from "../payments/wechat-pay-config.js";
 /** LLM provider settings for the library tutor (智谱 GLM by default).
- *  Null when LLM_API_KEY is unset — the tutor then answers "not here". */
+ *  A local text-only provider is explicitly selected by the site. */
 export interface TutorConfig {
+  localText?:boolean;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -55,7 +56,25 @@ export interface Config {
   /** Browser origins allowed to call /api/admin. Empty in production until set. */
   adminOrigins: string[];
 }
+/** The site operator chooses the endpoint. Content and persona overrides
+ * cannot change the approved model, supply a URL or select a fallback. */
+export function localTextConfig(env:NodeJS.ProcessEnv):TutorConfig {
+  const model=env.LOCAL_TEXT_MODEL?.trim();
+  if(!model || !/^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,119}$/.test(model) || /(?:-|:)cloud$/i.test(model))
+    throw Error("LOCAL_TEXT_MODEL must name an installed model");
+  const url=new URL(env.LOCAL_TEXT_URL || "http://127.0.0.1:11434/v1");
+  const loopback=["127.0.0.1","[::1]","localhost"].includes(url.hostname);
+  const privateIP=/^(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(url.hostname);
+  if(url.username||url.password||url.hash||url.search||(!loopback&&!privateIP)||
+     (url.protocol!=="https:" && !(loopback && url.protocol==="http:")))
+    throw Error("LOCAL_TEXT_URL requires loopback or HTTPS on a private IP");
+  return {localText:true,baseUrl:url.href.replace(/\/+$/,""),model,
+    apiKey:env.LOCAL_TEXT_TOKEN||"",ttsModel:"",ttsVoice:null,ttsProvider:"openai"};
+}
+
 export function loadConfig(): Config {
+  const mode=process.env.TEXT_PROVIDER??"configured";
+  if(!["configured","off","local"].includes(mode))throw Error("Invalid TEXT_PROVIDER");
   const production = process.env.NODE_ENV === "production";
   if (production && process.env.DEV_AUTH_ENABLED === "true")
     throw new Error(
@@ -130,7 +149,7 @@ export function loadConfig(): Config {
     h5Id: process.env.WECHAT_H5_APP_ID ?? "",
     h5Secret: process.env.WECHAT_H5_APP_SECRET ?? "",
     platformId: process.env.WECHAT_PLATFORM_ACCOUNT_ID ?? "",
-    llm: process.env.LLM_API_KEY
+    llm: mode==="off"?null:mode==="local"?localTextConfig(process.env):process.env.LLM_API_KEY
       ? {
           baseUrl:
             process.env.LLM_BASE_URL || "https://open.bigmodel.cn/api/paas/v4",

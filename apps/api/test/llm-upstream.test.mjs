@@ -18,7 +18,7 @@ for (const [status, expected] of [[401,'LLM_AUTH_FAILED'],[403,'LLM_AUTH_FAILED'
       assert.doesNotMatch(JSON.stringify(error.getResponse()),/fixture-private-key|private conversation|一时想不起来/);
       return true;
     };
-    await assert.rejects(service.streamChat(req,{},options),check);
+    await assert.rejects(service.streamChat(req,{raw:new EventEmitter()},options),check);
     await assert.rejects(service.completion(options),check);
     assert.equal(logs.length,2);
     assert.ok(logs.every(line=>JSON.parse(line).status===status));
@@ -28,7 +28,7 @@ for (const [status, expected] of [[401,'LLM_AUTH_FAILED'],[403,'LLM_AUTH_FAILED'
 test('successful streaming still delivers content, completion and callback',async()=>{
   mock.method(globalThis,'fetch',async()=>new Response('data: {"choices":[{"delta":{"content":"你好"}}]}\n\ndata: [DONE]\n\n',{status:200}));
   const chunks=[];let finished='',ended=false;
-  const raw={writeHead(){},write(chunk){chunks.push(chunk);},end(){ended=true;},writableEnded:false};
+  const raw=Object.assign(new EventEmitter(),{writeHead(){},write(chunk){chunks.push(chunk);},end(){ended=true;this.writableEnded=true;},writableEnded:false});
   const service=new LlmService({llm});
   await service.streamChat({raw:new EventEmitter()},{raw,hijack(){}},{messages:[{role:'user',content:'你好'}],onFinish(text){finished=text;}});
   assert.equal(finished,'你好');assert.equal(ended,true);

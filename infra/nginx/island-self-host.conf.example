@@ -1,0 +1,50 @@
+# Include in http {} with mime.types. Replace names, paths and TLS certificates.
+# Both names must be covered by the certificate. Never expose the API port.
+map $http_upgrade $island_local_connection {
+    default upgrade;
+    '' close;
+}
+map "$host:$http_sec_fetch_site:$request_method:$http_origin" $island_local_origin {
+    default $http_origin;
+    "admin.school.example:same-origin:GET:"  "https://admin.school.example";
+    "admin.school.example:same-origin:HEAD:" "https://admin.school.example";
+}
+map $host $island_local_root {
+    default /srv/island/site/open/apps/web/dist;
+    admin.school.example /srv/island/site/apps/admin/dist;
+}
+log_format island_local '$remote_addr $request_method $uri $status';
+server {
+    listen 443 ssl;
+    server_name play.school.example admin.school.example;
+    ssl_certificate /etc/island/site-chain.pem;
+    ssl_certificate_key /etc/island/site-key.pem;
+    access_log /var/log/nginx/island-local.log island_local;
+    root $island_local_root;
+    index index.html;
+    client_max_body_size 10m;
+    # Local-only example: no external video embeds or third-party connections.
+    add_header Content-Security-Policy "connect-src 'self' wss://$host blob:; frame-src 'self' blob:; media-src 'self' blob: data:; img-src 'self' blob: data:" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header X-Frame-Options DENY always;
+    location ^~ /api/ {
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Origin $island_local_origin;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $island_local_connection;
+        proxy_pass http://127.0.0.1:3001;
+        proxy_buffering off;
+        proxy_read_timeout 180s;
+    }
+    location = /assets { try_files /index.html =404; expires -1; }
+    location = /assets/ { try_files /index.html =404; expires -1; }
+    location ~ \.mjs$ { types { application/javascript mjs; } try_files $uri =404; }
+    location /assets/ { try_files $uri =404; }
+    location = /index.html { expires -1; }
+    location / { try_files $uri $uri/ /index.html; }
+}
