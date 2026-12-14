@@ -71,7 +71,7 @@ for (const mobile of [false, true]) {
       .getByLabel("我的发现（可以请家长代写）", { exact: true })
       .fill("我把头变宽了，小猫看起来更圆。");
     await page.getByRole("button", { name: "保存进度", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("已保存到云端");
+    await expect(page.getByRole("status")).toContainText("已保存到本站");
     await page.reload();
     await expect(
       page.getByLabel("我的发现（可以请家长代写）", { exact: true }),
@@ -244,7 +244,7 @@ test("offline creation drafts survive refresh and stale drafts require an explic
   await page.getByRole("button", { name: "使用云端记录", exact: true }).click();
   await expect(field).toHaveValue("另一台设备的发现");
   await page.getByRole("button", { name: "保存进度", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("已保存到云端");
+  await expect(page.getByRole("status")).toContainText("已保存到本站");
 });
 
 for (const mobile of [false, true]) {
@@ -294,7 +294,7 @@ for (const mobile of [false, true]) {
       .getByLabel("我的发现：什么变了，什么没有变？", { exact: true })
       .fill("圆锥变高了，还是只有一个顶点。");
     await page.getByRole("button", { name: "保存进度", exact: true }).click();
-    await expect(page.getByRole("status").last()).toContainText("已保存到云端");
+    await expect(page.getByRole("status").last()).toContainText("已保存到本站");
     await page.reload();
     await expect(page.getByLabel("模型高度", { exact: true })).toHaveValue(
       "2.6",
