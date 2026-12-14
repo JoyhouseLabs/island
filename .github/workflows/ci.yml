@@ -99,7 +99,9 @@ jobs:
   # The browser suite of the learning center, kept in step with the game:
   # it gates a change like every other check.
   e2e:
-    runs-on: ubuntu-latest
+    # Use the same major version for both archive tools and the target
+    # server. Newer pg_restore sends SET transaction_timeout to PG 16.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
       postgres:
@@ -142,10 +144,19 @@ jobs:
       - run: pnpm db:migrate
       - run: pnpm exec playwright install --with-deps chrome
       - run: pnpm test:e2e:learning
+      - name: 使用与恢复目标一致的 PostgreSQL 16 客户端
+        run: |
+          if ! test -x /usr/lib/postgresql/16/bin/pg_restore; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql-client-16
+          fi
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: 检查课程包、独立恢复和眼镜模拟
         shell: bash
         run: |
           set -eo pipefail
+          pg_dump --version
+          pg_restore --version
           mkdir -p .local
           pnpm --filter @island/web build
           pnpm --filter @island/admin build
