@@ -42,6 +42,7 @@ export type ChatMessage = {
   content: string;
 };
 export type ChatOptions = {
+  responseFormat?:object;
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
@@ -65,6 +66,7 @@ export class LlmService {
   get available() {
     return !!this.config.llm;
   }
+  get speechAvailable(){return this.available && !this.config.llm?.localText;}
   get model() {
     return this.config.llm?.model ?? null;
   }
@@ -132,9 +134,11 @@ export class LlmService {
   ): Promise<void> {
     const llm = this.require();
     const upstreamAbort = new AbortController();
-    req.raw.on("close", () => upstreamAbort.abort());
+    // IncomingMessage.close also fires when the request body completes.
+    // It is the response socket closing early that cancels generation.
+    reply.raw.once("close",()=>{if(!reply.raw.writableEnded)upstreamAbort.abort()});
     const payload: Record<string, unknown> = {
-      model: options.model || llm.model,
+      model: llm.localText?llm.model:options.model || llm.model,
       stream: true,
       temperature: options.temperature ?? 0.7,
       max_tokens: options.maxTokens ?? 600,
@@ -151,11 +155,12 @@ export class LlmService {
       upstream = await fetch(`${llm.baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
-          authorization: `Bearer ${llm.apiKey}`,
+          ...(llm.apiKey?{authorization: `Bearer ${llm.apiKey}`}:{}),
           "content-type": "application/json",
         },
         body: JSON.stringify(payload),
-        signal: upstreamAbort.signal,
+        redirect: llm.localText ? "error" : "follow",
+        signal: AbortSignal.any([upstreamAbort.signal,AbortSignal.timeout(90000)]),
       });
     } catch {
       throw new ApiError(502, "LLM_UPSTREAM", "话音一时传不过来，稍后再试。");
@@ -216,6 +221,7 @@ export class LlmService {
           }
         }
       }
+      if(upstreamAbort.signal.aborted || raw.destroyed)return;
       options.onFinish?.(text, finish);
       sseSend(raw, "done", { finish });
     } catch {
@@ -234,18 +240,20 @@ export class LlmService {
     const response = await fetch(`${llm.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${llm.apiKey}`,
+        ...(llm.apiKey?{authorization: `Bearer ${llm.apiKey}`}:{}),
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        model: options.model || llm.model,
+        model: llm.localText?llm.model:options.model || llm.model,
         ...(new URL(llm.baseUrl).hostname.includes("deepseek")
           ? { thinking: { type: "disabled" } }
           : {}),
         temperature: options.temperature ?? 0.3,
         max_tokens: options.maxTokens ?? 400,
+        ...(options.responseFormat?{response_format:options.responseFormat}:{}),
         messages: options.messages,
       }),
+      redirect:llm.localText?"error":"follow",
       signal: AbortSignal.timeout(30000),
     });
     if (!response.ok)

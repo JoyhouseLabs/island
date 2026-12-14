@@ -1,3 +1,5 @@
+import {requireLessonPlugins} from "./plugins.js";
+import { finishMap } from "../content/packs/completions.js";
 import {
   Body,
   Controller,
@@ -15,8 +17,7 @@ import {
   lessonSchema,
   learningCheckpointSchema,
   startLearningSchema,
-  type Lesson,
-  type LessonView,
+  learnerView as view,
   type LearningSession,
   type LearningReturn,
   type LearningResponse,
@@ -26,24 +27,9 @@ import { AuthService } from "../auth/auth.js";
 import { Database } from "../core/database.js";
 import { ApiError, uuid } from "../core/errors.js";
 import { requireFeature } from "../core/features.js";
+import { lockPackLesson } from "../content/packs/service.js";
 import { judgeOf } from "./activities.js";
 
-function view(lesson: Lesson): LessonView {
-  return {
-    ...lesson,
-    steps: lesson.steps.map((s) =>
-      s.kind === "choice"
-        ? {
-            id: s.id,
-            kind: s.kind,
-            title: s.title,
-            text: s.text,
-            options: s.options,
-          }
-        : s,
-    ),
-  };
-}
 type Row = {
   id: string;
   lesson_id: string;
@@ -57,8 +43,22 @@ type Row = {
   completed_at: Date | null;
   definition: unknown;
   badge: string | null;
+  pack_place_id: string | null;
+  place_name: string | null;
+  anchor_id: string | null;
+  release_id: string | null;
+  guide_hint: string | null;
+  kind: string;
 };
-const select = `SELECT s.*, v.definition, a.badge FROM learning_sessions s JOIN content_versions v ON v.item_id=s.lesson_id AND v.version=s.lesson_version LEFT JOIN learning_awards a ON a.session_id=s.id`;
+const select = `SELECT s.*, v.definition, a.badge,i.kind,
+  l.hint AS guide_hint,l.release_id,p.config->>'name' AS place_name,
+  (SELECT a->>'id' FROM jsonb_array_elements(p.config->'space'->'anchors') a WHERE a->>'lesson'=s.lesson_id) AS anchor_id
+  FROM learning_sessions s JOIN content_versions v ON v.item_id=s.lesson_id AND v.version=s.lesson_version LEFT JOIN learning_awards a ON a.session_id=s.id
+  JOIN content_items i ON i.id=s.lesson_id
+  LEFT JOIN pack_release_lessons l ON l.item_id=s.lesson_id AND l.item_version=s.lesson_version
+  LEFT JOIN pack_release_places p ON p.release_id=l.release_id AND p.place_id=s.pack_place_id AND s.lesson_id=ANY(p.lessons)
+  WHERE (i.kind='lesson' OR EXISTS (SELECT 1 FROM enabled_pack_lessons e
+    WHERE e.user_id=s.user_id AND e.item_id=s.lesson_id AND e.item_version=s.lesson_version))`;
 function present(r: Row): LearningSession {
   return {
     id: r.id,
@@ -73,6 +73,18 @@ function present(r: Row): LearningSession {
     updatedAt: r.updated_at.toISOString(),
     completedAt: r.completed_at?.toISOString() ?? null,
     badge: r.badge,
+    ...(r.kind === "pack-lesson" ? { fromPack: true } : {}),
+    ...(r.place_name && r.release_id && r.pack_place_id
+      ? {
+          packReturn: {
+            releaseId: r.release_id,
+            placeId: r.pack_place_id,
+            name: r.place_name,
+            ...(r.anchor_id ? { anchorId: r.anchor_id } : {}),
+          },
+        }
+      : {}),
+    ...(r.guide_hint ? { guideHint: r.guide_hint } : {}),
   };
 }
 @Injectable()
@@ -81,12 +93,16 @@ export class LearningService {
   async catalog(userId: string) {
     const sessions = (
       await this.db.pool.query<Row>(
-        `${select} WHERE s.user_id=$1 ORDER BY s.updated_at DESC`,
+        `${select} AND s.user_id=$1 ORDER BY s.updated_at DESC`,
         [userId],
       )
     ).rows.map(present);
     const { rows } = await this.db.pool.query(
-      `SELECT v.definition, v.version FROM content_items i JOIN content_versions v ON v.item_id=i.id AND v.version=i.latest_version WHERE i.kind='lesson' AND i.status='published' ORDER BY i.id`,
+      `SELECT v.definition, v.version, i.kind FROM content_items i JOIN content_versions v ON v.item_id=i.id
+       WHERE (i.kind='lesson' AND i.status='published' AND v.version=i.latest_version)
+       OR EXISTS (SELECT 1 FROM enabled_pack_lessons e WHERE e.user_id=$1 AND e.item_id=i.id AND v.version=e.item_version)
+       ORDER BY i.id`,
+      [userId],
     );
     return {
       sessions,
@@ -94,6 +110,7 @@ export class LearningService {
         const lesson = lessonSchema.parse(r.definition);
         return {
           lesson: view(lesson),
+          ...(r.kind === "pack-lesson" ? { fromPack: true } : {}),
           version: r.version as number,
           locked:
             !!lesson.prerequisite &&
@@ -111,7 +128,7 @@ export class LearningService {
     c: Pick<PoolClient, "query"> = this.db.pool,
   ) {
     const r = (
-      await c.query<Row>(`${select} WHERE s.user_id=$1 AND s.id=$2`, [
+      await c.query<Row>(`${select} AND s.user_id=$1 AND s.id=$2`, [
         userId,
         uuid(id),
       ])
@@ -142,6 +159,29 @@ export class LearningService {
           );
       } else if (context.position)
         throw new ApiError(400, "INVALID_CONTEXT", "位置需要关联自己的家园。");
+      const pinned = await lockPackLesson(c, userId, lessonId);
+      const origin = input.data.packOrigin;
+      if (
+        origin &&
+        !(
+          await c.query(
+            `SELECT 1 FROM enabled_pack_lessons e JOIN pack_release_places p USING(release_id)
+          WHERE e.user_id=$1 AND e.item_id=$2 AND e.release_id=$3 AND p.place_id=$4 AND e.item_id=ANY(p.lessons)
+          AND ((NOT (p.config ? 'space') AND $5::text IS NULL) OR EXISTS (
+            SELECT 1 FROM jsonb_array_elements(p.config->'space'->'anchors') a
+            WHERE a->>'lesson'=e.item_id AND a->>'id'=$5
+          ))`,
+            [
+              userId,
+              lessonId,
+              origin.releaseId,
+              origin.placeId,
+              origin.anchorId,
+            ],
+          )
+        ).rowCount
+      )
+        throw new ApiError(404, "PACK_UNAVAILABLE", "这个场景无法开启这门课。");
       const existing = (
         await c.query(
           "SELECT id FROM learning_sessions WHERE user_id=$1 AND lesson_id=$2",
@@ -150,20 +190,37 @@ export class LearningService {
       ).rows[0];
       if (existing) {
         await c.query(
-          "UPDATE learning_sessions SET return_context=$2, updated_at=now(), revision=revision+1 WHERE id=$1",
-          [existing.id, JSON.stringify(context)],
+          "UPDATE learning_sessions SET return_context=$2, pack_place_id=COALESCE($3,pack_place_id), updated_at=now(), revision=revision+1 WHERE id=$1",
+          [existing.id, JSON.stringify(context), origin?.placeId],
         );
         return this.get(userId, existing.id, c);
       }
+      if (
+        pinned &&
+        !origin &&
+        (
+          await c.query(
+            `SELECT 1 FROM enabled_pack_lessons e JOIN pack_releases r ON e.release_id=r.id
+          WHERE e.user_id=$1 AND e.item_id=$2 AND r.manifest->>'schemaVersion'='2'`,
+            [userId, lessonId],
+          )
+        ).rowCount
+      )
+        throw new ApiError(
+          409,
+          "PACK_LOCATION_REQUIRED",
+          "请从学习地图中的对应地点开始这门课。",
+        );
       const row = (
         await c.query(
-          "SELECT v.version, v.definition FROM content_items i JOIN content_versions v ON v.item_id=i.id AND v.version=i.latest_version WHERE i.id=$1 AND i.kind='lesson' AND i.status='published' FOR SHARE OF i",
-          [lessonId],
+          "SELECT v.version, v.definition FROM content_items i JOIN content_versions v ON v.item_id=i.id AND v.version=COALESCE($2::int,i.latest_version) WHERE i.id=$1 AND ((i.kind='lesson' AND i.status='published') OR (i.kind='pack-lesson' AND $2 IS NOT NULL)) FOR SHARE OF i",
+          [lessonId, pinned],
         )
       ).rows[0];
       if (!row)
         throw new ApiError(404, "LESSON_UNAVAILABLE", "这份课程还没有开放。");
       const lesson = lessonSchema.parse(row.definition);
+      requireLessonPlugins(lesson);
       if (
         lesson.prerequisite &&
         !(
@@ -180,8 +237,15 @@ export class LearningService {
         );
       const id = randomUUID();
       await c.query(
-        "INSERT INTO learning_sessions(id,user_id,lesson_id,lesson_version,return_context) VALUES($1,$2,$3,$4,$5)",
-        [id, userId, lessonId, row.version, JSON.stringify(context)],
+        "INSERT INTO learning_sessions(id,user_id,lesson_id,lesson_version,return_context,pack_place_id) VALUES($1,$2,$3,$4,$5,$6)",
+        [
+          id,
+          userId,
+          lessonId,
+          row.version,
+          JSON.stringify(context),
+          origin?.placeId,
+        ],
       );
       return this.get(userId, id, c);
     });
@@ -194,11 +258,12 @@ export class LearningService {
     return this.db.transaction(async (c) => {
       const r = (
         await c.query<Row>(
-          `${select} WHERE s.user_id=$1 AND s.id=$2 FOR UPDATE OF s`,
+          `${select} AND s.user_id=$1 AND s.id=$2 FOR UPDATE OF s`,
           [userId, uuid(id)],
         )
       ).rows[0];
       if (!r) throw new ApiError(404, "NOT_FOUND", "找不到这次学习记录。");
+      await lockPackLesson(c, userId, r.lesson_id, r.lesson_version);
       const lesson = lessonSchema.parse(r.definition),
         step = lesson.steps.find((s) => s.id === stepId);
       if (!step) throw new ApiError(404, "STEP_NOT_FOUND", "活动不存在。");
@@ -255,6 +320,7 @@ export class LearningService {
           "INSERT INTO learning_awards(session_id,badge) VALUES($1,$2) ON CONFLICT DO NOTHING",
           [id, `${lesson.title} · 探索纪念`],
         );
+      if (done && r.release_id) await finishMap(c, userId, r.release_id);
       return this.get(userId, id, c);
     });
   }

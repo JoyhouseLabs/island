@@ -1,3 +1,4 @@
+import { balanceActivity, type BalanceWork } from "@island/contracts";
 import {
   catWorkSchema,
   geometryWorkSchema,
@@ -114,6 +115,11 @@ export const activityJudges = {
       return undefined;
     },
   }),
+  "balance-lab": judge<LessonStepOf<"balance-lab">,BalanceWork>({
+    response:balanceActivity.work,
+    accepts:(_step,_value,work)=>!!work,
+    refusal:(step,_value,work)=>!work?invalid():work.mass*work.arm===step.balance.mass*step.balance.arm?undefined:new ApiError(422,"TRY_AGAIN","两边还没平衡。试着移动右边的砝码。"),
+  }),
   "model-lab": judge<LessonStepOf<"model-lab">, ModelWork>({
     response: modelWorkSchema,
     accepts: (_step, _value, work) => work !== null,
@@ -143,6 +149,7 @@ export function judgeOf(step: LessonStep): AnyJudge {
       return activityJudges["cat-shapes"];
     case "geometry-lab":
       return activityJudges["geometry-lab"];
+    case "balance-lab": return activityJudges["balance-lab"];
     case "model-lab":
       return activityJudges["model-lab"];
     default: {

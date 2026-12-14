@@ -128,7 +128,8 @@ export class InventoryService {
     if (
       // A count is keyed by its event and detail: "book.finished:<book id>".
       Object.keys(parsed.data.counts).some((key) => isServerSet(key.split(":")[0]!)) ||
-      Object.keys(parsed.data.done).some((id) => serverOwned.has(id))
+      Object.keys(parsed.data.done).some((id) => serverOwned.has(id)) ||
+      parsed.data.deeds.some(d => d.rewards?.some(id => serverOwned.has(id)))
     )
       throw new ApiError(403, "EVENT_NOT_YOURS", "这些事岛上会替你记下。");
     this.checkKnown(parsed.data);

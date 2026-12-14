@@ -840,6 +840,9 @@ test("the browser cannot import or forge course progress", async () => {
     { ...empty, counts: { "book.finished:naval-reading": 1 } },
     { ...empty, done: { "first-lamp": true } },
     { ...empty, done: { "badge-book": true } },
+    { ...empty, done: { "badge-map": true } },
+    { ...empty, done: { "map-explorer": true } },
+    { ...empty, counts: { "study.pack": 1 } },
   ]) {
     const refused = await importOf(state);
     assert.equal(refused.statusCode, 403, refused.body);
@@ -857,6 +860,7 @@ test("the browser may not report a study deed itself", async () => {
     "study.anything",
     "creation.placed",
     "book.finished",
+    "study.pack",
   ]) {
     const forged = await call(
       "POST",

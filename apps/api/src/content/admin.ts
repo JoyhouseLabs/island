@@ -1,3 +1,4 @@
+import {requireLessonPlugins} from "../learning/plugins.js";
 import {
   Body,
   Controller,
@@ -127,7 +128,7 @@ export class AdminService {
       throw new ApiError(400, "INVALID_ITEM", "要装上的内容编号无效。");
     const ownerId = uuid(userId);
     const { rows } = await this.db.pool.query(
-      "SELECT latest_version, status FROM content_items WHERE id=$1 AND kind <> 'adult-practice'",
+      "SELECT latest_version, status FROM content_items WHERE id=$1 AND kind NOT IN ('adult-practice','pack-lesson')",
       [itemId],
     );
     const item = rows[0] as
@@ -224,6 +225,7 @@ export class AdminService {
       if (kind === "card") requireFeature("cards");
       if (kind === "animal") await checkAsset(this.db, parsed.data);
       if (kind === "card") await checkAsset(this.db, parsed.data);
+      if(kind==="lesson")requireLessonPlugins(lessonSchema.parse(parsed.data));
       // Only the editorial draft carries the private lesson plan.
       let edition = parsed.data;
       if ("readingDesign" in edition) {

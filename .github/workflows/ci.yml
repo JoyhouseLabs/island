@@ -142,6 +142,17 @@ jobs:
       - run: pnpm db:migrate
       - run: pnpm exec playwright install --with-deps chrome
       - run: pnpm test:e2e:learning
+      - name: 检查课程包、独立恢复和眼镜模拟
+        shell: bash
+        run: |
+          set -eo pipefail
+          mkdir -p .local
+          pnpm --filter @island/web build
+          pnpm --filter @island/admin build
+          node scripts/check-extension-workflow.mjs
+          node scripts/check-pack-space.mjs
+          node scripts/check-local-glasses.mjs
+          PACK_STRESS=true node scripts/check-pack-sites.mjs 2>&1 | tee .local/pack-sites.log
       # What the browser was doing when a test failed: its trace and
       # screenshots, and each suite's JSON report.
       - name: 保留浏览器测试的记录
@@ -150,6 +161,7 @@ jobs:
         with:
           name: e2e-learning
           path: |
+            .local/pack-sites.log
             test-results
             .local/*-e2e-results.json
           if-no-files-found: ignore

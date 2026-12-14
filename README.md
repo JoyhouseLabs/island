@@ -65,7 +65,7 @@
 
 pnpm workspace 同时包含两边，`workspace:*` 依赖不变；只在本仓库根目录执行 `pnpm install`，不要在 `open/` 里单独安装。修改客户端时在 `open/` 内提交并推送开源仓库，再回到本仓库提交子模块指针。Dependabot 每周检查子模块更新并开拉取请求，由本仓库的 CI 验证后再合并。开源仓库不得引用本仓库的代码、配置或密钥；安全与权益检查一律在服务端完成，不依赖代码不公开。
 
-服务端不读取子模块目录。`pnpm assets:prepare` 在开源仓库生成素材后，复制到 `data/core-assets`（可用 `CORE_ASSETS_DIR` 改位置），API 只从这里提供狐狸模型和声音。
+核心素材从站点数据目录读取。API 运行还需要工作区的共享包和 `@island/pack-tools/archive`。`pnpm assets:prepare` 在开源仓库生成素材后，复制到 `data/core-assets`（可用 `CORE_ASSETS_DIR` 改位置），API 只从这里提供狐狸模型和声音。
 
 `.gitmodules` 用绝对地址指向 `JoyhouseLabs/island-open`：fork 本仓库后 `open/` 仍从客户端仓库获取，不必同时 fork 两边（两边都要改时再 fork 客户端）。拆分前的完整状态保留在标签 `pre-split-2026-10-21`。
 
@@ -291,6 +291,10 @@ node scripts/content.mjs check
 
 集成测试使用真实 `TEST_DATABASE_URL`，要求数据库名以 `_test` 结尾。覆盖身份隔离、来源校验、保存/重放、版本冲突、并发写入、租约接管/过期、无效摆放、资源哈希、生产禁用开发登录和管理台的内容编辑角色。不会清空开发存档。
 
+独立站点用 `ISLAND_DATA_DIR` 指定各自的数据根目录，准备素材与启动 API 时传入相同的绝对路径。`CORE_ASSETS_DIR` 可单独覆盖核心素材目录。构建后运行 `node --env-file-if-exists=.env scripts/check-local-sites.mjs` 检查双站课程进度隔离，需要 Chrome 和具备建库权限的本机测试库。详见[本机验证记录](docs/152-local-course-packs.md)。
+
+小墨书童是 Island 的[智能眼镜接入应用](docs/151-island-extension-roadmap.md#小墨书童与眼镜接入)。API 构建后可运行 `node --env-file-if-exists=.env scripts/check-local-glasses.mjs`，模拟眼镜在无模型、无声网站点的主岛配对与跨场景跟随。仅接受本机 PostgreSQL 测试连接，需建库权限，脚本创建并清理两个独立的临时测试库。真机显示、收音和通话另测。
+
 浏览器测试：`pnpm test:e2e:learning`（学习中心，含管理台编辑与发布）是持续集成里拦截合并的那一套。其余 `test:e2e:*` 写于 2026-12-01 全场景菜单改版之前，部分仍在找已经搬走的入口，一条依赖不总在屏幕上的标签；持续集成每次都跑并保留记录，但暂不拦截，修好后去掉工作流里的豁免。
 
 | 目录 | 职责 |
@@ -322,12 +326,23 @@ node scripts/content.mjs check
 
 约定：新模块放进对应的领域目录，文件名用连字符；同一功能族的多个角色用子目录加角色名（如 `learning/study/`），不再写 `study.admin.ts`、`study-generate.ts` 这类平铺文件名。`dist/` 与 `src/` 同构，测试和脚本按 `dist/<目录>/<文件>.js` 引用；构建前先清空 `dist`，没有源码的旧产物不会让漏改的引用在本地碰巧能跑。`scripts/check-auth.mjs` 的公开路由清单按源码相对路径登记，移动文件时要同步改。
 
-当前界限：建筑内部、角色步行控制、NavMesh、昆虫生态及其他动物、自动生态演化、真实星图、背景音乐、地图/内容包发布编辑器、对象存储/CDN、付费内容包权益和完整多人协作功能尚未实现。当前“生长”是用户触发的有界状态变化；季节切换为外观变化，不代表植物物候模拟。动物社会首版只在主岛、只含五只常驻居民，没有动物关系、全岛漫游或实体告示牌；动物远行只有绕开小屋的简单转向，没有寻路。iOS/Android 微信真机性能、音频与后台恢复尚需验收。
+角色已支持步行、跳跃和上下建造的楼梯。主岛按地形采样高度，后台发布的场所仍使用平地。学习地图已有本机可用的多层空间和发布编辑器，详见[试用指南](docs/159-extension-market-and-wishes.md)。进入内置建筑内部、通用多层地图包、NavMesh、昆虫生态及其他动物、自动生态演化、真实星图、背景音乐、对象存储/CDN、付费内容包权益和完整多人协作功能尚未实现。当前“生长”是用户触发的有界状态变化。季节切换为外观变化，不代表植物物候模拟。动物社会首版只在主岛、只含五只常驻居民，没有动物关系、全岛漫游或实体告示牌。动物远行只有绕开小屋的简单转向，没有寻路。iOS/Android 微信真机性能、音频与后台恢复尚需验收。
 
 运维现状：nginx 已配置 API/登录限流（见 `infra/nginx/`）；应用层各写路径另有内存滑窗限流；`infra/systemd/island-backup.timer` 提供每日数据库备份（`scripts/backup-database.mjs`，含转储校验与保留策略，需在服务器启用）；`/api/health` 返回运行时长、数据库延迟与迁移数等非敏感版本标识。生产环境的 `SOCIETY_ENABLED` 自 2026-12-08 起关闭。开启时，主岛按需请求 `/api/society`，模型调用受每岛每日 60 场、单进程每日 1500 场的上限约束。[停用与恢复步骤](docs/95-society-production-disabled.md)仍缺：监控告警、会话/授权记录清理、CDN 内容版本。发布前改动需通过 `scripts/check-auth.mjs` 路由鉴权检查（已入 CI）。
 
 ## 设计文档
 
+- [本机制作课程包](open/packages/pack-tools/README.md)（2026-12-14，本地原型）。构建共享包后运行 `pnpm island create my-cat` 和 `pnpm island dev my-cat` 即可试玩。支持校验、打包和检查。
+- [连续许愿与三站学习世界](docs/160-learning-world-authoring.md)（2026-12-14，本机试用，未上线）。`pnpm build:shared` 后运行 `pnpm island world`，或在管理台「学习 → 扩展管理 → 新建学习世界」创作。可从分数、几何、林间观察三条路线生成独立地图，逐站改桥、调色、加实验、改写文案、试玩、核对并导出。
+- [内容中心、在线扩展市场、地图编辑器与 AI 许愿](docs/159-extension-market-and-wishes.md)（2026-12-14，本机试用，未上线）。运行 `pnpm extensions:demo` 打开示例目录、两种地图编辑器和杠杆实验。点击「许愿生成」，可从模板试做，或显式开启本地文字模型。草稿需作者核对和采纳，本站发布另行审核。新活动参考[构建期插件 SDK](open/packages/pack-tools/ACTIVITY-SDK.md)。
+- [学习地图、立体空间和验收报告](docs/157-pack-release-candidate.md)（2026-12-14，本机候选工作树，未上线）。当前版本须迁移至 0057，开启 `LEARNING_ENABLED`。从[林间观察站](open/examples/forest-study/)或[几何王国](open/examples/geometry-kingdom/)制作地图，管理台可组包、导入、试玩、比较版本并发布。学习中心添加，完成整张地图可获得「探索足迹」。
+- [家庭与学校独立部署、备份和恢复](docs/158-self-host-and-restore.md) · [站点配置样例](infra/island-self-host.env.example) · [反代样例](infra/nginx/island-self-host.conf.example)。独立站点不依赖官方账号或模型，文字模型按需开启。
+- [平地地图包与跨设备续学](docs/156-flat-pack-maps.md)（2026-12-14，M3a 本机开发，未上线）。迁移至 0053 并开启 `LEARNING_ENABLED` 后，管理员可审核格式 1 地图包。用户添加「林间观察站」后，可从地图进入叶子小径和蝴蝶池。完成或保存课程后回到原场景入口。格式 2 后续实现见上方验收报告。
+- [单课包跨站安装与学习](docs/155-single-course-installation.md)（2026-12-14，M2 本地与隔离库验证，未上线）。管理台「学习 → 扩展管理」导入、试玩、发布和导出单课包。游戏学习中心添加或恢复原版。小墨书童沿用主岛配对，真机待测。使用前需迁移至 0052，学习入口由 `LEARNING_ENABLED` 控制。
+- [木桥上的几何课](docs/154-pack-space-preview.md)（2026-12-14，M1.5 本机原型）。构建共享包后运行 `pnpm island dev open/examples/bridge-lab`，走楼梯、探索桥与小屋两层，打开立体实验后回原层。小墨提示和回主岛仅在页面内模拟。
+- [三维空间与技术组件复核](docs/153-spatial-architecture-and-delivery.md)（2026-12-14，设计与本机规则检查）。建议保留二维地图和现有三维渲染，先用桥、平台与楼梯验证多层行走、同层触发、课程返回和眼镜提示。Rapier 封装在独立分支，未接入当前开发线。
+- [开放扩展与独立部署开发计划](docs/151-island-extension-roadmap.md#5-开发排期与分工)（2026-12-14）。已在本机验证跨站文件往返、多层地图和空库恢复。站点独立管理，学习记录留在本站。自建内容源、可视化创作和活动插件已有本机试用版，公共服务尚未开放。
+- [本地部署与本地模型](docs/151-island-extension-roadmap.md#本地部署与本地模型)。真实本地文字模型已在回环地址验证书屋、伙伴和小墨单问。系统断网、校园网、手机和眼镜独立推理及蒸馏仍待验证或规划。
 - [奖励与任务](docs/150-rewards-and-tasks.md)：奖励实体（星星、勋章、解锁）与任务（计数、课程、置位三种目标）在 `world-core` 登记，同一个奖励对一个账号只授予一次；成长档案面板；服务端自己记下的两件事（主岛上有了作品、一本书读到向导安排的最后一段）；迁移、验证范围与未做部分（2026-12-14 已合并进 main，未上线）。
 - [岛上精读生产发布与 PDF 阅读修复](docs/110-guided-reading-production-release.md)：`20261212-guided-reading-v1` 和 `20261212-pdf-worker-v1` 的来源、备份、线上只读检查、PDF 阅读的回归与修复、回退步骤和没有验证的部分（2026-12-12）。
 - [岛上精读与深圳黑客松](docs/108-guided-reading.md)：安卓和 Rokid 眼镜同步《纳瓦尔宝典》导读段落、私人笔记、样章的后台流程，以及黑客松的参赛安排；[声网实时语音接入与联调](docs/109-guided-voice.md)：服务端会话、环境变量、开关和排查步骤（2026-12-12 已上线，开关默认关闭）。

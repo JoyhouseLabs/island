@@ -1,0 +1,17 @@
+name: 课程与地图包问题
+description: 报告制作、安装、续学或多层通行问题
+body:
+  - type: textarea
+    id: version
+    attributes:
+      label: 版本和环境
+      description: 填写工具或站点版本、包编号与版本、格式、摘要、设备与浏览器。仅提供可公开的信息。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最短复现步骤、期望和实际结果
+      description: 请用合成数据。可附脱敏后的报错和场景、楼层、锚点。请勿上传学生资料、原始归档、答案、配对码、令牌或环境文件。
+    validations:
+      required: true

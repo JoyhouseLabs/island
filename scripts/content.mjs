@@ -10,7 +10,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { lessonSchema } from "../apps/api/node_modules/@island/contracts/dist/index.js";
+import { lessonSchema, lessonReferenceProblems } from "../apps/api/node_modules/@island/contracts/dist/index.js";
 
 const folder = join(dirname(fileURLToPath(import.meta.url)), "..", "content", "lessons");
 
@@ -54,36 +54,8 @@ export async function readLessons(dir = folder) {
 /** What is wrong across the set: references to lessons that are not there,
  *  and a series whose lessons disagree about its name or its order. */
 export function crossFileProblems(entries) {
-  const problems = [];
-  const byId = new Map(entries.flatMap((e) => (e.lesson ? [[e.lesson.id, e]] : [])));
-  const series = new Map();
-  for (const { file, lesson } of entries) {
-    if (!lesson) continue;
-    if (lesson.prerequisite && !byId.has(lesson.prerequisite))
-      problems.push(`${file}.json：前置课程 ${lesson.prerequisite} 不在 content/lessons 里。`);
-    if (lesson.prerequisite === lesson.id)
-      problems.push(`${file}.json：课程不能以自己为前置课程。`);
-    if (!lesson.series) continue;
-    const seen = series.get(lesson.series.id);
-    if (!seen) {
-      series.set(lesson.series.id, { file, series: lesson.series, orders: new Map() });
-      continue;
-    }
-    for (const field of ["title", "description"])
-      if (seen.series[field] !== lesson.series[field])
-        problems.push(
-          `${file}.json 与 ${seen.file}.json 对系列 ${lesson.series.id} 的${field === "title" ? "名称" : "介绍"}写得不一样。`,
-        );
-  }
-  for (const [id, { orders }] of series)
-    for (const { file, lesson } of entries)
-      if (lesson?.series?.id === id) {
-        const other = orders.get(lesson.series.order);
-        if (other)
-          problems.push(`${file}.json 与 ${other}.json 在系列 ${id} 里都是第 ${lesson.series.order} 课。`);
-        orders.set(lesson.series.order, file);
-      }
-  return problems;
+  const lessons = entries.flatMap(({ lesson }) => lesson ? [lesson] : []);
+  return lessonReferenceProblems(lessons, "content/lessons").map(({ message }) => message);
 }
 
 /** The lesson as one string, so two copies can be compared; both sides are
